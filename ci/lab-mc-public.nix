@@ -93,7 +93,8 @@ in
   # The chat bridge: its token comes from sops through the prepare unit and the box's generated environment file,
   # never through the unit's own (world-readable) environment, which carries the channel id only.
   assert lib.assertMsg (lib.attrNames paper.environment == ["CHATBRIDGE_CHANNEL"] && lib.hasInfix "${lab.sops.secrets."discord-bridge-token".path} /var/lib/nixos-containers/mc-public/var/lib/discord-bridge/token" prepare.script && lib.hasInfix "/var/lib/discord-bridge/token" innerUnits.minecraft-public-secret.script) "the chat bridge's token is placed from sops and read inside from /var/lib/discord-bridge/token; the unit's environment names the channel only";
-  assert lib.assertMsg (props.white-list && props.enforce-whitelist) "phase 1: the whitelist is on and enforced";
+  # Phase 1 and 2 ran whitelisted, phase 3 (launch) is open: both states pass, a half-open server (whitelist on but not enforced, or the reverse) does not.
+  assert lib.assertMsg (props.white-list == props.enforce-whitelist) "the whitelist is on and enforced (phases 1 and 2) or fully off (phase 3), never half";
   assert lib.assertMsg (props.enforce-secure-profile && props.allow-flight && props.max-players == 20 && props.view-distance == 6 && props.simulation-distance == 4 && props.max-world-size == 5000) "the design's server.properties: secure profiles, flight allowed, 20 slots, view 6, simulation 4, border radius 5,000";
   assert lib.assertMsg (paper.managementSystem.systemd-socket.enable && !paper.managementSystem.tmux.enable) "Paper's console is the systemd socket (root in the container), the only way to whitelist, mute or ban";
   # Own forwarding secret, generated inside; never the private environment file, never a sops value.
