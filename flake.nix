@@ -253,6 +253,8 @@
 
       jerry-report-test = import ./hosts/bandit-lab/services/jerry-box/report-test.nix {inherit pkgs;};
 
+      mrija-watch-test = import ./hosts/bandit-lab/services/mrija-watch/test.nix {inherit pkgs;};
+
       lab-jerry = import ./ci/lab-jerry.nix {
         inherit pkgs;
         inherit (nixpkgs) lib;
