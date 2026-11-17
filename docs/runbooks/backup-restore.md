@@ -208,6 +208,7 @@ Verify each dataset:
 
 - Vaultwarden: `sudo sqlite3 /root/restore-test/var/backup/restic-staging/vaultwarden/db.sqlite3 'PRAGMA integrity_check; SELECT count(*) FROM users;'` prints `ok` and a plausible count.
 - AiiA database: `zcat /root/restore-test/var/backup/restic-staging/aiia/mysql.sql.gz | head -20` shows a valid dump header, and `zcat ... | grep -c 'CREATE TABLE'` is not zero.
+- AiiA generator Redis: `zcat /root/restore-test/var/backup/restic-staging/aiia/create-redis.rdb.gz | head -c 5` prints `REDIS`.
 - PostgreSQL: `zcat /root/restore-test/var/backup/postgresql/all.sql.gz | head`.
 - Files: spot-check a Ghost content directory and the Mrija data against the live ones.
 
@@ -226,6 +227,7 @@ container first, and start it again afterwards.
   container running and empty:
   `zcat .../aiia/mysql.sql.gz | docker exec -i aiia-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'`.
   Ghost content comes back as plain files under `/srv/containers/aiia/content-*`.
+- AiiA generator Redis: stop `aiia-create-api` and `aiia-create-redis`, move `appendonlydir` out of `/srv/containers/aiia-create/redis`, write the unpacked dump there as `dump.rdb` (owner 999:999), start Redis once with `--appendonly no` to check, then `CONFIG SET appendonly yes` and restart the units.
 - **PostgreSQL (SQL dump):** `zcat .../postgresql/all.sql.gz | sudo -u postgres psql`.
 - **Mrija archive:** restore `maildir/` and the `data/` files; the SQLite index is
   `restic-staging/mrija/mail_index.sqlite`.

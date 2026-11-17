@@ -16,7 +16,7 @@
   };
 in {
   # Run after the containers whose databases are dumped.
-  after = ["aiia-mysql.service" "vaultwarden.service" minecraft.unit];
+  after = ["aiia-mysql.service" "aiia-create-redis.service" "vaultwarden.service" minecraft.unit];
 
   paths = staging: [
     staging
@@ -64,6 +64,11 @@ in {
     ${podman} exec aiia-mysql sh -c \
       'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump --single-transaction --routines --events --all-databases -uroot' \
       | ${pkgs.gzip}/bin/gzip -c > ${staging}/aiia/mysql.sql.gz
+
+    # AiiA generator Redis (accounts, designs, later orders): a fresh RDB
+    # streamed from the running server, never a copy of the live files.
+    ${podman} exec aiia-create-redis redis-cli --rdb - \
+      | ${pkgs.gzip}/bin/gzip -c > ${staging}/aiia/create-redis.rdb.gz
 
     # Minecraft: saves flushed and frozen while rsync copies the data
     # directory, then re-enabled (a plain copy of a live world is torn).
