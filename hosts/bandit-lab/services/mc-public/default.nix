@@ -1,8 +1,8 @@
-# The public Minecraft world's box, phase 1 (whitelisted testers over the tailnet): an nspawn container
+# The public Minecraft world's box (open since launch, reached through the playit tunnel only): an nspawn container
 # with its own pinned user namespace on a private veth, built like jerry-box. Inside run one Velocity and
 # one Paper from the bandit-craft input (its hosts/bandit-lab/services/minecraft-public). Nothing of the
-# private stack is shared: the only bind mount is its own world directory, the only sops secret its
-# tailnet auth key, and the game port is open on the container's own tailscale0 (tag:mc-public) only.
+# private stack is shared: the only bind mount is its own world directory, the only secret its chat bridge
+# token, and the game port is open on the veth only (the host's tunnel agent). No tailnet node since launch.
 # The host refuses everything that arrives from the veth; forwarding is allowed to the uplink only, never
 # to the LAN, the mcbots bridge, Docker's or Podman's networks or another container.
 # Design: bandit-craft docs/specs/2026-11-10-public-anarchy-world.md. Runbook: bandit-craft
@@ -19,7 +19,6 @@
   # The 65536 ids after jerry's (524288-589823).
   uidBase = 589824;
   owner = toString uidBase;
-  authkey = "/var/lib/nixos-containers/mc-public/var/lib/tailscale/authkey";
   # The chat bridge's Discord token (bandit-craft minecraft-public reads /var/lib/discord-bridge/token inside; the
   # check keeps the two in step). The only Discord secret in the box: it can read and write #ingame-chat.
   bridgeToken = "/var/lib/nixos-containers/mc-public/var/lib/discord-bridge/token";
@@ -74,6 +73,8 @@
     installPhase = "install -Dm755 $daemon $out/bin/playitd; install -Dm755 $cli $out/bin/playit-cli";
   };
 in {
+  # The box's own tailnet node is gone since launch (security review 2026-11-19, M4). The key stays declared only
+  # until the owner removes it from secrets/lab.yaml (sops-isolation fails on an undeclared key); nothing reads it.
   sops.secrets."mc-public-tailscale-authkey" = {};
   sops.secrets."discord-bridge-token" = {};
 
@@ -83,7 +84,6 @@ in {
     # chown (not auto/map), as for jerry-box: numeric privateUsers implies ownership=off, and an idmapped root would hide the authkey.
     extraFlags = ["--private-users-ownership=chown"];
     privateNetwork = true;
-    enableTun = true;
     hostAddress = "10.251.1.1";
     localAddress = "10.251.1.2";
     # services.minecraft-servers.dataDir inside (bandit-craft minecraft-public); the check keeps the two in step.
@@ -103,12 +103,11 @@ in {
       networking = {
         useHostResolvConf = false;
         nameservers = ["9.9.9.9" "1.1.1.1"];
-        # Velocity binds every address; the game port is admitted on the tailnet interface (testers) and on
-        # the veth (eth0), where only the host's tunnel agent reaches it (the host forwards nothing new in,
-        # mangle FORWARD rule above). Paper is loopback.
+        # Velocity binds every address; the game port is admitted on the veth (eth0) only, where only the
+        # host's tunnel agent reaches it (the host forwards nothing new in, mangle FORWARD rule above). No
+        # tailnet since launch: everyone, testers and owner, joins through the tunnel. Paper is loopback.
         firewall = {
           enable = true;
-          interfaces.tailscale0.allowedTCPPorts = [25565];
           interfaces.eth0.allowedTCPPorts = [25565];
         };
       };
@@ -125,20 +124,6 @@ in {
           nameserver 1.1.1.1
         '';
         mode = "0444";
-      };
-      services.tailscale = {
-        enable = true;
-        authKeyFile = "/var/lib/tailscale/authkey";
-        # --accept-dns=false: the tailnet has no DNS servers set, so MagicDNS would take over the
-        # container's systemd-resolved and leave public names unresolvable (api.playit.gg for the tunnel).
-        # This box reaches its peers by address, never by tailnet name, so it loses nothing.
-        extraUpFlags = ["--ssh=false" "--advertise-tags=tag:mc-public" "--accept-dns=false"];
-      };
-      # As for jerry-box: fail fast and retry, or a missing tailnet login holds the boot until the host kills the container.
-      systemd.services.tailscaled-autoconnect.serviceConfig = {
-        TimeoutStartSec = "30s";
-        Restart = "on-failure";
-        RestartSec = "30s";
       };
       nix.enable = false; # the host nix daemon is not exposed to the guest
       system.stateVersion = "25.11";
@@ -190,7 +175,7 @@ in {
       };
     };
     # The design's caps, on the whole container: 6G heap for Paper, 512M for Velocity, the rest is JVM
-    # overhead and tailscaled. They keep a lag machine away from the private world and Vaultwarden.
+    # overhead. They keep a lag machine away from the private world and Vaultwarden.
     "container@mc-public".serviceConfig = {
       CPUQuota = "300%";
       MemoryMax = "10G";
@@ -199,10 +184,10 @@ in {
       IOWeight = 50; # default 100
     };
     # Before the container: the world directory (created once, owned by the container's root; an existing
-    # one, for example a quota subvolume from the runbook, is left alone) and the tailnet auth key, which
+    # one, for example a quota subvolume from the runbook, is left alone) and the chat bridge token, which
     # enters the rootfs owned by the mapped root.
     mc-public-prepare = {
-      description = "Create the public Minecraft world directory and place the container's tailnet auth key";
+      description = "Create the public Minecraft world directory and place the chat bridge token";
       requiredBy = ["container@mc-public.service"];
       before = ["container@mc-public.service"];
       path = [pkgs.coreutils];
@@ -212,7 +197,6 @@ in {
       };
       script = ''
         [ -d ${worldDir} ] || install -d -m 0755 -o ${owner} -g ${owner} ${worldDir}
-        install -D -m 0400 -o ${owner} -g ${owner} ${config.sops.secrets."mc-public-tailscale-authkey".path} ${authkey}
         install -D -m 0400 -o ${owner} -g ${owner} ${config.sops.secrets."discord-bridge-token".path} ${bridgeToken}
       '';
     };

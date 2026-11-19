@@ -1,7 +1,7 @@
 # bandit-lab public Minecraft container, phase 1 (bandit-craft docs/specs/2026-11-10-public-anarchy-world.md):
-# the box (pinned user namespace, caps, veth rules, own tailnet node) and what runs inside it (one Velocity,
+# the box (pinned user namespace, caps, veth rules, no tailnet node since launch) and what runs inside it (one Velocity,
 # one Paper: exact plugin list, the owner as the only operator, no RCON, premium accounts only, own forwarding secret, game
-# port on the container's tailscale0 and its veth only; the tunnel agent runs on the host, not inside).
+# port on the container's veth only; the tunnel agent runs on the host, not inside).
 # Evaluation-time assertions only; velocity.toml is
 # read from the store, as lab-minecraft reads the private velocity.toml. Nothing is started or contacted.
 {
@@ -60,7 +60,7 @@ in
   # The box.
   assert lib.assertMsg (c.privateUsers == 589824 && c.privateUsers != lib.toInt (lib.head (lib.splitString ":" lab.systemd.nspawn.jerry.execConfig.PrivateUsers)) && lib.elem "--private-users-ownership=chown" c.extraFlags) "mc-public must use its own pinned user namespace base 589824 with chown ownership";
   assert lib.assertMsg (!inner.nix.enable) "the host nix daemon must not be usable from the container";
-  assert lib.assertMsg (c.privateNetwork && c.enableTun && c.additionalCapabilities == []) "mc-public needs a private network and /dev/net/tun, and no further capability";
+  assert lib.assertMsg (c.privateNetwork && !c.enableTun && c.additionalCapabilities == []) "mc-public needs a private network, no /dev/net/tun (no tailnet node since launch) and no further capability";
   assert lib.assertMsg (c.hostAddress == "10.251.1.1" && c.localAddress == "10.251.1.2") "mc-public veth addresses must be 10.251.1.1/10.251.1.2";
   assert lib.assertMsg (lib.attrNames c.bindMounts == [(toString mc.dataDir)] && c.bindMounts.${toString mc.dataDir}.hostPath == "/srv/mc-public/data") "mc-public mounts only its own world directory (no host secret, no path of the private world), at the servers' data directory";
   assert lib.assertMsg (svc.CPUQuota == "300%" && svc.MemoryMax == "10G" && svc.MemorySwapMax == "0" && svc.TasksMax == 2048 && svc.IOWeight == 50) "container@mc-public must carry the design's caps: 3 CPUs, 10G, no swap, a task limit and a low IO weight";
@@ -73,12 +73,11 @@ in
   assert lib.assertMsg (lib.all (l: lib.hasInfix l fw.extraStopCommands) stopLines) "firewall stop commands must mirror every mc-public rule";
   assert lib.assertMsg (!(fw.interfaces ? "ve-mc-public")) "the host opens no port for ve-mc-public";
   assert lib.assertMsg (inner.networking.nameservers == ["9.9.9.9" "1.1.1.1"]) "mc-public must use fixed nameservers, not the host resolv.conf";
-  # Own tailnet node; the game port on its tailscale0 only.
-  assert lib.assertMsg (inner.services.tailscale.enable && lib.elem "--advertise-tags=tag:mc-public" inner.services.tailscale.extraUpFlags && lib.elem "--ssh=false" inner.services.tailscale.extraUpFlags && !inner.services.openssh.enable) "mc-public is its own tailnet node tagged tag:mc-public, without Tailscale SSH or sshd";
-  assert lib.assertMsg (inner.systemd.services.tailscaled-autoconnect.serviceConfig.TimeoutStartSec == "30s") "container autoconnect must time out so the container reports READY without a tailnet login";
-  assert lib.assertMsg (lib.hasInfix lab.sops.secrets."mc-public-tailscale-authkey".path prepare.script && lib.elem "container@mc-public.service" prepare.requiredBy && lib.elem "container@mc-public.service" prepare.before) "the tailnet auth key is placed from sops before the container starts";
+  # No tailnet node since launch (security review M4): it would list the tailnet's peers to a compromised box and let
+  # testers skip the tunnel's PROXY header.
+  assert lib.assertMsg (!inner.services.tailscale.enable && !inner.services.openssh.enable && !(lib.hasInfix "tailscale" prepare.script) && lib.elem "container@mc-public.service" prepare.requiredBy && lib.elem "container@mc-public.service" prepare.before) "mc-public runs no tailnet node and no sshd, and no tailnet auth key enters it";
   assert lib.assertMsg (innerFw.enable && innerFw.trustedInterfaces == ["lo"] && innerFw.allowedTCPPorts == [] && innerFw.allowedUDPPorts == [] && innerFw.allowedTCPPortRanges == [] && innerFw.allowedUDPPortRanges == []) "the container's firewall is on, trusts only lo and opens nothing globally";
-  assert lib.assertMsg (lib.attrNames innerFw.interfaces == ["eth0" "tailscale0"] && innerFw.interfaces.tailscale0.allowedTCPPorts == [25565] && innerFw.interfaces.tailscale0.allowedUDPPorts == [] && innerFw.interfaces.eth0.allowedTCPPorts == [25565] && innerFw.interfaces.eth0.allowedUDPPorts == []) "the game port (25565/tcp) is open on the container's tailscale0 (testers) and eth0 (the host's tunnel agent over the veth, nothing new is forwarded in) only, and nothing else is";
+  assert lib.assertMsg (lib.attrNames innerFw.interfaces == ["eth0"] && innerFw.interfaces.eth0.allowedTCPPorts == [25565] && innerFw.interfaces.eth0.allowedUDPPorts == []) "the game port (25565/tcp) is open on the container's eth0 only (the host's tunnel agent over the veth, nothing new is forwarded in), and nothing else is";
   assert lib.assertMsg (lab.systemd.services.playit.serviceConfig.User == "playit" && lab.systemd.services.playit.serviceConfig.NoNewPrivileges && !(lib.elem 25565 fw.allowedTCPPorts)) "the host's tunnel agent runs as the unprivileged playit user and opens no inbound port on the host (it dials out)";
   assert lib.assertMsg (!paper.openFirewall && !velocity.openFirewall && !mc.openFirewall) "nix-minecraft must not open any firewall port by itself";
   # One Velocity, one Paper.
