@@ -3,7 +3,8 @@
   lib,
   ...
 }: let
-  c = config.lib.stylix.colors.withHashtag;
+  # Accents here are text: the look's readable siblings (look.nix).
+  c = config.look.text;
   rofi = "${config.programs.rofi.package}/bin/rofi";
 
   # Minecraft key help (Mod+M): a searchable rofi overlay, also over the

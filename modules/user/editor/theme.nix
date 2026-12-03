@@ -1,6 +1,15 @@
-{config, ...}: let
-  colors = config.lib.stylix.colors.withHashtag;
+{
+  config,
+  lib,
+  ...
+}: let
+  # Accents here are text: the look's readable siblings (look.nix).
+  colors = config.look.text;
 in {
+  # Same readable siblings for the Stylix base16 scheme in Neovim; this target
+  # reads withHashtag, which colors.override (kitty.nix) does not re-derive.
+  stylix.targets.nixvim.colors.override = lib.mkIf (config.look.textOnDark != {}) {withHashtag = colors;};
+
   programs.nixvim.extraConfigLua = ''
     local function apply_bandit_highlights()
       local highlights = {

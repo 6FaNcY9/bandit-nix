@@ -27,7 +27,7 @@ in {
           };
           c = {
             bg = c.base00;
-            fg = c.base03;
+            fg = config.look.text.base03;
           };
         };
         insert = {
@@ -42,7 +42,7 @@ in {
           };
           c = {
             bg = c.base00;
-            fg = c.base03;
+            fg = config.look.text.base03;
           };
         };
         visual = {
@@ -57,7 +57,7 @@ in {
           };
           c = {
             bg = c.base00;
-            fg = c.base03;
+            fg = config.look.text.base03;
           };
         };
         replace = {
@@ -72,7 +72,7 @@ in {
           };
           c = {
             bg = c.base00;
-            fg = c.base03;
+            fg = config.look.text.base03;
           };
         };
         command = {
@@ -87,18 +87,18 @@ in {
           };
           c = {
             bg = c.base00;
-            fg = c.base03;
+            fg = config.look.text.base03;
           };
         };
         inactive = {
           a = {
             bg = c.base01;
-            fg = c.base03;
+            fg = config.look.text.base03;
             gui = "bold";
           };
           b = {
             bg = c.base00;
-            fg = c.base03;
+            fg = config.look.text.base03;
           };
           c = {
             bg = c.base00;

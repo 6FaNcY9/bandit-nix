@@ -1,5 +1,6 @@
 {
   config,
+  lib,
   pkgs,
   ...
 }: let
@@ -8,8 +9,14 @@
   bg1 = colors.base01;
   bg2 = colors.base02;
   fg = colors.base05;
-  fg2 = colors.base03;
+  fg2 = config.look.text.base03;
   focus = config.look.focus;
+  sel = config.look.selected;
+  # A look with its own selection fill marks the selected row with a 4px focus edge (like keybinds-menu).
+  edge =
+    if sel.marker
+    then "0 0 0 4px"
+    else "0";
   red = config.look.text.base08;
   green = config.look.text.base0B;
   interfaceFont = config.stylix.fonts.sansSerif.name;
@@ -50,7 +57,7 @@ in {
 
     prompt {
         background-color: transparent;
-        text-color:       ${focus};
+        text-color:       ${config.look.focusText};
         font:             "${boldFont}";
     }
 
@@ -86,7 +93,7 @@ in {
 
     element {
         background-color: transparent;
-        border:           0;
+        border:           ${edge};${lib.optionalString sel.marker "\n    border-color:     transparent;"}
         border-radius:    0;
         padding:          8px 14px;
         spacing:          10px;
@@ -109,9 +116,9 @@ in {
     }
 
     element.selected.normal {
-        background-color: ${focus};
-        text-color:       ${bg};
-        border-radius:    2px;
+        background-color: ${sel.fill};
+        text-color:       ${sel.text};
+        border-radius:    2px;${lib.optionalString sel.marker "\n    border-color:     ${focus};"}
     }
 
     element.selected.urgent {
