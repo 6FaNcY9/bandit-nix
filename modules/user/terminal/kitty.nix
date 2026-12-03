@@ -1,4 +1,8 @@
-{config, ...}: let
+{
+  config,
+  lib,
+  ...
+}: let
   colors = config.lib.stylix.colors.withHashtag;
 in {
   programs.kitty = {
@@ -61,7 +65,7 @@ in {
       active_tab_foreground = colors.base00;
       active_tab_background = colors.base0A;
       active_tab_font_style = "bold";
-      inactive_tab_foreground = colors.base03;
+      inactive_tab_foreground = config.look.text.base03;
       inactive_tab_background = colors.base01;
       inactive_tab_font_style = "normal";
       tab_bar_margin_color = colors.base00;
@@ -115,4 +119,8 @@ in {
       "ctrl+shift+f5" = "load_config_file";
     };
   };
+
+  # ANSI colours as text: a look whose accents are fill colours (lookRoles)
+  # swaps in readable siblings; .override re-derives the -hex keys the template reads.
+  stylix.targets.kitty.colors.override = lib.mkIf (config.look.textOnDark != {}) (config.lib.stylix.colors.override config.look.textOnDark);
 }

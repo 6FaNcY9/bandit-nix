@@ -7,11 +7,13 @@
   wlCopy = "${pkgs.wl-clipboard}/bin/wl-copy";
   notifySend = "${pkgs.libnotify}/bin/notify-send";
   timeout = "${pkgs.coreutils}/bin/timeout";
+  colors = config.lib.stylix.colors.withHashtag;
+  inherit (config.look) focus text;
 in {
   # Searchable keybinding browser: Hyprland binds (generated from bindings.nix)
   # kitty keymap (live) and Neovim keymaps (headless nvim dump, cached) into one
   # rofi menu. Selecting an entry copies the key combo. Bound to SUPER+H, F1 and F2
-  # in hyprland/bindings.nix. Own rofi theme in the owner's colours.
+  # in hyprland/bindings.nix. Own rofi theme in the Stylix palette.
   home.file.".local/share/keybinds-menu/nvim-dump.lua".text = ''
     local modes = {
       n = "Normal",
@@ -35,17 +37,16 @@ in {
     vim.fn.writefile(lines, vim.env.OUT)
   '';
 
-  # Owner palette; #ebdbb2/#a89984 are the matching light text tones.
   xdg.configFile."rofi/themes/keybinds.rasi".text = ''
     * {
         background-color: transparent;
-        text-color:       #ebdbb2;
+        text-color:       ${colors.base05};
         font:             "JetBrainsMono Nerd Font Mono ${toString config.stylix.fonts.sizes.popups}";
     }
     window {
-        background-color: #282828;
+        background-color: ${colors.base00};
         border:           3px;
-        border-color:     #427b58;
+        border-color:     ${colors.base0B};
         border-radius:    4px;
         width:            62%;
     }
@@ -54,22 +55,22 @@ in {
         padding:      12px 16px;
         spacing:      10px;
         border:       0 0 2px 0;
-        border-color: #076678;
+        border-color: ${colors.base0D};
         children:     [ prompt, entry ];
     }
-    prompt { text-color: #b57614; font: "JetBrainsMono Nerd Font Mono Bold ${toString config.stylix.fonts.sizes.popups}"; }
-    entry  { placeholder: "Taste oder Wort tippen …"; placeholder-color: #a89984; cursor: text; }
-    message { padding: 6px 16px; border: 0 0 1px 0; border-color: #504945; }
-    textbox { text-color: #a89984; }
+    prompt { text-color: ${text.base0A}; font: "JetBrainsMono Nerd Font Mono Bold ${toString config.stylix.fonts.sizes.popups}"; }
+    entry  { placeholder: "Taste oder Wort tippen …"; placeholder-color: ${colors.base04}; cursor: text; }
+    message { padding: 6px 16px; border: 0 0 1px 0; border-color: ${colors.base02}; }
+    textbox { text-color: ${colors.base04}; }
     listview { padding: 6px; lines: 14; scrollbar: false; fixed-height: true; }
     element { padding: 6px 12px; border: 0 0 0 4px; border-color: transparent; }
-    element.alternate.normal { background-color: #2e2c2b; }
+    element.alternate.normal { background-color: ${colors.base01}; }
     element.selected.normal {
-        background-color: #504945;
-        border-color:     #b57614;
-        text-color:       #ebdbb2;
+        background-color: ${colors.base02};
+        border-color:     ${focus};
+        text-color:       ${colors.base05};
     }
-    element-text { text-color: inherit; highlight: bold #b57614; }
+    element-text { text-color: inherit; highlight: bold ${text.base0A}; }
   '';
 
   # kitty lists its live keymap (defaults + kitty.conf) through its own Python.

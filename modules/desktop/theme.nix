@@ -22,6 +22,9 @@ in {
   stylix =
     stylixTheme
     // {
+      # Laptop default "Signature Dark" (owner, 2026-12-03); Grey Console
+      # (mkStylixTheme, still the phone's look) is the grey-console boot entry.
+      base16Scheme = ../../themes/signature-dark.yaml;
       targets = {
         gtk.enable = true;
         grub.enable = true;

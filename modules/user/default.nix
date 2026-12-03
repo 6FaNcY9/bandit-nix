@@ -14,6 +14,7 @@
     ./ssh.nix
     ./git.nix
     ./theme.nix
+    ./look.nix
     ./qt.nix
     ./desktop
     ./editor

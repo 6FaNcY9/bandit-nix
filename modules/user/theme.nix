@@ -22,10 +22,10 @@
       mkdir --parents "$directory"
       cp ${kvconfig} "$directory/BanditGruvboxKvantum.kvconfig"
       ${pkgs.gnused}/bin/sed -i \
-        's/^highlight\.color=.*/highlight.color=${colors.base0C}/' \
+        's/^highlight\.color=.*/highlight.color=${config.look.focus}/' \
         "$directory/BanditGruvboxKvantum.kvconfig"
-      # Widget fills (sliders, progress, checks) follow the teal focus colour, not blue.
-      ${pkgs.gnused}/bin/sed 's/${colors.base0D}/${colors.base0C}/g' ${svg} > "$directory/BanditGruvboxKvantum.svg"
+      # Widget fills (sliders, progress, checks) follow the focus colour, not blue.
+      ${pkgs.gnused}/bin/sed 's/${colors.base0D}/${config.look.focus}/g' ${svg} > "$directory/BanditGruvboxKvantum.svg"
     '';
 in {
   home = {
@@ -72,7 +72,7 @@ in {
   };
 
   # Flat chrome: no bevels or shadows, 2 px radius on controls,
-  # one focus colour (teal base0C) for focus, selection and active tabs.
+  # one focus colour (config.look.focus) for focus, selection and active tabs.
   # Windows stay square; Hyprland rounds their corners.
   stylix.targets.gtk.extraCss = ''
     * { transition: none; }
@@ -102,7 +102,7 @@ in {
 
     .menu, menu, menuitem, menubar { border-radius: 0; }
     menuitem:hover {
-      background-color: ${colors.base0C};
+      background-color: ${config.look.focus};
       color: ${colors.base00};
     }
 
@@ -118,18 +118,18 @@ in {
     }
 
     button:focus, entry:focus, textview:focus {
-      outline: 2px solid ${colors.base0C};
+      outline: 2px solid ${config.look.focus};
       outline-offset: -2px;
     }
     selection, *:selected {
-      background-color: ${colors.base0C};
+      background-color: ${config.look.focus};
       color: ${colors.base00};
     }
     scrollbar slider:hover, scrollbar slider:active {
-      background-color: ${colors.base0C};
+      background-color: ${config.look.focus};
     }
     notebook > header tabs tab:checked {
-      border-bottom: 2px solid ${colors.base0C};
+      border-bottom: 2px solid ${config.look.focus};
     }
   '';
 
