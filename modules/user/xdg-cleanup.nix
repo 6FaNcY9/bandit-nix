@@ -27,7 +27,7 @@
 
       printf '\nLargest top-level home entries (review only; never auto-deleted)\n'
       {
-        find "${config.home.homeDirectory}" -mindepth 1 -maxdepth 1 -exec du -sh {} + 2>/dev/null || true
+        find "${config.home.homeDirectory}" -mindepth 1 -maxdepth 1 -exec du -sh {} + 2>/dev/null || echo "bandit-home-audit: some entries could not be measured (permission denied?)" >&2
       } \
         | sort -hr \
         | sed -n '1,30p'

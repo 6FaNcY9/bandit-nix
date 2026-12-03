@@ -109,7 +109,7 @@ in {
               -H "Title: Mrija: watcher crashed" \
               -H "Priority: high" \
               --data-raw "Mrija: watcher crashed, bitte Logs prüfen" \
-              "''${NTFY_URL}/''${NTFY_TOPIC}" || true
+              "''${NTFY_URL}/''${NTFY_TOPIC}" || echo "mrija-watch-crash: ntfy notification failed" >&2
           '';
         };
     };
