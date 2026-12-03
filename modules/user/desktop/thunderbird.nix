@@ -77,6 +77,15 @@ in {
         "mail.identity.default.compose_html" = false;
         "mail.compose.default_to_paragraph" = false;
 
+        # HTML footer for ik.me (id1) and maxwein01 (id2); not longneck (id3) or univie (id4).
+        # shortcut: identity ids are taken from the live profile, re-check them if accounts are re-added
+        "mail.identity.id1.compose_html" = true;
+        "mail.identity.id1.attach_signature" = true;
+        "mail.identity.id1.sig_file" = "${config.xdg.configHome}/thunderbird-signature.html";
+        "mail.identity.id2.compose_html" = true;
+        "mail.identity.id2.attach_signature" = true;
+        "mail.identity.id2.sig_file" = "${config.xdg.configHome}/thunderbird-signature.html";
+
         # Misc
         "browser.aboutConfig.showWarning" = false;
         "mail.phishing.detection.enabled" = true;
@@ -87,6 +96,7 @@ in {
   };
 
   xdg.configFile = {
+    "thunderbird-signature.html".source = ./thunderbird-signature.html;
     "markdown-here-revival/chinatown-pixel-primary.css".text =
       themedMarkdownHere ./markdown-here-chinatown-primary.css;
     "markdown-here-revival/chinatown-pixel-syntax.css".text =
