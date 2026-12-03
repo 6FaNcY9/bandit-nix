@@ -95,8 +95,8 @@ in {
       "notify-failure@" =
         ntfy
         // {
-          description = "ntfy: %I failed";
-          serviceConfig = ntfyEnv // {ExecStart = "${failureNotify} %I";};
+          description = "ntfy: %i failed";
+          serviceConfig = ntfyEnv // {ExecStart = "${failureNotify} %i";};
         };
     }
     // lib.genAttrs criticalUnits (_: {unitConfig.OnFailure = "notify-failure@%n.service";});
