@@ -55,6 +55,7 @@
   # Hyprland's flat dwindle model, so those bindings are dropped rather than
   # faked; see the cheatsheet for exactly what's bound.
   layoutBindings = [
+    (bind "${mod} + SHIFT + q" "hl.dsp.window.close()" "close window")
     (bind "${mod} + f" "hl.dsp.window.fullscreen()" "toggle fullscreen")
     (bind "${mod} + CTRL + f" ''hl.dsp.window.fullscreen_state({ internal = 2, client = 0, action = "toggle" })'' "fullscreen without app mode")
     (bind "${mod} + e" ''hl.dsp.layout("togglesplit")'' "toggle split orientation")
@@ -87,8 +88,8 @@
     (bind "${mod} + mouse_up" ''hl.dsp.focus({ workspace = "e-1" })'' "previous workspace (scroll)")
   ];
 
-  # ─── System / app launchers ────────────────────────────
-  systemBindings = [
+  # ─── App launchers ─────────────────────────────────────
+  appBindings = [
     (execBinding "${mod} + Return" "${pkgs.kitty}/bin/kitty" "open terminal (kitty)")
     (execBinding "${mod} + SHIFT + w" "${pkgs.firefox}/bin/firefox" "open Firefox")
     (execBinding "${mod} + SHIFT + e" "${pkgs.thunderbird}/bin/thunderbird" "open Thunderbird")
@@ -96,8 +97,10 @@
     (execBinding "${mod} + d" "${config.programs.rofi.package}/bin/rofi -show drun" "app launcher (rofi)")
     (execBinding "${mod} + SPACE" "~/.local/bin/palette" "command palette")
     (execBinding "${mod} + SHIFT + v" "${pkgs.cliphist}/bin/cliphist list | ${config.programs.rofi.package}/bin/rofi -dmenu | ${pkgs.cliphist}/bin/cliphist decode | ${pkgs.wl-clipboard}/bin/wl-copy" "clipboard history picker")
+  ];
 
-    (bind "${mod} + SHIFT + q" "hl.dsp.window.close()" "close window")
+  # ─── System ────────────────────────────────────────────
+  systemBindings = [
     (execBinding "${mod} + SHIFT + c" "hyprctl reload" "reload Hyprland config")
     (execBinding "${mod} + c" "~/.local/bin/hypr-cockpit" "cockpit: master + log on/off")
     (bind "${mod} + r" ''hl.dsp.submap("resize")'' "enter resize mode")
@@ -107,9 +110,9 @@
     (execBinding "${mod} + Escape" "~/.local/bin/powermenu" "power menu")
     (execBinding "${mod} + m" "~/.local/bin/mc-keys" "Minecraft key help")
 
-    (execBinding "${mod} + F1" "~/.local/bin/hyprland-cheatsheet-show" "shortcut cheatsheet")
-    (execBinding "${mod} + F2" "~/.local/bin/keybinds-menu" "keybinding search (rofi, incl. Neovim)")
-    (execBinding "${mod} + h" "~/.local/bin/keybinds-menu" "keybinding search (no F-key needed)")
+    (execBinding "${mod} + F1" "~/.local/bin/keybinds-menu" "keybinding help")
+    (execBinding "${mod} + F2" "~/.local/bin/keybinds-menu" "keybinding help")
+    (execBinding "${mod} + h" "~/.local/bin/keybinds-menu" "keybinding help")
 
     (execBinding "Print" "~/.local/bin/hypr-screenshot" "region screenshot")
     (execBinding "F11" "~/.local/bin/hypr-screenshot" "region screenshot")
@@ -161,12 +164,32 @@
     (bind "Escape" ''hl.dsp.submap("reset")'' "exit resize mode")
     (bind "${mod} + r" ''hl.dsp.submap("reset")'' "exit resize mode")
   ];
+
+  # One source for the keybinds menu: each list belongs to a group, rows are
+  # written at build time as "group<TAB>keys<TAB>description".
+  menuGroups = [
+    ["Fenster" (directionalFocus ++ directionalMove ++ layoutBindings ++ mouseBindings)]
+    ["Fenster" (map (b: b // {_args = ["Resize-Modus: ${builtins.head b._args}"] ++ builtins.tail b._args;}) resizeBindings)]
+    ["Arbeitsflächen" (workspaceSwitch ++ workspaceMove ++ workspaceScroll)]
+    ["Apps" appBindings]
+    ["System" systemBindings]
+    ["Medien" mediaKeys]
+  ];
+  prettyKeys =
+    builtins.replaceStrings
+    ["SUPER" "SHIFT" "CTRL" "SPACE" "semicolon" "grave" "period" "mouse:272" "mouse:273" "mouse_down" "mouse_up" "XF86"]
+    ["Super" "Shift" "Ctrl" "Space" ";" "`" "." "Maus links" "Maus rechts" "Rad runter" "Rad hoch" ""];
+  menuRow = group: b: "${group}\t${prettyKeys (builtins.head b._args)}\t${(builtins.elemAt b._args 2).description}\n";
 in {
+  home.file.".local/share/keybinds-menu/hyprland.tsv".text =
+    lib.concatMapStrings (g: lib.concatMapStrings (menuRow (builtins.head g)) (builtins.elemAt g 1)) menuGroups;
+
   wayland.windowManager.hyprland = {
     settings.bind =
       directionalFocus
       ++ directionalMove
       ++ layoutBindings
+      ++ appBindings
       ++ systemBindings
       ++ mediaKeys
       ++ workspaceSwitch
