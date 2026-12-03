@@ -110,6 +110,10 @@
     cpu.amd.updateMicrocode = true;
     enableRedistributableFirmware = true;
   };
+  # DigiSpark (ATtiny85) micronucleus bootloader: the logged-in user may flash it.
+  services.udev.extraRules = ''
+    SUBSYSTEM=="usb", ATTR{idVendor}=="16d0", ATTR{idProduct}=="0753", TAG+="uaccess"
+  '';
 
   # ── Programs ───────────────────────────────────────────────
   programs = {
