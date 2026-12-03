@@ -121,12 +121,28 @@ in {
 
   # A glibc bump leaves databases with an outdated collation version, and the next CREATE DATABASE
   # (ensureDatabases in postgresql-setup) then fails activation. Refresh it first; never fail here.
-  systemd.services.postgresql-setup.preStart = ''
-    psql -d postgres -q -v ON_ERROR_STOP=1 <<'SQL' || echo "warning: collation version refresh failed; run ALTER DATABASE <db> REFRESH COLLATION VERSION by hand" >&2
-    SELECT format('ALTER DATABASE %I REFRESH COLLATION VERSION', datname) FROM pg_database
-    WHERE datcollversion <> pg_database_collation_actual_version(oid) \gexec
-    SQL
-  '';
+  # Its own unit, not a preStart of postgresql-setup: a changed setup unit restarts Postgres on switch
+  # (postgresql.target requires it, postgresql.service is partOf the target). partOf reruns it with Postgres.
+  systemd.services.postgresql-collation-refresh = {
+    description = "Refresh outdated PostgreSQL collation versions";
+    after = ["postgresql.service"];
+    before = ["postgresql-setup.service"];
+    wantedBy = ["postgresql-setup.service"];
+    partOf = ["postgresql.service"];
+    path = [config.services.postgresql.package];
+    environment.PGPORT = toString config.services.postgresql.settings.port;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      User = "postgres";
+    };
+    script = ''
+      psql -d postgres -q -v ON_ERROR_STOP=1 <<'SQL' || echo "warning: collation version refresh failed; run ALTER DATABASE <db> REFRESH COLLATION VERSION by hand" >&2
+      SELECT format('ALTER DATABASE %I REFRESH COLLATION VERSION', datname) FROM pg_database
+      WHERE datcollversion <> pg_database_collation_actual_version(oid) \gexec
+      SQL
+    '';
+  };
 
   # SMB is reachable over the tailnet only (decision D5, 2026-10-06): not on the
   # home Wi-Fi/LAN uplinks. WS-Discovery and NetBIOS are off because they only
