@@ -7,6 +7,7 @@
   config,
   lib,
   pkgs,
+  repoConfig,
   ...
 }: let
   guests = import ./guests.nix;
@@ -21,7 +22,7 @@
   # Forward side, in the mangle table that neither Docker nor tailscaled touches, so it holds while Docker
   # is down and whatever order the filter FORWARD chain ends up in: ve-<name> may only leave via enp44s0,
   # and never to a private, link-local or CGNAT range (so never to the LAN or the other guest either).
-  private = ["10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" "169.254.0.0/16" "100.64.0.0/10"];
+  private = repoConfig.lab.privateRanges;
   rules = name: g:
     map (r: "iptables -w ${r}") g.hostAccept
     ++ [

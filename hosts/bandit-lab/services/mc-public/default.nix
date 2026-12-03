@@ -12,6 +12,7 @@
   inputs,
   lib,
   pkgs,
+  repoConfig,
   ...
 }: let
   veth = "ve-mc-public";
@@ -39,7 +40,7 @@
   # One exception sits above the refuse: replies to connections the host itself opens to the box (the
   # tunnel agent -> Velocity on 10.251.1.2:25565) must come back, or the handshake never completes. The box
   # still cannot open anything to the host (a NEW packet from the veth is not ESTABLISHED and hits refuse).
-  private = ["10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" "169.254.0.0/16" "100.64.0.0/10"];
+  private = repoConfig.lab.privateRanges;
   rules =
     [
       "iptables -w -I nixos-fw 1 -i ${veth} -j nixos-fw-refuse"
