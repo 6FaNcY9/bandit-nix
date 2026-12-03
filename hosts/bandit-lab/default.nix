@@ -33,6 +33,7 @@ in {
     ./services/ntfy
     ./services/guest-box
     ./services/werbung-watch
+    ./services/angie-watch
     ./services/mc-public
     "${craft}/ollama"
     "${craft}/llamacpp"
