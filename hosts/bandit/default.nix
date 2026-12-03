@@ -23,6 +23,33 @@
     stylix.polarity = lib.mkForce "light";
   };
 
+  # "Signature" look: the owner's mail-signature colours (themes/signature.yaml,
+  # the only place they live) + JetBrains Mono, bars in weight 800.
+  # Modules map slots by role: base0A titles/lines, base0B prompt/OK, base0C focus.
+  # Pick "signature" in GRUB, or switch live:
+  # sudo /run/current-system/specialisation/signature/bin/switch-to-configuration switch
+  # Back to Grey Console (the default): boot the default GRUB entry, or
+  # sudo /nix/var/nix/profiles/system/bin/switch-to-configuration switch
+  specialisation.signature.configuration = {pkgs, ...}: let
+    jetbrains = {
+      package = pkgs.nerd-fonts.jetbrains-mono;
+      name = "JetBrainsMono Nerd Font Mono";
+    };
+  in {
+    stylix = {
+      base16Scheme = lib.mkForce ../../themes/signature.yaml;
+      polarity = lib.mkForce "light";
+      fonts = {
+        monospace = lib.mkForce jetbrains;
+        sansSerif = lib.mkForce jetbrains;
+        serif = lib.mkForce jetbrains;
+      };
+    };
+    home-manager.users.${repoConfig.workstation.username}.programs.waybar.style = lib.mkAfter ''
+      * { font-weight: 800; }
+    '';
+  };
+
   # ── Bootloader (GRUB + EFI) ───────────────────────────────────────────────
   boot.loader = {
     grub = {
