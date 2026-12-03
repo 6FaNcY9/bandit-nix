@@ -9,7 +9,7 @@
   timeout = "${pkgs.coreutils}/bin/timeout";
 in {
   # Searchable keybinding browser: Hyprland binds (generated from bindings.nix)
-  # and Neovim keymaps (headless nvim dump, cached) into one fuzzy-searchable
+  # kitty keymap (live) and Neovim keymaps (headless nvim dump, cached) into one
   # rofi menu. Selecting an entry copies the key combo. Bound to SUPER+H, F1 and F2
   # in hyprland/bindings.nix. Own rofi theme in the owner's colours.
   home.file.".local/share/keybinds-menu/nvim-dump.lua".text = ''
@@ -72,6 +72,16 @@ in {
     element-text { text-color: inherit; highlight: bold #b57614; }
   '';
 
+  # kitty lists its live keymap (defaults + kitty.conf) through its own Python.
+  home.file.".local/share/keybinds-menu/kitty-dump.py".text = ''
+    from kitty.config import load_config
+    from kitty.types import human_repr_of_single_key
+    o = load_config()
+    for k, v in o.keyboard_modes[""].keymap.items():
+        for x in v:
+            print("Kitty", human_repr_of_single_key(k.resolve_kitty_mod(o.kitty_mod), 0), x.definition, sep="\t")
+  '';
+
   home.file.".local/bin/keybinds-menu" = {
     executable = true;
     text = ''
@@ -108,8 +118,15 @@ in {
         [[ -f "$data_file" ]] && cat "$data_file" || true
       }
 
-      # ── Merge (Hyprland in group order, then Neovim), show in rofi ──
-      mapfile -t rows < <({ hyprland_tsv; nvim_tsv; })
+      # ── Kitty: live keymap, fast enough to skip a cache ──────
+      kitty_tsv() {
+        command -v kitty >/dev/null || return 0
+        ${timeout} 5 kitty +runpy "exec(open('$HOME/.local/share/keybinds-menu/kitty-dump.py').read())" 2>/dev/null \
+          | sed 's/kitty_mod+//' || true
+      }
+
+      # ── Merge (Hyprland in group order, then Kitty, Neovim), show in rofi ──
+      mapfile -t rows < <({ hyprland_tsv; kitty_tsv; nvim_tsv; })
       if ((''${#rows[@]} == 0)); then
         ${notifySend} -a keybinds-menu "No keybindings found"
         exit 1
