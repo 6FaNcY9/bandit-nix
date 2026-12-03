@@ -70,7 +70,8 @@
       touch "$stamp"
   '';
   criticalUnits =
-    ["minecraft-server-paper" "minecraft-server-velocity" "restic-backups-peer" "restic-backups-mc-public" "minecraft-backup" "postgresqlBackup"]
+    ["minecraft-server-paper" "minecraft-server-velocity"]
+    ++ import ./backup-units.nix
     ++ ["memory-web" "memory-albert-web" "memory-firma-web" "memory-summarise" "memory-mirror" "memory-index"]
     ++ lib.optional config.bandit-lab.mcbots.enable "docker-mcbots";
 in {
