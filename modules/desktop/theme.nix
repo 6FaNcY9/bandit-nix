@@ -3,7 +3,7 @@
   pkgs,
   ...
 }: let
-  # Same helper as homeConfigurations.vino; ci/theme-contract.nix asserts on it.
+  # Same helper as homeConfigurations."vino@pong"; ci/theme-contract.nix asserts on it.
   stylixTheme = (import ../../lib/repository.nix {inherit lib;}).mkStylixTheme pkgs;
 in {
   # ─── System fonts ─────────────────────────────────────
