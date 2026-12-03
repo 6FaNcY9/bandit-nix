@@ -137,6 +137,8 @@ in {
 
     element-text {
         background-color: transparent;
+        /* inherit: otherwise the `*` text-color wins and selected rows lose contrast. */
+        text-color:       inherit;
         vertical-align:   0.5;
     }
   '';
