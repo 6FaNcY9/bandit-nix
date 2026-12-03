@@ -24,6 +24,7 @@ in {
     wantedBy = ["multi-user.target"];
     wants = ["tailscaled.service"];
     after = ["tailscaled.service"];
+    environment.DNS_GUARD_LAB_IP = config.bandit.lab.tailscaleIp;
     serviceConfig = {
       ExecStart = "${guard}/bin/dns-guard";
       Restart = "always";
