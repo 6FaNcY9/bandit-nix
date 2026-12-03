@@ -111,8 +111,12 @@
     enableRedistributableFirmware = true;
   };
   # DigiSpark (ATtiny85) micronucleus bootloader: the logged-in user may flash it.
+  # NetHunter phone in HID mode (clones Logitech Wave 046d:c317): let the logged-in
+  # user grab its input nodes, so QEMU can forward the phone's keystrokes into the
+  # pentest VM (input-linux grab) instead of them leaking to the host.
   services.udev.extraRules = ''
     SUBSYSTEM=="usb", ATTR{idVendor}=="16d0", ATTR{idProduct}=="0753", TAG+="uaccess"
+    SUBSYSTEM=="input", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c317", TAG+="uaccess"
   '';
 
   # ── Programs ───────────────────────────────────────────────
