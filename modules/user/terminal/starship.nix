@@ -16,7 +16,11 @@ in {
       palettes.stylix = {
         color_fg0 = c.base05;
         color_bg1 = c.base01;
-        color_bg3 = c.base02;
+        # Frame lines: base02 vanishes on a dark look's base00, its dim text colour stays visible.
+        color_bg3 =
+          if config.look.textOnDark != {}
+          then c.base03
+          else c.base02;
         color_blue = c.base0D;
         color_aqua = c.base0C;
         color_green = c.base0B;
