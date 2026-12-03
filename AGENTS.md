@@ -28,7 +28,7 @@ NixOS flake for `bandit` (Framework 13 AMD laptop) and `bandit-lab` (headless se
 | Shared paths, username, theme, unfree policy | `lib/repository.nix` |
 | Host configuration and hardware | `hosts/<host>/default.nix`, `hosts/<host>/hardware.nix` |
 | Shared options (`options.bandit.*`, defaults from `lib/repository.nix`) | `modules/options.nix` |
-| Laptop system modules | `modules/system/`, `modules/desktop/` (`nixos/` is the legacy tree: only `nixos/ci-overrides.nix` is still imported, by `bandit-ci`; deleted in phase 7) |
+| Laptop system modules | `modules/system/`, `modules/desktop/` |
 | Headless server base | `modules/server/` (shares `modules/system/` base files with the laptop) |
 | Podman, quadlet-nix and their hardening defaults | `modules/server/containers.nix`; checks `ci/lab-containers.nix`, `ci/lab-vm.nix` |
 | Server services and assets | `hosts/bandit-lab/services/<name>/`; containers are quadlet units (pods `monitoring`, `aiia`; `mrija-archive`, `vaultwarden`) on the podman `proxy` network, each published on a `127.0.0.1` port that Traefik routes through its file provider (no container socket) |

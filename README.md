@@ -54,8 +54,6 @@ declarative system and user environment.
 │   ├── desktop/           # greetd/Hyprland, graphics, audio, power, dev, theme
 │   ├── server/            # bandit-lab base (reads secrets/lab.yaml), shares system/ files
 │   └── user/              # Home Manager: terminal/, desktop/, editor/, theme, git, ssh, qt
-├── nixos/                 # Legacy tree; only ci-overrides.nix (bandit-ci) is still imported
-│   └── server/            # Old lab base
 ├── secrets/               # Encrypted secrets (sops-nix)
 │   ├── bandit.yaml        # Laptop secrets (user + laptop key)
 │   ├── github.yaml        # Laptop GitHub keys
