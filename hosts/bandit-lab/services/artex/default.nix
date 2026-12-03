@@ -40,16 +40,29 @@
     "container@martin.service"
   ];
 
+  # Collects the Minecraft units loaded on this host into mc (a unit whose module is off is skipped).
+  loadedMc = ''
+    mc=()
+    for u in ${lib.concatStringsSep " " mcUnits}; do
+      if [[ $(systemctl show -P LoadState "$u") == loaded ]]; then mc+=("$u"); fi
+    done
+  '';
+
   throttleDown = pkgs.writeShellApplication {
     name = "artex-throttle-down";
     runtimeInputs = [pkgs.systemd];
     text = ''
       set -euo pipefail
-      # `|| true`: a unit already down (or absent) must not block ARTEX from starting.
+      # A failure here is logged but must not block ARTEX from starting.
+      ${loadedMc}
       # `stop` blocks until Paper has saved and exited, so ARTEX gets the RAM first.
-      systemctl stop ${lib.concatStringsSep " " mcUnits} || true
+      if ((''${#mc[@]})); then
+        systemctl stop "''${mc[@]}" || echo "artex-throttle-down: stopping Minecraft failed" >&2
+      fi
       for u in ${lib.concatStringsSep " " guestUnits}; do
-        systemctl freeze "$u" || true
+        if systemctl is-active -q "$u"; then
+          systemctl freeze "$u" || echo "artex-throttle-down: freezing $u failed" >&2
+        fi
       done
     '';
   };
@@ -59,10 +72,18 @@
     runtimeInputs = [pkgs.systemd];
     text = ''
       set -euo pipefail
+      # Tries every unit, then fails (unit ends "failed") if a guest stays frozen or Minecraft stays down.
+      rc=0
       for u in ${lib.concatStringsSep " " guestUnits}; do
-        systemctl thaw "$u" || true
+        if [[ $(systemctl show -P FreezerState "$u") != running ]]; then
+          systemctl thaw "$u" || { echo "artex-throttle-up: thawing $u failed" >&2; rc=1; }
+        fi
       done
-      systemctl start ${lib.concatStringsSep " " mcUnits} || true
+      ${loadedMc}
+      if ((''${#mc[@]})); then
+        systemctl start "''${mc[@]}" || { echo "artex-throttle-up: starting Minecraft failed" >&2; rc=1; }
+      fi
+      exit "$rc"
     '';
   };
 in {
