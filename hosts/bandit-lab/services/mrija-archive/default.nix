@@ -74,7 +74,7 @@ in {
         RestrictAddressFamilies = ["AF_UNIX" "AF_INET" "AF_INET6"];
         # The loopback port is DNATed to the container, and the filter sees the
         # translated destination: allow the podman proxy subnet.
-        IPAddressAllow = ["localhost" "10.89.0.0/24"];
+        IPAddressAllow = ["localhost"] ++ config.virtualisation.quadlet.networks.proxy.networkConfig.subnets;
         IPAddressDeny = ["any"];
         ExecStart = pkgs.writeShellScript "mrija-sync" ''
           set -euo pipefail

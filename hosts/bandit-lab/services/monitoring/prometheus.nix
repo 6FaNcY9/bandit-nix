@@ -1,8 +1,11 @@
 {
+  config,
+  lib,
   pkgs,
   repoConfig,
   ...
 }: let
+  proxyGateway = lib.head config.virtualisation.quadlet.networks.proxy.networkConfig.gateways;
   # Prometheus scrape configuration, linked to a stable path for the
   # host-managed monitoring stack (docs/runbooks/monitoring.md).
   prometheusYml = pkgs.writeText "prometheus.yml" ''
@@ -71,7 +74,7 @@
         params:
           module: [tcp_connect]
         static_configs:
-          - targets: ["10.89.0.1:25565"]
+          - targets: ["${proxyGateway}:25565"]
         relabel_configs:
           - source_labels: [__address__]
             target_label: __param_target

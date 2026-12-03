@@ -7,6 +7,7 @@
   pkgs,
   ...
 }: let
+  inherit (config.virtualisation.quadlet.networks.proxy.networkConfig) subnets gateways;
   ntfyEnv = {
     EnvironmentFile = "/var/lib/mcbots/ntfy/publisher.env";
     Environment = ["NTFY_URL=http://127.0.0.1:2586" "NTFY_TOPIC=mcbots"];
@@ -108,6 +109,6 @@ in {
   };
 
   # The monitoring pod (proxy network) probes Velocity on the host gateway.
-  networking.firewall.extraCommands = "iptables -A nixos-fw -s 10.89.0.0/24 -d 10.89.0.1 -p tcp --dport 25565 -j nixos-fw-accept";
-  networking.firewall.extraStopCommands = "iptables -D nixos-fw -s 10.89.0.0/24 -d 10.89.0.1 -p tcp --dport 25565 -j nixos-fw-accept || true";
+  networking.firewall.extraCommands = "iptables -A nixos-fw -s ${lib.head subnets} -d ${lib.head gateways} -p tcp --dport 25565 -j nixos-fw-accept";
+  networking.firewall.extraStopCommands = "iptables -D nixos-fw -s ${lib.head subnets} -d ${lib.head gateways} -p tcp --dport 25565 -j nixos-fw-accept || true";
 }

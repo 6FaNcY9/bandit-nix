@@ -8,6 +8,7 @@
   ...
 }: let
   tailnetIp = repoConfig.lab.tailscaleIp;
+  proxySubnet = lib.head config.virtualisation.quadlet.networks.proxy.networkConfig.subnets;
 in {
   services.blocky = {
     enable = true;
@@ -118,8 +119,8 @@ in {
 
   # The monitoring pod scrapes metrics via the tailnet address (pattern: Velocity rule in notify.nix).
   # shortcut: every container on the proxy network can reach Blocky's API (pause blocking) on the tailnet address; pin to the monitoring pod's IP if a container there is ever untrusted.
-  networking.firewall.extraCommands = "iptables -A nixos-fw -s 10.89.0.0/24 -d ${tailnetIp} -p tcp --dport 4000 -j nixos-fw-accept";
-  networking.firewall.extraStopCommands = "iptables -D nixos-fw -s 10.89.0.0/24 -d ${tailnetIp} -p tcp --dport 4000 -j nixos-fw-accept || true";
+  networking.firewall.extraCommands = "iptables -A nixos-fw -s ${proxySubnet} -d ${tailnetIp} -p tcp --dport 4000 -j nixos-fw-accept";
+  networking.firewall.extraStopCommands = "iptables -D nixos-fw -s ${proxySubnet} -d ${tailnetIp} -p tcp --dport 4000 -j nixos-fw-accept || true";
 
   networking.firewall.interfaces.tailscale0 = {
     allowedTCPPorts = [53];
