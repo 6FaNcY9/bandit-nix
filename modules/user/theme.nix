@@ -72,7 +72,8 @@ in {
   };
 
   # Flat chrome: no bevels or shadows, 2 px radius on controls,
-  # one focus colour (config.look.focus) for focus, selection and active tabs.
+  # one focus colour (config.look.focus) for focus, selection and active tabs;
+  # a look with its own selection fill (look.selected) marks selected rows with a focus edge.
   # Windows stay square; Hyprland rounds their corners.
   stylix.targets.gtk.extraCss = ''
     * { transition: none; }
@@ -102,8 +103,8 @@ in {
 
     .menu, menu, menuitem, menubar { border-radius: 0; }
     menuitem:hover {
-      background-color: ${config.look.focus};
-      color: ${colors.base00};
+      background-color: ${config.look.selected.fill};
+      color: ${config.look.selected.text};
     }
 
     notebook > header tabs tab { border-radius: 0; }
@@ -122,15 +123,15 @@ in {
       outline-offset: -2px;
     }
     selection, *:selected {
-      background-color: ${config.look.focus};
-      color: ${colors.base00};
+      background-color: ${config.look.selected.fill};
+      color: ${config.look.selected.text};
     }
     scrollbar slider:hover, scrollbar slider:active {
       background-color: ${config.look.focus};
     }
     notebook > header tabs tab:checked {
       border-bottom: 2px solid ${config.look.focus};
-    }
+    }${lib.optionalString config.look.selected.marker "\nrow:selected, menuitem:hover { box-shadow: inset 4px 0 ${config.look.focus}; }"}
   '';
 
   gtk = let

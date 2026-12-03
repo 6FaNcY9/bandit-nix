@@ -6,7 +6,8 @@
   bandit,
   ...
 }: let
-  colors = config.lib.stylix.colors.withHashtag;
+  # Accents here are text: the look's readable siblings (look.nix).
+  colors = config.look.text;
   sharedAliases = import ./aliases.nix {inherit bandit;};
 in {
   programs = {

@@ -3,7 +3,8 @@
   pkgs,
   ...
 }: let
-  colors = config.lib.stylix.colors.withHashtag;
+  # Accents here are text: the look's readable siblings (look.nix).
+  colors = config.look.text;
 
   # Super+Space command palette. Its menus (lage, waybar-target, keybinds-menu, net-menu,
   # powermenu, hypr-cockpit, hypr-screenshot) are reached through ~/.local/bin, not runtimeInputs.

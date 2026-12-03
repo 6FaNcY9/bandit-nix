@@ -162,6 +162,9 @@ in {
   lookRoles."Signature Dark" = {
     # Focus, selection, active border: the ochre accent.
     focus = "base0A";
+    # Selected rows: base00 on ochre is 3.9:1, so rows fill with base02 under
+    # base05 and keep a focus-coloured edge where the toolkit can draw one.
+    selectedFill = "base02";
     # The scheme's accents are fill colours (2-4:1 on base00); as text on dark
     # (terminal ANSI, bar states) the brighter Gruvbox siblings stand in.
     textOnDark = {
@@ -173,6 +176,8 @@ in {
       base0C = "689d6a";
       base0D = "83a598";
       base0E = "d3869b";
+      # Delimiters in Neovim (mini.base16).
+      base0F = "d65d0e";
     };
   };
 

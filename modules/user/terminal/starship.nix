@@ -3,7 +3,8 @@
   config,
   ...
 }: let
-  c = config.lib.stylix.colors.withHashtag;
+  # Accents here are text: the look's readable siblings (look.nix).
+  c = config.look.text;
 in {
   programs.starship = {
     enable = true;
