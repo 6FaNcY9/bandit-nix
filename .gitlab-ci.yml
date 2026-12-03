@@ -86,8 +86,7 @@ build-system:
       for target in \
         .#nixosConfigurations.bandit.config.system.build.toplevel \
         .#nixosConfigurations.bandit-ci.config.system.build.toplevel \
-        .#nixosConfigurations.bandit-lab.config.system.build.toplevel \
-        .#homeConfigurations.vino.activationPackage
+        .#nixosConfigurations.bandit-lab.config.system.build.toplevel
       do
         nix build "$target" --dry-run --no-update-lock-file
       done

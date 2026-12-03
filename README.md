@@ -31,7 +31,6 @@ declarative system and user environment.
 - `.#bandit` — Full laptop configuration: NixOS + Home Manager + Hyprland + Stylix + nixvim.
 - `.#bandit-ci` — CI-safe laptop evaluation that skips SOPS host-key validation.
 - `.#bandit-lab` — Headless homelab server with SSH, Cloudflare Tunnel, Traefik, Docker-backed services, Tailscale, Samba, PostgreSQL, and maintenance tooling.
-- `.#homeConfigurations.vino` — Standalone Home Manager configuration.
 
 ## 📁 Project Structure
 

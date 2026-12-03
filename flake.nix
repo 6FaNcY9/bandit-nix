@@ -87,9 +87,6 @@
       ${pkgs.coreutils}/bin/mv --backup=numbered --no-target-directory -- "$target" "$backup"
       printf 'Home Manager: moved %s to %s (older copies use .~N~ suffixes)\n' "$target" "$backup"
     '';
-    standaloneStylix = {
-      stylix = repoConfig.mkStylixTheme pkgs;
-    };
     sharedArgs = {inherit inputs repoConfig;};
     # The lab's module list; the lab-vm check boots the same list.
     labModules = [
@@ -170,16 +167,6 @@
           ./hosts/pong/home.nix
         ];
       };
-
-    homeConfigurations.vino = home-manager.lib.homeManagerConfiguration {
-      inherit pkgs;
-      extraSpecialArgs = sharedArgs;
-      modules = [
-        stylix.homeModules.stylix
-        standaloneStylix
-        ./home
-      ];
-    };
 
     checks.${system} = {
       security-lab-atomic = securityLab.config.system.build.atomicCheck;
@@ -369,7 +356,7 @@
           bandit = evaluatedPath self.nixosConfigurations.bandit.config.system.build.toplevel.drvPath;
           bandit-ci = evaluatedPath self.nixosConfigurations.bandit-ci.config.system.build.toplevel.drvPath;
           bandit-lab = evaluatedPath self.nixosConfigurations.bandit-lab.config.system.build.toplevel.drvPath;
-          home = evaluatedPath self.homeConfigurations.vino.activationPackage.drvPath;
+          home = evaluatedPath self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.activationPackage.drvPath;
         });
 
       home-manager-backup = pkgs.runCommand "home-manager-backup-check" {} ''
