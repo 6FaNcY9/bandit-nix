@@ -50,6 +50,8 @@ in {
     # the mcbots hub (remote workers; the dashboard is on 8445).
     tailnetFqdn = "bandit-lab.tail7facc9.ts.net";
     mcbotsWorkerServePort = 8446;
+    # Private, link-local and CGNAT ranges a guest box (guest-box, mc-public) may never reach.
+    privateRanges = ["10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" "169.254.0.0/16" "100.64.0.0/10"];
   };
 
   # Peer backups: bandit and bandit-lab each run a restic REST server on their
