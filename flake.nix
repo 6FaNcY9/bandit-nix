@@ -136,7 +136,7 @@
 
       bandit-ci = nixpkgs.lib.nixosSystem {
         specialArgs = sharedArgs;
-        modules = banditModules ++ [./nixos/ci-overrides.nix];
+        modules = banditModules ++ [{sops.validateSopsFiles = false;}];
       };
 
       bandit-lab = nixpkgs.lib.nixosSystem {
