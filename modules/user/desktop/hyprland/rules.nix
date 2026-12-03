@@ -127,7 +127,7 @@
     }
     {
       name = "media";
-      match.class = "^(mpv)$";
+      match.class = "^(mpv|qemu)$"; # qemu: ~/win-vm/run-vm.sh (-display gtk)
       workspace = "8";
     }
     {
