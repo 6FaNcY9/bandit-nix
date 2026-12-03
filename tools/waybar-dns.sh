@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Waybar custom module: DNS shield. Shown only while tailscale0 has an IPv4; the probe name resolving to 0.0.0.0 means the lab's ad-blocking DNS is active.
 # Env: BAR_DNS_PROBE (default doubleclick.net). Display only: never changes DNS or Tailscale.
-set -uo pipefail
+set -euo pipefail
 
 probe=${BAR_DNS_PROBE:-doubleclick.net}
 

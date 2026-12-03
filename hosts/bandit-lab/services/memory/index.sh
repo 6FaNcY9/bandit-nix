@@ -5,7 +5,7 @@
 # MEMORY_INDEX_SKIP: note paths not read from the other sources (mirrored copies).
 # Reads only projects/*.md; the body has no timestamp, so an unchanged state
 # rewrites nothing (temp file + cmp + mv, as mirror.sh).
-set -u
+set -euo pipefail
 export LC_ALL=C.UTF-8 # cut cells by characters, not bytes
 dst=${MEMORY_INDEX_DST:-}
 read -ra sources <<< "${MEMORY_INDEX_SOURCES:-}"

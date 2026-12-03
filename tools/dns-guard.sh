@@ -2,7 +2,7 @@
 # Laptop DNS guard: while Blocky (bandit-lab) answers, keep Tailscale DNS on so only Blocky resolves;
 # when it stops answering (lab down, captive portal), turn Tailscale DNS off so router + Cloudflare/Quad9 take over.
 # Runs forever as root (dns-guard.service). Design + rollback: docs/runbooks/lab-dns.md.
-set -uo pipefail
+set -euo pipefail
 
 # Blocky's address; dns-guard.service passes lib/repository.nix lab.tailscaleIp, the default serves the test.
 lab_ip=${DNS_GUARD_LAB_IP:-100.125.161.81}
