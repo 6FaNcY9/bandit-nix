@@ -119,6 +119,15 @@ in {
     };
   };
 
+  # A glibc bump leaves databases with an outdated collation version, and the next CREATE DATABASE
+  # (ensureDatabases in postgresql-setup) then fails activation. Refresh it first; never fail here.
+  systemd.services.postgresql-setup.preStart = ''
+    psql -d postgres -q -v ON_ERROR_STOP=1 <<'SQL' || echo "warning: collation version refresh failed; run ALTER DATABASE <db> REFRESH COLLATION VERSION by hand" >&2
+    SELECT format('ALTER DATABASE %I REFRESH COLLATION VERSION', datname) FROM pg_database
+    WHERE datcollversion <> pg_database_collation_actual_version(oid) \gexec
+    SQL
+  '';
+
   # SMB is reachable over the tailnet only (decision D5, 2026-10-06): not on the
   # home Wi-Fi/LAN uplinks. WS-Discovery and NetBIOS are off because they only
   # advertise to the LAN; mount the share by tailnet address.
