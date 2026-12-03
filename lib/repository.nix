@@ -156,6 +156,26 @@ in {
     # versioned independently by nixpkgs.
     || lib.hasPrefix "cuda_" name;
 
+  # Roles base16 cannot carry, keyed by a scheme's `scheme:` name and read by
+  # modules/user/look.nix. Looks not listed focus on base0C and use their
+  # accents as text unchanged (Grey Console's accents are tuned to 4.5:1).
+  lookRoles."Signature Dark" = {
+    # Focus, selection, active border: the ochre accent.
+    focus = "base0A";
+    # The scheme's accents are fill colours (2-4:1 on base00); as text on dark
+    # (terminal ANSI, bar states) the brighter Gruvbox siblings stand in.
+    textOnDark = {
+      base03 = "928374";
+      base08 = "fb4934";
+      base09 = "fe8019";
+      base0A = "d79921";
+      base0B = "98971a";
+      base0C = "689d6a";
+      base0D = "83a598";
+      base0E = "d3869b";
+    };
+  };
+
   mkStylixTheme = pkgs: {
     enable = true;
     base16Scheme = ../themes/material-sand-dark.yaml;

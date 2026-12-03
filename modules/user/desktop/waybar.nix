@@ -172,7 +172,7 @@
   barTarget = pkgs.writeShellApplication {
     name = "waybar-target";
     runtimeInputs = [pkgs.coreutils pkgs.gnused pkgs.jq pkgs.iproute2 pkgs.wl-clipboard pkgs.libnotify barStream];
-    text = "BAR_PENTEST_SESSION='${config.home.homeDirectory}/src/sec/.pentest-session' BAR_GREEN='${colors.base0B}' BAR_RED='${colors.base08}'\n" + builtins.readFile ../../../tools/waybar-target.sh;
+    text = "BAR_PENTEST_SESSION='${config.home.homeDirectory}/src/sec/.pentest-session' BAR_GREEN='${config.look.text.base0B}' BAR_RED='${config.look.text.base08}'\n" + builtins.readFile ../../../tools/waybar-target.sh;
   };
 
   # Shield: does the lab's ad-blocking DNS answer while the laptop is on the tailnet? Display only.
@@ -261,7 +261,7 @@ in {
             days = "<span color='${colors.base04}'>{}</span>";
             weeks = "<span color='${colors.base03}'>W{}</span>";
             weekdays = "<span color='${colors.base04}'>{}</span>";
-            today = "<span color='${colors.base08}'><b>{}</b></span>";
+            today = "<span color='${config.look.text.base08}'><b>{}</b></span>";
           };
         };
       };
@@ -597,7 +597,7 @@ in {
       }
 
       window#waybar #workspaces button.urgent {
-        color: ${colors.base08};
+        color: ${config.look.text.base08};
       }
 
       #clock {
@@ -627,14 +627,14 @@ in {
       }
 
       #custom-logs.ok {
-        color: ${colors.base03};
+        color: ${config.look.text.base03};
       }
 
       #custom-logs.warn,
       #cpu.warning,
       #memory.warning,
       #battery.warning {
-        color: ${colors.base0A};
+        color: ${config.look.text.base0A};
       }
 
       #custom-logs.failed,
@@ -644,47 +644,47 @@ in {
       #memory.critical,
       #temperature.critical,
       #battery.critical {
-        color: ${colors.base08};
+        color: ${config.look.text.base08};
       }
 
       #custom-privacy.active {
-        color: ${colors.base0E};
+        color: ${config.look.text.base0E};
       }
 
-      /* Step field: running = teal text; a fund or warn flips it to a background for 2 minutes. */
+      /* Step field: running = ok-coloured text; a fund or warn flips it to a background for 2 minutes. */
       #custom-schritt.laeuft {
-        color: ${colors.base0C};
+        color: ${config.look.text.base0C};
       }
 
       #custom-schritt.fund {
-        background-color: ${colors.base0A};
+        background-color: ${config.look.text.base0A};
         color: ${colors.base00};
       }
 
       #custom-schritt.warn {
-        background-color: ${colors.base08};
+        background-color: ${config.look.text.base08};
         color: ${colors.base00};
       }
 
-      /* Agents, AI limit, DNS shield: teal = fine or working, yellow = needs you, red = critical, grey = stale. */
+      /* Agents, AI limit, DNS shield: teal/green = fine or working, yellow = needs you, red = critical, grey = stale. */
       #custom-agents.busy,
       #custom-ai.ok,
       #custom-dns.ok {
-        color: ${colors.base0C};
+        color: ${config.look.text.base0C};
       }
 
       #custom-agents.waiting,
       #custom-ai.warn {
-        color: ${colors.base0A};
+        color: ${config.look.text.base0A};
       }
 
       #custom-ai.crit,
       #custom-dns.off {
-        color: ${colors.base08};
+        color: ${config.look.text.base08};
       }
 
       #custom-ai.stale {
-        color: ${colors.base03};
+        color: ${config.look.text.base03};
       }
 
       /* Opened drawer modules sit on a raised surface. */

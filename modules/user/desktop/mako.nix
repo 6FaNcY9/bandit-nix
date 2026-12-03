@@ -25,7 +25,7 @@ in {
       default-timeout = 10000;
 
       background-color = colors.base00;
-      border-color = colors.base0C;
+      border-color = config.look.focus;
       text-color = colors.base05;
       progress-color = "over ${colors.base02}";
 

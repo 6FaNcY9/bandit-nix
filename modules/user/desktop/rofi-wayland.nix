@@ -9,9 +9,9 @@
   bg2 = colors.base02;
   fg = colors.base05;
   fg2 = colors.base03;
-  focus = colors.base0C;
-  red = colors.base08;
-  green = colors.base0B;
+  focus = config.look.focus;
+  red = config.look.text.base08;
+  green = config.look.text.base0B;
   interfaceFont = config.stylix.fonts.sansSerif.name;
   # One size for every menu: Stylix popups (also notifications, tooltips).
   font = "${interfaceFont} ${toString config.stylix.fonts.sizes.popups}";

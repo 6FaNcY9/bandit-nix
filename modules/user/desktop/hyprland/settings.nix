@@ -42,9 +42,9 @@ in {
           hover_icon_on_border = true;
 
           col = {
-            # One focus colour (teal), readable from a distance; the rainbow
+            # One focus colour (config.look.focus), readable from a distance; the rainbow
             # stays a signature in Waybar, hyprlock and the wallpaper.
-            active_border = rgb colors.base0C;
+            active_border = rgb config.look.focus;
             inactive_border = rgb colors.base02;
             nogroup_border = rgb colors.base02;
             nogroup_border_active = rgb colors.base0E;
@@ -85,7 +85,7 @@ in {
           merge_groups_on_groupbar = true;
 
           col = {
-            border_active = rgb colors.base0C;
+            border_active = rgb config.look.focus;
             border_inactive = rgb colors.base02;
             border_locked_active = rgb colors.base0E;
             border_locked_inactive = rgb colors.base02;
@@ -96,7 +96,7 @@ in {
             font_family = config.stylix.fonts.monospace.name;
             # Same text size as Waybar (Stylix desktop size, pt -> px).
             font_size = builtins.floor (config.stylix.fonts.sizes.desktop * 4 / 3);
-            # Filled tabs: the active one is teal with dark text, the rest grey.
+            # Filled tabs: the active one is the focus colour with dark text, the rest grey.
             gradients = true;
             height = builtins.floor (config.stylix.fonts.sizes.desktop * 4 / 3 * 1.6);
             indicator_height = 0;
@@ -113,7 +113,7 @@ in {
             text_color_locked_inactive = rgb colors.base04;
 
             col = {
-              active = rgb colors.base0C;
+              active = rgb config.look.focus;
               inactive = rgb colors.base01;
               locked_active = rgb colors.base0E;
               locked_inactive = rgb colors.base01;
