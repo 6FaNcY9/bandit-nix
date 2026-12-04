@@ -27,6 +27,7 @@ in {
     ../../modules/user/ssh.nix
     ../../modules/user/git.nix
     ../../modules/user/editor
+    ../../modules/user/look.nix
     ../../modules/user/terminal
     ../../modules/user/node.nix
   ];
