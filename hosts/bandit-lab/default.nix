@@ -121,6 +121,10 @@ in {
   # deploy back. Firmware on the lab is updated by hand, so the timer is not needed.
   systemd.timers.fwupd-refresh.enable = false;
 
+  # Off-host restic backups to DigitalOcean Spaces (docs/runbooks/backup-restore.md).
+  # Needs the four restic-* keys in secrets/lab.yaml (tools/add-backup-secrets.sh) before deploy.
+  bandit-lab.backups.enable = true;
+
   # The owner's gaming PCs serve llama-server when they are free (bandit-craft tools/slayer/README.md); each
   # tunnel makes it a loopback port here. Its user, mcagents, was retired on 2026-11-11 (tunnel kept for now).
   bandit-lab.slayerTunnel.enable = true;

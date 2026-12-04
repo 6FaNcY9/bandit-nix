@@ -255,7 +255,11 @@
             modules = [{bandit-lab.backups.enable = true;}];
           })
           .config;
-        labOff = self.nixosConfigurations.bandit-lab.config;
+        labOff =
+          (self.nixosConfigurations.bandit-lab.extendModules {
+            modules = [{bandit-lab.backups.enable = nixpkgs.lib.mkForce false;}];
+          })
+          .config;
       };
 
       backup-peer = import ./ci/backup-peer.nix {
