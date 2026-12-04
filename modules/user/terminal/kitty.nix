@@ -18,6 +18,9 @@ in {
     };
 
     settings = {
+      # i3-like splits inside one kitty window (keys below: right / below).
+      enabled_layouts = "splits";
+
       # ── Ligatures ────────────────────────────────────────────
       # The font's programming ligatures (=>, !=, >=) stay enabled.
       disable_ligatures = "never";
@@ -96,7 +99,8 @@ in {
       "ctrl+shift+j" = "previous_tab";
 
       # Windows
-      "ctrl+shift+enter" = "new_window_with_cwd";
+      "ctrl+shift+enter" = "launch --location=vsplit --cwd=current";
+      "ctrl+shift+backslash" = "launch --location=hsplit --cwd=current";
       "ctrl+shift+]" = "next_window";
       "ctrl+shift+[" = "previous_window";
 
