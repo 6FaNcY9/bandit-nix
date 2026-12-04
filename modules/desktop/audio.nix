@@ -1,21 +1,112 @@
 {pkgs, ...}: let
   # Virtual 7.1 for headphones (Linux stand-in for Dolby Atmos for Headphones):
-  # each channel is placed by a sofa spatializer and mixed down to stereo.
-  # Based on PipeWire's upstream spatializer-7.1 example (not shipped in 1.6.11).
-  # [channel azimuth mixer-gain]; azimuth 0 = front, 90 = left, 270 = right.
+  # each channel is convolved with a binaural room response (BRIR) and mixed to stereo.
+  # ASH Listening Set v9.6, CC BY-NC-SA 4.0 (private use only, so fetched, not committed).
+  ashHrir = pkgs.runCommand "ash-hrir-9.6" {nativeBuildInputs = [pkgs.unzip];} ''
+    unzip -j ${pkgs.fetchurl {
+      url = "https://github.com/ShanonPearce/ASH-Listening-Set/releases/download/v9.6/ASH-Listening-Set-9.6-Pipewire-Files.zip";
+      hash = "sha256-AFY8BlSSyvG3p3zlZQRJyHe+xrYL9WTmuGeJvdbM8rM=";
+    }} \
+      'ASH-Listening-Set-9.6/Pipewire/hrir/_ASH_Listening_Room_KEMAR-N.wav' \
+      'ASH-Listening-Set-9.6/Pipewire/hrir/_Control_Room_1.wav' -d $out
+  '';
+  # [channel left-ear right-ear gain-factor]; ears are HeSuVi 14ch WAV channels.
   surroundChannels = [
-    ["FL" 30.0 1.0]
-    ["FR" 330.0 1.0]
-    ["FC" 0.0 1.0]
-    # LFE carries no direction; halve it so it does not boom on headphones.
-    ["LFE" 0.0 0.5]
-    ["RL" 150.0 1.0]
-    ["RR" 210.0 1.0]
-    ["SL" 90.0 1.0]
-    ["SR" 270.0 1.0]
+    ["FL" 0 1 1.0]
+    ["FR" 8 7 1.0]
+    ["FC" 6 13 1.0]
+    # LFE carries no direction: use the FC response at half gain so it does not boom.
+    ["LFE" 6 13 0.5]
+    ["RL" 4 5 1.0]
+    ["RR" 12 11 1.0]
+    ["SL" 2 3 1.0]
+    ["SR" 10 9 1.0]
   ];
   ch = builtins.elemAt;
   surroundIndexed = pkgs.lib.imap1 (i: c: {inherit i c;}) surroundChannels;
+  # gain level-matches each room (band energy 200 Hz-5 kHz, measured).
+  ashSink = {
+    id,
+    description,
+    wav,
+    gain,
+  }: {
+    name = "libpipewire-module-filter-chain";
+    flags = ["nofail"];
+    args = {
+      "node.description" = description;
+      "media.name" = description;
+      "filter.graph" = {
+        nodes =
+          map ({c, ...}: {
+            type = "builtin";
+            label = "copy";
+            name = "copy${ch c 0}";
+          })
+          surroundIndexed
+          ++ builtins.concatMap ({c, ...}:
+            map (ear: {
+              type = "builtin";
+              label = "convolver";
+              name = "conv${ch c 0}_${ear}";
+              config = {
+                filename = "${ashHrir}/${wav}";
+                channel = ch c (
+                  if ear == "L"
+                  then 1
+                  else 2
+                );
+                blocksize = 256;
+                tailsize = 4096;
+              };
+            }) ["L" "R"])
+          surroundIndexed
+          ++ map (side: {
+            type = "builtin";
+            label = "mixer";
+            name = "mix${side}";
+            control = builtins.listToAttrs (map ({
+                i,
+                c,
+              }: {
+                name = "Gain ${toString i}";
+                value = gain * ch c 3;
+              })
+              surroundIndexed);
+          }) ["L" "R"];
+        links = builtins.concatMap ({
+          i,
+          c,
+        }:
+          builtins.concatMap (ear: [
+            {
+              output = "copy${ch c 0}:Out";
+              input = "conv${ch c 0}_${ear}:In";
+            }
+            {
+              output = "conv${ch c 0}_${ear}:Out";
+              input = "mix${ear}:In ${toString i}";
+            }
+          ]) ["L" "R"])
+        surroundIndexed;
+        inputs = map ({c, ...}: "copy${ch c 0}:In") surroundIndexed;
+        outputs = ["mixL:Out" "mixR:Out"];
+      };
+      "capture.props" = {
+        "node.name" = "effect_input.${id}";
+        "media.class" = "Audio/Sink";
+        "audio.channels" = 8;
+        "audio.position" = map (c: ch c 0) surroundChannels;
+      };
+      # No target.object: follows the default (stereo) sink, e.g. the headset.
+      "playback.props" = {
+        "node.name" = "effect_output.${id}";
+        "node.passive" = true;
+        "audio.channels" = 2;
+        "audio.position" = ["FL" "FR"];
+      };
+    };
+  };
 in {
   security.rtkit.enable = true;
 
@@ -40,76 +131,18 @@ in {
     };
 
     extraConfig.pipewire."90-virtual-surround"."context.modules" = [
-      {
-        name = "libpipewire-module-filter-chain";
-        flags = ["nofail"];
-        args = {
-          "node.description" = "Virtual Surround 7.1";
-          "media.name" = "Virtual Surround 7.1";
-          "filter.graph" = {
-            nodes =
-              map ({c, ...}: {
-                type = "sofa";
-                label = "spatializer";
-                name = "sp${ch c 0}";
-                config = {
-                  filename = "${pkgs.libmysofa}/share/libmysofa/MIT_KEMAR_normal_pinna.sofa";
-                  blocksize = 256;
-                  tailsize = 8192;
-                };
-                control = {
-                  "Azimuth" = ch c 1;
-                  "Elevation" = 0.0;
-                  "Radius" = 3.0;
-                };
-              })
-              surroundIndexed
-              ++ map (side: {
-                type = "builtin";
-                label = "mixer";
-                name = "mix${side}";
-                control = builtins.listToAttrs (map ({
-                    i,
-                    c,
-                  }: {
-                    name = "Gain ${toString i}";
-                    value = ch c 2;
-                  })
-                  surroundIndexed);
-              }) ["L" "R"];
-            links =
-              builtins.concatMap ({
-                i,
-                c,
-              }: [
-                {
-                  output = "sp${ch c 0}:Out L";
-                  input = "mixL:In ${toString i}";
-                }
-                {
-                  output = "sp${ch c 0}:Out R";
-                  input = "mixR:In ${toString i}";
-                }
-              ])
-              surroundIndexed;
-            inputs = map ({c, ...}: "sp${ch c 0}:In") surroundIndexed;
-            outputs = ["mixL:Out" "mixR:Out"];
-          };
-          "capture.props" = {
-            "node.name" = "effect_input.virtual_surround_71";
-            "media.class" = "Audio/Sink";
-            "audio.channels" = 8;
-            "audio.position" = map (c: ch c 0) surroundChannels;
-          };
-          # No target.object: follows the default (stereo) sink, e.g. the headset.
-          "playback.props" = {
-            "node.name" = "effect_output.virtual_surround_71";
-            "node.passive" = true;
-            "audio.channels" = 2;
-            "audio.position" = ["FL" "FR"];
-          };
-        };
-      }
+      (ashSink {
+        id = "surround_raum";
+        description = "Surround Raum";
+        wav = "_ASH_Listening_Room_KEMAR-N.wav";
+        gain = 0.48;
+      })
+      (ashSink {
+        id = "surround_regie";
+        description = "Surround Regie";
+        wav = "_Control_Room_1.wav";
+        gain = 0.41;
+      })
     ];
   };
 }
