@@ -92,14 +92,21 @@ in {
 
   # GPU power cap against overheating (2026-12-04): 80 W of 150 W default (allowed 5-175 W).
   systemd.services.gpu-power-cap = {
-    description = "Cap NVIDIA GPU power at 80 W";
+    description = "Lock NVIDIA GPU graphics clock to 210-1800 MHz to keep it cool";
     wantedBy = ["multi-user.target"];
     after = ["nvidia-persistenced.service"];
     requires = ["nvidia-persistenced.service"];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      ExecStart = "${config.hardware.nvidia.package.bin}/bin/nvidia-smi -pl 80";
+      # -pl is not supported on this laptop GPU; -lgc is. nvidia-smi can print
+      # "not supported" and still exit 0, so fail unless it confirms the lock.
+      ExecStart = pkgs.writeShellScript "gpu-clock-lock" ''
+        out=$(${config.hardware.nvidia.package.bin}/bin/nvidia-smi -lgc 210,1800 2>&1)
+        rc=$?
+        echo "$out"
+        [ "$rc" -eq 0 ] && echo "$out" | ${pkgs.gnugrep}/bin/grep -q "clocks set to"
+      '';
     };
   };
 
