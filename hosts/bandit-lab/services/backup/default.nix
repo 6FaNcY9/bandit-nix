@@ -24,7 +24,7 @@
 in {
   imports = [./peer.nix ../../../../modules/system/restic-peer-server.nix];
 
-  options.bandit-lab.backups.enable = lib.mkEnableOption "encrypted off-host restic backups to an S3 bucket (DigitalOcean Spaces)";
+  options.bandit-lab.backups.enable = lib.mkEnableOption "encrypted off-host restic backups to an S3 bucket (Oracle Cloud or DigitalOcean Spaces)";
 
   config = lib.mkIf cfg.enable {
     sops = {
@@ -38,10 +38,13 @@ in {
         # S3 access key limited to the one bucket (DigitalOcean Spaces key).
         "restic-s3-access-key-id" = {};
         "restic-s3-secret-access-key" = {};
+        # Signing region: Oracle needs the bucket's region (tools/add-backup-secrets.sh).
+        "restic-s3-region" = {};
       };
       templates."restic-s3.env".content = ''
         AWS_ACCESS_KEY_ID=${config.sops.placeholder."restic-s3-access-key-id"}
         AWS_SECRET_ACCESS_KEY=${config.sops.placeholder."restic-s3-secret-access-key"}
+        AWS_DEFAULT_REGION=${config.sops.placeholder."restic-s3-region"}
       '';
     };
 
