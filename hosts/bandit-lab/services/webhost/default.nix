@@ -160,6 +160,8 @@ in {
     enable = true;
     enableOnBoot = true;
     autoPrune.enable = true;
+    # --all: old tagged images (e.g. every mcbots:<hash> build) are unused, not dangling; volumes stay.
+    autoPrune.flags = ["--all" "--filter" "until=168h"];
     daemon.settings = {
       data-root = "/srv/containers/docker";
       log-driver = "local";
