@@ -107,6 +107,102 @@
       };
     };
   };
+  # Music mode (like Dolby's "Music" preset): stereo in, bass/treble shelf, then the
+  # listening-room response for FL/FR only, so no fake centre smears the mix.
+  musicSink = {
+    name = "libpipewire-module-filter-chain";
+    flags = ["nofail"];
+    args = {
+      "node.description" = "Musik";
+      "media.name" = "Musik";
+      "filter.graph" = {
+        nodes =
+          builtins.concatMap (c: [
+            {
+              type = "builtin";
+              label = "bq_lowshelf";
+              name = "low${c}";
+              control = {
+                "Freq" = 105.0;
+                "Q" = 0.7;
+                "Gain" = 4.0;
+              };
+            }
+            {
+              type = "builtin";
+              label = "bq_highshelf";
+              name = "high${c}";
+              control = {
+                "Freq" = 8000.0;
+                "Q" = 0.7;
+                "Gain" = 2.5;
+              };
+            }
+          ]) ["FL" "FR"]
+          ++ builtins.concatMap ({c, ...}:
+            map (ear: {
+              type = "builtin";
+              label = "convolver";
+              name = "conv${ch c 0}_${ear}";
+              config = {
+                filename = "${ashHrir}/_ASH_Listening_Room_KEMAR-N.wav";
+                channel = ch c (
+                  if ear == "L"
+                  then 1
+                  else 2
+                );
+                blocksize = 256;
+                tailsize = 4096;
+              };
+            }) ["L" "R"])
+          (pkgs.lib.take 2 surroundIndexed)
+          ++ map (side: {
+            type = "builtin";
+            label = "mixer";
+            name = "mix${side}";
+            # shortcut: gain guessed from Raum (0.48) minus shelf boost, not measured; re-measure if it clips.
+            control = {
+              "Gain 1" = 0.4;
+              "Gain 2" = 0.4;
+            };
+          }) ["L" "R"];
+        links =
+          map (c: {
+            output = "low${c}:Out";
+            input = "high${c}:In";
+          }) ["FL" "FR"]
+          ++ builtins.concatMap ({
+            i,
+            c,
+          }:
+            builtins.concatMap (ear: [
+              {
+                output = "high${ch c 0}:Out";
+                input = "conv${ch c 0}_${ear}:In";
+              }
+              {
+                output = "conv${ch c 0}_${ear}:Out";
+                input = "mix${ear}:In ${toString i}";
+              }
+            ]) ["L" "R"])
+          (pkgs.lib.take 2 surroundIndexed);
+        inputs = ["lowFL:In" "lowFR:In"];
+        outputs = ["mixL:Out" "mixR:Out"];
+      };
+      "capture.props" = {
+        "node.name" = "effect_input.musik";
+        "media.class" = "Audio/Sink";
+        "audio.channels" = 2;
+        "audio.position" = ["FL" "FR"];
+      };
+      "playback.props" = {
+        "node.name" = "effect_output.musik";
+        "node.passive" = true;
+        "audio.channels" = 2;
+        "audio.position" = ["FL" "FR"];
+      };
+    };
+  };
 in {
   security.rtkit.enable = true;
 
@@ -143,6 +239,7 @@ in {
         wav = "_Control_Room_1.wav";
         gain = 0.41;
       })
+      musicSink
     ];
   };
 }
