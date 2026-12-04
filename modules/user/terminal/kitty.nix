@@ -100,7 +100,9 @@ in {
 
       # Windows
       "ctrl+shift+enter" = "launch --location=vsplit --cwd=current";
-      "ctrl+shift+backslash" = "launch --location=hsplit --cwd=current";
+      # Austrian layout: \ [ ] need AltGr, so letters (d = down, o = other part).
+      "ctrl+shift+d" = "launch --location=hsplit --cwd=current";
+      "ctrl+shift+o" = "next_window";
       "ctrl+shift+]" = "next_window";
       "ctrl+shift+[" = "previous_window";
 
