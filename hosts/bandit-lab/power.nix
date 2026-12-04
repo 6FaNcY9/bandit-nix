@@ -18,8 +18,9 @@
       # Linux (EC-only; tuxedo-drivers does not build for this kernel, nbfc has no
       # profile) and the 14900HX runs single cores at 5.1-5.4 GHz into 91-97 C
       # package temperature under the Minecraft/bot load (measured 2026-11-03),
-      # while 2.9 GHz sits at 66 C. Now 90 %: the RAPL cap below holds the heat (tested live 2026-12-04).
-      "w /sys/devices/system/cpu/intel_pstate/max_perf_pct - - - - 90"
+      # while 2.9 GHz sits at 66 C. 90 % (5.1 GHz) still hit 98 C on one core under the RAPL cap;
+      # 80 % (~4.5 GHz) peaks at 68 C for -11 % single-core speed (freqtest.sh, 2026-12-04).
+      "w /sys/devices/system/cpu/intel_pstate/max_perf_pct - - - - 80"
     ];
 
     # acpitz hit 100 C and powered the lab off (2026-12-04 15:33). Package power cap, tested live
