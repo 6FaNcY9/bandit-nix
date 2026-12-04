@@ -28,7 +28,7 @@
   # and starts it again through its target.
   stopServices =
     [
-      # Minecraft, its bridges and the public server with its guild bot
+      # Minecraft, its bridges and the guild bot
       "minecraft-server-paper"
       "minecraft-server-velocity"
       "minecraft-datapacks" # oneshot that waits for the server; would hang the switch
@@ -36,8 +36,6 @@
       "mc-bridge-map"
       "mc-bridge-rcon"
       "mc-bridge-rcon-sandbox"
-      "playit"
-      "container@mc-public"
       "discord-admin"
       # AI on the lab's GPU; albert-tunnel and slayer-tunnel stay, so albert's RTX 5080
       # and slayer's RTX 5070 can serve models in this mode (vino, 2026-11-24)
@@ -47,14 +45,12 @@
       # Side dashboards; Grafana and Prometheus stay
       "beszel-hub"
       "beszel-agent"
-      "ntopng"
-      "redis-ntopng"
     ]
     # the bot hub and however many workers bandit-craft defines
     ++ lib.filter (lib.hasPrefix "docker-mcbots") (lib.attrNames config.systemd.services);
   # nix-minecraft's console sockets would start the servers again on any write
   stopSockets = ["minecraft-server-paper" "minecraft-server-velocity"];
-  stopTimers = ["minecraft-backup" "restic-backups-mc-public" "werbung-bump" "werbung-members" "lab-update-apply"];
+  stopTimers = ["minecraft-backup" "werbung-bump" "werbung-members" "lab-update-apply"];
 
   mask = _: {enable = lib.mkForce false;};
 

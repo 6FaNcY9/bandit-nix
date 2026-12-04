@@ -18,9 +18,28 @@
       # Linux (EC-only; tuxedo-drivers does not build for this kernel, nbfc has no
       # profile) and the 14900HX runs single cores at 5.1-5.4 GHz into 91-97 C
       # package temperature under the Minecraft/bot load (measured 2026-11-03),
-      # while 2.9 GHz sits at 66 C. 80 % of the max ratio is roughly 4.3 GHz.
-      "w /sys/devices/system/cpu/intel_pstate/max_perf_pct - - - - 80"
+      # while 2.9 GHz sits at 66 C. Now 90 %: the RAPL cap below holds the heat (tested live 2026-12-04).
+      "w /sys/devices/system/cpu/intel_pstate/max_perf_pct - - - - 90"
     ];
+
+    # acpitz hit 100 C and powered the lab off (2026-12-04 15:33). Package power cap, tested live
+    # with ~/stresstest/pl.sh: long term (PL1) 35 W, short term (PL2) 50 W, on the MSR and MMIO zone.
+    # No resume hook: suspend is disabled on this host.
+    services.cpu-power-cap = {
+      description = "Cap CPU package power (RAPL PL1 35 W, PL2 50 W)";
+      wantedBy = ["multi-user.target"];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        for z in /sys/class/powercap/intel-rapl:0 /sys/class/powercap/intel-rapl-mmio:0; do
+          [ -d "$z" ] || continue
+          echo 50000000 > "$z/constraint_1_power_limit_uw"
+          echo 35000000 > "$z/constraint_0_power_limit_uw"
+        done
+      '';
+    };
 
     services.disable-console-blanking = {
       description = "Disable virtual console blanking on tty1";

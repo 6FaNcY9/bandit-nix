@@ -90,6 +90,19 @@ in {
   # Use the current runtime path and avoid systemd's legacy /var/run warning.
   systemd.services.nvidia-persistenced.serviceConfig.PIDFile = lib.mkForce "/run/nvidia-persistenced/nvidia-persistenced.pid";
 
+  # GPU power cap against overheating (2026-12-04): 80 W of 150 W default (allowed 5-175 W).
+  systemd.services.gpu-power-cap = {
+    description = "Cap NVIDIA GPU power at 80 W";
+    wantedBy = ["multi-user.target"];
+    after = ["nvidia-persistenced.service"];
+    requires = ["nvidia-persistenced.service"];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${config.hardware.nvidia.package.bin}/bin/nvidia-smi -pl 80";
+    };
+  };
+
   environment.systemPackages = with pkgs; [
     nvtopPackages.nvidia
   ];

@@ -1538,7 +1538,6 @@
         options = {
           mode = "markdown";
           content = ''
-            - [ntopng](https://ntopng.${tailnet}) — Live-Verkehr am Lab
             - [Beszel](https://beszel.${tailnet}) — Netz-Bytes pro PC (albert, slayer)
 
             CrowdSec-Bans schützen nur das Lab, nicht das ganze Netz: fürs Netz nur Domain-Sperren über DNS.

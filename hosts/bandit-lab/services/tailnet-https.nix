@@ -18,7 +18,6 @@
     grafana = "http://127.0.0.1:3000";
     beszel = "http://127.0.0.1:8090";
     cockpit = "https+insecure://127.0.0.1:9090"; # self-signed cert on loopback
-    ntopng = "http://127.0.0.1:3003"; # services/ntopng.nix
     comfyui = "http://127.0.0.1:8188"; # services/comfyui, Jerry may reach this one (policy grant svc:comfyui)
     memory = "http://127.0.0.1:8766"; # services/memory: page at /, MCP at /mcp (no login of its own: the policy grant is the access control)
     memory-albert = "http://127.0.0.1:8768"; # services/memory: Albert's store, same front

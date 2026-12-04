@@ -125,4 +125,6 @@
       "DOCKER-USER"
     ];
   };
+  # The bouncer is ordered after firewall.service, not docker, and may start before Docker creates the chain.
+  networking.firewall.extraCommands = "iptables -w -N DOCKER-USER 2>/dev/null || true";
 }

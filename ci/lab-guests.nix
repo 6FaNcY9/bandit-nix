@@ -29,7 +29,7 @@
   slice = lab.systemd.slices.guests.sliceConfig;
   # jerry is a Debian nspawn machine: its base is the first field of the .nspawn PrivateUsers=base:range.
   jerryBase = lib.toInt (lib.head (lib.splitString ":" lab.systemd.nspawn.jerry.execConfig.PrivateUsers));
-  bases = [jerryBase lab.containers.martin.privateUsers lab.containers.mc-public.privateUsers];
+  bases = [jerryBase lab.containers.martin.privateUsers];
 
   # Asserts on the NixOS container (containers.<name>).
   checkNixos = name: e: let
@@ -133,5 +133,5 @@ in
   # host account claude (services/bugbounty/claude.nix, a host uid, never a guest's mapped one) may use it.
   assert lib.assertMsg (lib.sort lib.lessThan lab.nix.settings.allowed-users == ["claude" "vino"]) "the nix daemon must refuse the guests' mapped uids";
   assert lib.assertMsg (slice.CPUQuota == "200%" && slice.MemoryMax == "6G" && slice.CPUWeight == 20 && slice.IOWeight == 20) "guests.slice must pool 2 CPUs / 6G at low CPU and IO weight";
-  assert lib.assertMsg (lib.sort lib.lessThan lab.networking.nat.internalInterfaces == ["ve-jerry" "ve-martin" "ve-mc-public"]) "NAT must serve ve-jerry, ve-martin and ve-mc-public (ci/lab-mc-public.nix) only";
+  assert lib.assertMsg (lib.sort lib.lessThan lab.networking.nat.internalInterfaces == ["ve-jerry" "ve-martin"]) "NAT must serve ve-jerry and ve-martin only";
     pkgs.writeText "lab-guests" "ok\n"

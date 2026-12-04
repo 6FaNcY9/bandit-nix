@@ -19,7 +19,6 @@ in {
     ./services/mrija-archive
     ./services/mrija-watch
     ./services/monitoring
-    ./services/ntopng.nix
     ./services/beszel
     ./services/vaultwarden
     ./services/memory
@@ -34,7 +33,6 @@ in {
     ./services/guest-box
     ./services/werbung-watch
     ./services/angie-watch
-    ./services/mc-public
     "${craft}/ollama"
     "${craft}/llamacpp"
     "${craft}/discord-admin"
