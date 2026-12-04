@@ -8,11 +8,11 @@ cd "$(dirname "$0")/.."
 f=secrets/lab.yaml
 [[ -f $f ]] || { echo "$f not found (run from the repository)" >&2; exit 1; }
 have() { grep -qE "^$1:" "$f"; }
-put() { printf '%s' "$2" | jq -Rs . | sops set --value-stdin "$f" "[\"$1\"]"; }
-
-for k in restic-repository restic-password restic-s3-access-key-id restic-s3-secret-access-key restic-s3-region; do
-  if have "$k"; then echo "$k already exists in $f; refusing to overwrite (edit it with 'sops $f')" >&2; exit 1; fi
-done
+# Keeps a key that is already there, so an aborted run can simply be started again.
+put() {
+  if have "$1"; then echo "$1 already in $f, kept"; return; fi
+  printf '%s' "$2" | jq -Rs . | sops set --value-stdin "$f" "[\"$1\"]"
+}
 
 read -r -p "Provider: oracle or spaces [oracle]: " provider
 case ${provider:-oracle} in
@@ -39,9 +39,10 @@ case ${provider:-oracle} in
   *) echo "provider must be oracle or spaces" >&2; exit 1 ;;
 esac
 
-read -r -p "Generate the restic repository password now? [Y/n] " gen
-if [[ ${gen:-Y} =~ ^[Yy]$ ]]; then
-  pw=$(openssl rand -base64 48 | tr -d '\n')
+if have restic-password; then
+  echo "restic-password already in $f, kept"
+elif read -r -p "Generate the restic repository password now? [Y/n] " gen && [[ ${gen:-Y} =~ ^[Yy]$ ]]; then
+  pw=$(head -c 48 /dev/urandom | base64 -w0)
   put restic-password "$pw"
   echo
   echo "=== SAVE THIS PASSWORD OFFLINE NOW (password manager on another device, or paper) ==="
