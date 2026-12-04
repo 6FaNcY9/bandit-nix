@@ -63,6 +63,16 @@
     (bind "${mod} + v" ''hl.dsp.layout("preselect d")'' "next window opens below")
     (bind "${mod} + b" ''hl.dsp.layout("preselect r")'' "next window opens right")
     (bind "${mod} + CTRL + e" ''hl.dsp.layout("swapsplit")'' "swap split branches")
+    (bind "${mod} + p" "hl.dsp.window.pseudo()" "toggle pseudotile")
+    (bind "${mod} + SHIFT + SPACE" ''hl.dsp.window.float({ action = "toggle" })'' "toggle floating")
+    (bind "${mod} + CTRL + SPACE" ''hl.dsp.window.pin({ action = "toggle" })'' "pin floating window")
+    (bind "${mod} + a" "hl.dsp.focus({ last = true })" "focus last window")
+    (bind "${mod} + g" ''hl.dsp.workspace.toggle_special("scratchpad")'' "toggle scratchpad workspace")
+    (bind "${mod} + SHIFT + g" ''hl.dsp.window.move({ workspace = "special:scratchpad" })'' "move window to scratchpad")
+  ];
+
+  # i3's tabbed containers: Hyprland groups with a tab bar (own menu group "Tabs").
+  tabBindings = [
     (bind "${mod} + s" "hl.dsp.group.toggle()" "toggle tab group")
     (bind "${mod} + Tab" "hl.dsp.group.next()" "next window in group")
     (bind "${mod} + SHIFT + Tab" "hl.dsp.group.prev()" "previous window in group")
@@ -70,12 +80,6 @@
     (bind "${mod} + CTRL + SHIFT + Tab" "hl.dsp.group.move_window({ forward = false })" "move window backward in group")
     (bind "${mod} + CTRL + o" "hl.dsp.window.move({ out_of_group = true })" "remove window from group")
     (bind "${mod} + CTRL + s" ''hl.dsp.group.lock_active({ action = "toggle" })'' "lock active group")
-    (bind "${mod} + p" "hl.dsp.window.pseudo()" "toggle pseudotile")
-    (bind "${mod} + SHIFT + SPACE" ''hl.dsp.window.float({ action = "toggle" })'' "toggle floating")
-    (bind "${mod} + CTRL + SPACE" ''hl.dsp.window.pin({ action = "toggle" })'' "pin floating window")
-    (bind "${mod} + a" "hl.dsp.focus({ last = true })" "focus last window")
-    (bind "${mod} + g" ''hl.dsp.workspace.toggle_special("scratchpad")'' "toggle scratchpad workspace")
-    (bind "${mod} + SHIFT + g" ''hl.dsp.window.move({ workspace = "special:scratchpad" })'' "move window to scratchpad")
   ];
 
   mouseBindings = [
@@ -170,6 +174,7 @@
   menuGroups = [
     ["Fenster" (directionalFocus ++ directionalMove ++ layoutBindings ++ mouseBindings)]
     ["Fenster" (map (b: b // {_args = ["Resize-Modus: ${builtins.head b._args}"] ++ builtins.tail b._args;}) resizeBindings)]
+    ["Tabs" tabBindings]
     ["Arbeitsflächen" (workspaceSwitch ++ workspaceMove ++ workspaceScroll)]
     ["Apps" appBindings]
     ["System" systemBindings]
@@ -189,6 +194,7 @@ in {
       directionalFocus
       ++ directionalMove
       ++ layoutBindings
+      ++ tabBindings
       ++ appBindings
       ++ systemBindings
       ++ mediaKeys
