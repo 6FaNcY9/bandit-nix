@@ -55,7 +55,25 @@ in {
   # unprivileged eBPF; disable it. bpf_jit_harden stays off pending testing.
   boot.kernel.sysctl."kernel.unprivileged_bpf_disabled" = 1;
 
+  # The kernel OOM killer acted too late (2026-12-04 01:01-01:23: swap full, box hung, reboot).
+  # earlyoom kills first: only when free RAM <= 5 % and free swap <= 10 %, hand-started
+  # inference before anything else, never the game, database or remote-access processes.
+  # systemd-oomd watches no slice here (it did nothing that night); off, so one killer decides.
+  systemd.oomd.enable = false;
+
   services = {
+    earlyoom = {
+      enable = true;
+      freeMemThreshold = 5;
+      freeSwapThreshold = 10;
+      extraArgs = [
+        "--prefer"
+        "^(qwen38|llama-server|ollama.*)$"
+        "--avoid"
+        "^(java|postgres|sshd|systemd|tailscaled)$"
+      ];
+    };
+
     # Stable server uplink: fail closed if the configured public resolvers
     # cannot use TLS. Tailscale's per-link split DNS is configured separately.
     resolved.settings.Resolve = {
