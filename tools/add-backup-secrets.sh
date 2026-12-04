@@ -14,6 +14,9 @@ put() {
   printf '%s' "$2" | jq -Rs . | sops set --value-stdin "$f" "[\"$1\"]"
 }
 
+if have restic-repository && have restic-s3-region; then
+  echo "restic-repository and restic-s3-region already in $f, kept"
+else
 read -r -p "Provider: oracle or spaces [oracle]: " provider
 case ${provider:-oracle} in
   oracle)
@@ -38,6 +41,7 @@ case ${provider:-oracle} in
     ;;
   *) echo "provider must be oracle or spaces" >&2; exit 1 ;;
 esac
+fi
 
 if have restic-password; then
   echo "restic-password already in $f, kept"
@@ -54,6 +58,14 @@ else
   read -r -s -p "restic password: " pw; echo; put restic-password "$pw"
 fi
 
-read -r -s -p "Access key ID (Oracle: Customer Secret Key): " id; echo; put restic-s3-access-key-id "$id"
-read -r -s -p "Secret key: " key; echo; put restic-s3-secret-access-key "$key"
-echo "Added 5 secrets to $f."
+if have restic-s3-access-key-id; then put restic-s3-access-key-id ""; else
+  read -r -p "Access key ID (Oracle: column 'Access key', about 40 characters): " id
+  [[ ${#id} -ge 16 && ${#id} -le 128 && $id =~ ^[A-Za-z0-9]+$ ]] || { echo "that does not look like an access key ID" >&2; exit 1; }
+  put restic-s3-access-key-id "$id"
+fi
+if have restic-s3-secret-access-key; then put restic-s3-secret-access-key ""; else
+  read -r -s -p "Secret key (shown once when generated): " key; echo
+  [[ ${#key} -ge 20 ]] || { echo "secret key too short" >&2; exit 1; }
+  put restic-s3-secret-access-key "$key"
+fi
+echo "All 5 backup secrets are in $f."
