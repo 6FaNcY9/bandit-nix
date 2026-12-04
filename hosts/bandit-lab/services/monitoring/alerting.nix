@@ -306,7 +306,8 @@
         for = "5m";
         severity = "critical";
         summary = "{{ $labels.name }} has not been active for 5 minutes";
-        expr = ''node_systemd_unit_state{name=~"minecraft-server-paper.service|docker-mcbots.service", state="active"}'';
+        # + minecraft_sleeping (bandit-craft mc-sleep, textfile collector): a stack put to sleep on purpose is not down.
+        expr = ''node_systemd_unit_state{name=~"minecraft-server-paper.service|docker-mcbots.service", state="active"} + on() group_left() (max(minecraft_sleeping) or vector(0))'';
         op = "lt";
         threshold = 1;
         noData = "Alerting";
