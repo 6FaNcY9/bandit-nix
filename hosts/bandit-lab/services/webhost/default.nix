@@ -156,12 +156,17 @@ in {
   networking.firewall.extraStopCommands = "iptables ${tailscaleRule "-D"} || true\nip6tables ${tailscaleRule "-D"} || true";
 
   # ── Docker ────────────────────────────────────────────────────────────────
+  # Every mcbots deploy leaves a 1.5 GB mcbots:<hash> image that prune keeps (tagged, not dangling).
+  # Not `prune --all`: hand-built images (artex, aiia-ghost) would go too. rmi refuses images a
+  # container still uses; mcbots reloads its own from the Nix store. Build cache only costs rebuild time.
+  systemd.services.docker-prune.postStart = ''
+    ${config.virtualisation.docker.package}/bin/docker images -q mcbots | sort -u | xargs -r ${config.virtualisation.docker.package}/bin/docker rmi 2>/dev/null || true
+    ${config.virtualisation.docker.package}/bin/docker builder prune -f --filter until=168h
+  '';
   virtualisation.docker = {
     enable = true;
     enableOnBoot = true;
     autoPrune.enable = true;
-    # --all: old tagged images (e.g. every mcbots:<hash> build) are unused, not dangling; volumes stay.
-    autoPrune.flags = ["--all" "--filter" "until=168h"];
     daemon.settings = {
       data-root = "/srv/containers/docker";
       log-driver = "local";

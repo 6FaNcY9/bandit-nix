@@ -95,17 +95,17 @@
 
   # Debian guests: the .nspawn file of the stock systemd-nspawn@<name> template (--settings=override, so these win).
   nspawn = name: g: {
-    execConfig = {
+    settings.Exec = {
       PrivateUsers = "${owner g}:65536";
       ResolvConf = "off"; # the guest's own resolv.conf (seeded) stays
       # No NotifyReady: nspawn reports READY at init start, so a slow boot cannot get the box killed (2026-11-01).
     };
-    filesConfig = {
+    settings.Files = {
       # chown, as for the NixOS boxes: the rootfs belongs to the mapped ids, so the authkey stays readable inside.
       PrivateUsersOwnership = "chown";
       Bind = ["/srv/${name}/box:/data" "/dev/net/tun"];
     };
-    networkConfig.VirtualEthernet = true;
+    settings.Network.VirtualEthernet = true;
   };
 
   # What guest-debian-init copies into the rootfs; the inside is the guest's after that.
