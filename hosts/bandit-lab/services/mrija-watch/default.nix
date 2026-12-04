@@ -26,7 +26,7 @@
     MRIJA_REMOTE = "mrija_org@s16.thehost.com.ua:www/mrija.org/";
     MRIJA_DNS_NAME = "mrija.org";
     MRIJA_HTTP_URL = "https://mrija.org";
-    MRIJA_KNOWN_HOSTS = toString ../mrija-archive/thehost-known_hosts;
+    MRIJA_KNOWN_HOSTS = "${../mrija-archive/thehost-known_hosts}"; # store copy, kept alive by the unit (toString was GC-able)
     MRIJA_KEY = "%d/thehost";
   };
 
