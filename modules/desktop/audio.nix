@@ -125,7 +125,7 @@
               control = {
                 "Freq" = 105.0;
                 "Q" = 0.7;
-                "Gain" = 4.0;
+                "Gain" = 3.0;
               };
             }
             {
@@ -160,10 +160,10 @@
             type = "builtin";
             label = "mixer";
             name = "mix${side}";
-            # shortcut: gain guessed from Raum (0.48) minus shelf boost, not measured; re-measure if it clips.
+            # shortcut: gain set by ear after 0.4 clipped, not measured; re-measure if it clips again.
             control = {
-              "Gain 1" = 0.4;
-              "Gain 2" = 0.4;
+              "Gain 1" = 0.22;
+              "Gain 2" = 0.22;
             };
           }) ["L" "R"];
         links =
