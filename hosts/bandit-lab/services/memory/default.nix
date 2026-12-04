@@ -134,6 +134,8 @@ in {
           Type = "oneshot";
           User = username;
           ExecStart = pkgs.writeShellScript "memory-summarise" (builtins.readFile ./summarise.sh);
+          # Router token for bnet offload; summarise.sh falls back to the lab's Ollama without it.
+          LoadCredential = ["bnet-token:/etc/bnet/token"];
         };
       };
       # One-way copy vino -> firma (mirror.sh); the source is read-only to this unit.

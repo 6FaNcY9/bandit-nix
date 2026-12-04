@@ -13,6 +13,19 @@ Write English Markdown with exactly these sections:
 Short bullet points, concrete names (files, commands, hosts). Only facts stated in the session.
 NEVER include passwords, tokens, keys or other secrets. No introduction, no closing remark."
 
+# Through the bnet router, so an idle PC (albert/slayer) does the work and the hot lab
+# only when no PC is free; straight to the lab's Ollama if the router is down.
+token_file=${CREDENTIALS_DIRECTORY:-/nonexistent}/bnet-token
+chat() {
+  local body
+  body=$(cat)
+  if [ -r "$token_file" ] && printf '%s' "$body" | curl -fsS -m 900 -H "Authorization: Bearer $(cat "$token_file")" \
+    http://127.0.0.1:47810/api/chat -d @-; then
+    return 0
+  fi
+  printf '%s' "$body" | curl -fsS -m 900 http://127.0.0.1:11434/api/chat -d @-
+}
+
 shopt -s nullglob
 mkdir -p "$store/sessions"
 for file in "$store"/inbox/*.md; do
@@ -26,7 +39,7 @@ for file in "$store"/inbox/*.md; do
   summary=$(jq -n --arg m "$model" --arg p "$prompt" --arg t "$text" \
     '{model: $m, stream: false, keep_alive: 0, options: {temperature: 0.2, num_ctx: 16384},
       messages: [{role: "system", content: $p}, {role: "user", content: $t}]}' \
-    | curl -fsS -m 900 http://127.0.0.1:11434/api/chat -d @- | jq -r '.message.content // empty') || summary=
+    | chat | jq -r '.message.content // empty') || summary=
   if [ -z "$summary" ]; then
     echo "no summary for $name, will retry" >&2
     continue
