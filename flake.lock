@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796362356,
-        "narHash": "sha256-y0nnaLhBpuVrwdD/0SdF6yyKlKHC4zQYyf0pj7jHgbU=",
+        "lastModified": 1796368700,
+        "narHash": "sha256-3H8S21peLdSAkTcNuT1t0gwux+hwoCzwc3J4N5qeVa4=",
         "owner": "6FaNcY9",
         "repo": "bandit-craft",
-        "rev": "0e40a612aa5e76e8547ce90ec55b3dec954142fc",
+        "rev": "5f586379efe028995402e95cc58491845ae4d27a",
         "type": "github"
       },
       "original": {
