@@ -54,7 +54,7 @@ in {
                 name = "sp${ch c 0}";
                 config = {
                   filename = "${pkgs.libmysofa}/share/libmysofa/MIT_KEMAR_normal_pinna.sofa";
-                  blocksize = 512;
+                  blocksize = 256;
                   tailsize = 8192;
                 };
                 control = {
