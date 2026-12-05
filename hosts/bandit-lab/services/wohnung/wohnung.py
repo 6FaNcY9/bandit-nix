@@ -367,18 +367,70 @@ CSS = ("body{font:17px/1.4 system-ui,sans-serif;margin:0 auto;max-width:40em;pad
        ".card img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#ddd}.in{padding:.8em}"
        "h2{font-size:1.05em;margin:0 0 .4em;word-break:break-word}.facts{font-weight:600;margin:.2em 0}.warn{color:#a33;margin:.2em 0}"
        "small{color:#666;display:block}.btn{display:inline-block;margin-top:.6em;padding:.55em 1.1em;border-radius:6px;"
-       "background:#0b57d0;color:#fff;text-decoration:none}")
+       "background:#0b57d0;color:#fff;text-decoration:none;border:0;font:inherit;cursor:pointer}"
+       ".sec{font-size:1.2em;margin-top:1.5em}details{background:#fff;margin:.5em 0;padding:.6em .8em;border-radius:8px;"
+       "box-shadow:0 1px 2px #0002}summary{font-weight:600;cursor:pointer}.dots{list-style:disc;padding-left:1.2em}"
+       "textarea{width:100%;box-sizing:border-box;font:inherit;margin-top:.5em}"
+       ".b2{font:inherit;padding:.45em .8em;margin:.5em .5em 0 0;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer}"
+       ".card.fav{outline:3px solid #f2b705}.card.done{opacity:.55}")
 # Only hides and reorders the server-rendered cards (no innerHTML), so the page also works without JS.
 JS = ("(()=>{const $=i=>document.getElementById(i),rows=JSON.parse($('data').textContent),list=$('list'),"
-      "cards=[...list.children],f=$('f'),v=i=>$(i).value===''?null:Number($(i).value),"
+      "cards=[...list.children],f=$('f'),v=i=>$(i).value===''?null:Number($(i).value),K='wohnung-v1',"
+      "st=JSON.parse(localStorage.getItem(K)||'{}');st.fav=st.fav||{};st.done=st.done||{};st.f=st.f||{};"
+      "const ids=['max','ppm','min','rooms','d','s','unk','onlyfav','hidedone'],"
+      "save=()=>{ids.forEach(i=>st.f[i]=$(i).type==='checkbox'?$(i).checked:$(i).value);"
+      "try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}},"
       "sorts={neu:(a,b)=>(b.date||'').localeCompare(a.date||''),preis:(a,b)=>(a.price??1e9)-(b.price??1e9),"
-      "qm:(a,b)=>(a.ppm??1e9)-(b.ppm??1e9)};f.hidden=false;"
-      "function show(){const mx=v('max'),pm=v('ppm'),mn=v('min'),d=$('d').value,unk=$('unk').checked;let n=0;"
+      "qm:(a,b)=>(a.ppm??1e9)-(b.ppm??1e9)};"
+      "ids.forEach(i=>{if(i in st.f){$(i).type==='checkbox'?$(i).checked=st.f[i]:$(i).value=st.f[i]}});"
+      "f.hidden=false;"
+      "function mark(c,u){c.classList.toggle('fav',!!st.fav[u]);c.classList.toggle('done',!!st.done[u]);"
+      "c.querySelector('.bf').textContent=st.fav[u]?'★ Gemerkt':'☆ Merken';"
+      "c.querySelector('.bd').textContent=st.done[u]?'↺ Wieder offen':'✓ Erledigt'}"
+      "rows.forEach((r,i)=>{const c=cards[i],u=r.url;c.querySelector('.acts').hidden=false;mark(c,u);"
+      "c.querySelector('.bf').onclick=()=>{st.fav[u]?delete st.fav[u]:st.fav[u]=1;mark(c,u);save();show()};"
+      "c.querySelector('.bd').onclick=()=>{st.done[u]?delete st.done[u]:st.done[u]=1;mark(c,u);save();show()}});"
+      "function show(){const mx=v('max'),pm=v('ppm'),mn=v('min'),rm=v('rooms'),d=$('d').value,unk=$('unk').checked,"
+      "of=$('onlyfav').checked,hd=$('hidedone').checked;let n=0;"
       "rows.map((r,i)=>[r,cards[i]]).sort((a,b)=>sorts[$('s').value](a[0],b[0])).forEach(([r,c])=>{"
       "const ok=(r.price==null?unk:mx==null||r.price<=mx)&&(r.ppm==null||pm==null||r.ppm<=pm)"
-      "&&(r.area==null||mn==null||r.area>=mn)&&(!d||r.district===d);c.hidden=!ok;n+=ok;list.append(c)});"
+      "&&(r.area==null||mn==null||r.area>=mn)&&(r.rooms==null||rm==null||r.rooms>=rm)&&(!d||r.district===d)"
+      "&&(!of||st.fav[r.url])&&(!hd||!st.done[r.url]);c.hidden=!ok;n+=ok;list.append(c)});"
       "$('count').textContent=n+' von '+rows.length+' Wohnungen'}"
-      "f.addEventListener('input',show);f.addEventListener('change',show);show()})()")
+      "$('reset').onclick=()=>{st.f={};localStorage.setItem(K,JSON.stringify(st));location.reload()};"
+      "f.addEventListener('input',()=>{save();show()});f.addEventListener('change',()=>{save();show()});show()})()")
+
+
+# Static help for Isa below the list: calling, papers, Wohn-Ticket, scams, and a message to copy.
+TEMPLATE = ("Guten Tag,\n\nich interessiere mich sehr für Ihre Wohnung und würde sie gerne so bald wie möglich "
+            "besichtigen. Ich kann kurzfristig einziehen und bringe alle Unterlagen zur Besichtigung mit "
+            "(Ausweis, Meldezettel, letzte 3 Lohnzettel). Wenn die Wohnung passt, sage ich beim Termin sofort zu.\n\n"
+            "Wann passt Ihnen ein Termin?\n\nMit freundlichen Grüßen\n[Name]\n[Telefonnummer]")
+INFO = ('<h2 class="sec">Hilfe</h2>'
+        '<details><summary>Fragen am Telefon</summary><ol><li>Ist die Wohnung noch frei?</li>'
+        '<li>Was ist in der Miete drin (Betriebskosten, Heizung, Strom)?</li><li>Wie hoch sind Kaution, Ablöse, Anteil?</li>'
+        '<li>Ab wann kann man einziehen? Befristet?</li><li>Vergeben Sie nach Reihenfolge? Kann ich heute oder morgen '
+        'besichtigen und gleich zusagen?</li></ol></details>'
+        '<details><summary>Mitnehmen zur Besichtigung</summary><ul class="dots"><li>Ausweis und Meldezettel</li>'
+        '<li>Letzte 3 Lohnzettel oder Kontoauszüge</li><li>Nachweis über das Geld für Kaution oder Anteil</li>'
+        '<li>Kugelschreiber: wenn es passt, gleich unterschreiben</li></ul></details>'
+        '<details><summary>Nachricht an Vermieter (zum Kopieren)</summary>'
+        f'<textarea id="tpl" rows="11" readonly>{html.escape(TEMPLATE)}</textarea>'
+        '<button type="button" class="btn" id="copy" hidden>Kopieren</button>'
+        '<p><small>[Name] und [Telefonnummer] selbst ausfüllen.</small></p></details>'
+        '<details><summary>Wiener Wohn-Ticket (Gemeinde- und geförderte Wohnungen)</summary><ul class="dots">'
+        '<li>Ab 18, seit mindestens 2 Jahren Hauptwohnsitz in Wien, AT/EU/EWR/CH oder gleichgestellt</li>'
+        '<li>Einkommensgrenze; Miete höchstens die Hälfte vom Einkommen</li>'
+        '<li>Angebote nur eingeloggt auf <a href="https://www.meinwohnticket.wien/" target="_blank" rel="noopener">'
+        'meinwohnticket.wien</a>, jeweils 48 Stunden online</li><li>Ohne Ticket: direkt bei Genossenschaften fragen</li>'
+        '</ul></details>'
+        '<details><summary>Vorsicht, Betrug</summary><ul class="dots"><li>Nie Geld vor der Besichtigung zahlen</li>'
+        '<li>Kein Schlüssel per Post, kein Vermieter „im Ausland“</li>'
+        '<li>Ablöse für eine Gemeindewohnung oder „Direktvergabe“ gegen Geld ist verboten</li>'
+        '<li>Miete ohne Betriebskosten kann mit Betriebskosten über 750 € kommen</li></ul></details>'
+        "<script>(()=>{const b=document.getElementById('copy'),t=document.getElementById('tpl');"
+        "if(!navigator.clipboard)return;b.hidden=false;b.onclick=()=>navigator.clipboard.writeText(t.value)"
+        ".then(()=>{b.textContent='Kopiert ✓';setTimeout(()=>b.textContent='Kopieren',2000)})})()</script>")
 
 
 def card(r):
@@ -390,7 +442,9 @@ def card(r):
     warn = f'<p class="warn">Über {MAX_PPM} € pro m²</p>' if too_dear(r) else ""
     return (f'<li class="card">{img}<div class="in"><h2>{e(r.get("text") or label(r["url"]))}</h2>'
             f'<p class="facts">{e(facts_line(r))}</p>{warn}<small>{e(meta)}</small>'
-            f'<a class="btn" href="{e(r["url"])}" target="_blank" rel="noopener">Inserat öffnen</a></div></li>')
+            f'<a class="btn" href="{e(r["url"])}" target="_blank" rel="noopener">Inserat öffnen</a>'
+            '<p class="acts" hidden><button type="button" class="b2 bf">☆ Merken</button>'
+            '<button type="button" class="b2 bd">✓ Erledigt</button></p></div></li>')
 
 
 def render_page(rows, checked):
@@ -407,9 +461,15 @@ def render_page(rows, checked):
             f'<label>Max. € pro m²<input id="ppm" type="number" inputmode="decimal" step="0.5" value="{MAX_PPM}"></label>'
             '<label>Mindestens m²<input id="min" type="number" inputmode="numeric"></label>'
             f'<label>Bezirk<select id="d"><option value="">alle</option>{districts}</select></label>'
-            '<label class="check"><input id="unk" type="checkbox" checked>auch ohne Preisangabe zeigen</label>'
+            '<label>Mindestens Zimmer<input id="rooms" type="number" inputmode="numeric" min="1" step="1"></label>'
             '<label>Sortieren<select id="s"><option value="neu">neueste</option><option value="preis">günstigste</option>'
-            '<option value="qm">€ pro m²</option></select></label></form>')
+            '<option value="qm">€ pro m²</option></select></label>'
+            '<label class="check"><input id="unk" type="checkbox" checked>auch ohne Preisangabe zeigen</label>'
+            '<label class="check"><input id="onlyfav" type="checkbox">nur gemerkte zeigen</label>'
+            '<label class="check"><input id="hidedone" type="checkbox" checked>erledigte ausblenden</label>'
+            '<p class="check"><small>Deine Einstellungen, Merken und Erledigt bleiben auf diesem Handy gespeichert.</small>'
+            '<button type="button" class="b2" id="reset">Filter zurücksetzen</button></p>'
+            '</form>')
     listing = (f'{form}<p id="count">{len(rows)} von {len(rows)} Wohnungen</p><ul id="list">{"".join(map(card, rows))}</ul>'
                f'<script type="application/json" id="data">{data}</script><script>{JS}</script>')
     return ('<!doctype html><html lang="de"><head><meta charset="utf-8">'
@@ -420,7 +480,7 @@ def render_page(rows, checked):
             '<p class="hint">Schnell anrufen, nie vor der Besichtigung zahlen.</p>'
             f'<p>Zuletzt geprüft: {e(checked)}</p>'
             + (listing if rows else "<p>Noch keine Wohnungen gefunden.</p>")
-            + "</body></html>\n")
+            + INFO + "</body></html>\n")
 
 
 def save_found(state, rows):
@@ -595,7 +655,7 @@ def selftest():
         state = Path(d)
         write_page(state, "tok", "2026-12-05 10:00")
         page = (state / "web/tok/index.html").read_text()
-        assert "Noch keine Wohnungen" in page and "<li" not in page and 'content="noindex"' in page
+        assert "Noch keine Wohnungen" in page and '<li class="card"' not in page and 'content="noindex"' in page
         assert (state / "web/index.html").read_text() == "" and not (state / "found.jsonl").exists()
         # migration: the old found.tsv is read once into found.jsonl and kept
         (state / "found.tsv").write_text(f"2026-12-01 09:00\t{links[0]}\n2026-12-02 09:00\thttps://x/<b>\"&\n"
@@ -605,6 +665,8 @@ def selftest():
         assert "<b>" not in page and 'href="https://x/&lt;b&gt;&quot;&amp;"' in page, page
         assert page.index("2026-12-02") < page.index("2026-12-01") and "Zuletzt geprüft: 2026-12-05 10:15" in page
         assert "Noch keine" not in page and 'rel="noopener"' in page and "Schnell anrufen, nie vor der Besichtigung zahlen." in page
+        assert page.count("<details>") == 5 and "Fragen am Telefon" in page and "[Telefonnummer]" in page
+        assert page.count("b2 bf") == page.count("<li class=\"card\"") > 0 and "nur gemerkte zeigen" in page
         assert (state / "found.tsv").exists() and [r["url"] for r in load_found(state)][:1] == [links[0]]
         m = load_found(state)[2]
         assert (m["price"], m["area"], m["district"], m["mailed"], m["source"]) == (589.0, 49.0, "1120", False, "alt"), m
@@ -631,7 +693,7 @@ def selftest():
         assert page.count('class="card"') == len(stored) == 3 and "3 von 3 Wohnungen" in page
     # JSON in <script>: a text cannot end the element, and the data still reads back
     page = render_page([new_row("https://www.willhaben.at/iad/object?adId=5", date="d", text="</script><b>x&y")], "x")
-    assert page.count("</script>") == 2
+    assert page.count("</script>") == 3  # data, filter, copy button
     data = page.split('id="data">', 1)[1].split("</script>", 1)[0]
     assert json.loads(data)[0]["text"] == "</script><b>x&y" and "<" not in data and "&" not in data
     examples = ["https://www.willhaben.at/iad/object?adId=1703024041",
