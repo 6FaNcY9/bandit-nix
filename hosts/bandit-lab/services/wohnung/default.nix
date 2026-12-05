@@ -3,7 +3,8 @@
 # to the recipients in the sops secret wohnung-env (MAIL_USER, MAIL_PASS,
 # MAIL_TO; the addresses live only there) and pushes a count to ntfy.
 # Seen links: /var/lib/wohnung/seen.txt, last run: /var/lib/wohnung/status.
-# All found links: found.tsv, rendered to web/<page-token>/index.html, which
+# All found listings: found.jsonl (old found.tsv is read once), rendered to
+# web/<page-token>/index.html with filters (default: max 750 €, 15 €/m²), which
 # wohnung-web serves on 127.0.0.1:8097 for traefik (wohnung.atmosphaere.at).
 {
   config,

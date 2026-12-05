@@ -1,11 +1,12 @@
-2026-12-05 05:10	https://www.immobilienscout24.at/expose/6b12bb0d43d7e5bc1a6739df	1110 Csokorgasse, 32 m², 708 € – erst ab 1.1.2027, Kontakt nur mit ImmoScout Plus
-2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1541815806	1130 Hietzing, Genossenschaft, 59 m², 560 € inkl. BK+Gas – erst ab Jänner, 7.400 € Anteil + 7.000 € Ablöse
-2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1380201582	1100 Muhtengasse, 43 m², 680 € – privat, fast keine Infos, Vorsicht
-2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1405777180	1160 Ottakring, 40 m², 414 € gesamt – Kabinett evtl. kein echtes Zimmer
-2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=941994115	1100 Favoriten (U1 Reumannplatz), 44 m², 699 € gesamt – Boden schlecht
-2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=2060015453	1170 Hernals, 44 m², 500 oder 550 € – Preis zuerst klären
-2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=868903663	1150 Märzstraße, 48 m², 620 €, Kaution 1.900 € – ab sofort
-2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=825918315	1080 Albertplatz, Genossenschaft ÖSW, 45 m², 647 € gesamt, Kaution 1.941 €
-2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1699413685	TOP 3: 1200 Brigittenau, 48 m², 665 €, privat, ohne Ablöse/Provision, befristet 5 J. – ab sofort
-2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1492149539	TOP 2: 1100 Favoriten (Hauptbahnhof), 54 m², 679 € gesamt, unbefristet – ab sofort
-2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1703024041	TOP 1: 1120 Meidling, 49 m², 589 € gesamt, unbefristet, Kaution 1.767 € – ab sofort
+# date	url	text	price	area	district	img  (tab-separated; text WEG takes the flat off the page; price/area as plain numbers)
+2026-12-05 05:10	https://www.immobilienscout24.at/expose/6b12bb0d43d7e5bc1a6739df	WEG	708	32	1110	
+2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1541815806	1130 Hietzing, Genossenschaft, 59 m², 560 € inkl. BK+Gas – erst ab Jänner, 7.400 € Anteil + 7.000 € Ablöse	560	59	1130	
+2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1380201582	WEG	680	43	1100	
+2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1405777180	1160 Ottakring, 40 m², 414 € gesamt – Kabinett evtl. kein echtes Zimmer	414	40	1160	
+2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=941994115	WEG	699	44	1100	
+2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=2060015453	1170 Hernals, 44 m², 500 oder 550 € – Preis zuerst klären	550	44	1170	
+2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=868903663	1150 Märzstraße, 48 m², 620 €, Kaution 1.900 € – ab sofort	620	48	1150	
+2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=825918315	1080 Albertplatz, Genossenschaft ÖSW, 45 m², 647 € gesamt, Kaution 1.941 €	647	45	1080	
+2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1699413685	TOP 3: 1200 Brigittenau, 48 m², 665 €, privat, ohne Ablöse/Provision, befristet 5 J. – ab sofort	665	48	1200	
+2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1492149539	TOP 2: 1100 Favoriten (Hauptbahnhof), 54 m², 679 € gesamt, unbefristet – ab sofort	679	54	1100	
+2026-12-05 05:10	https://www.willhaben.at/iad/object?adId=1703024041	TOP 1: 1120 Meidling, 49 m², 589 € gesamt, unbefristet, Kaution 1.767 € – ab sofort	589	49	1120	

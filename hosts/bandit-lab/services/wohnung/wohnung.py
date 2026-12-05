@@ -13,7 +13,9 @@ PAGE_BASE (public base URL of the list page; the page lives at web/<page-token>/
 import email
 import email.policy
 import html
+import html.parser
 import imaplib
+import json
 import os
 import re
 import secrets
@@ -58,6 +60,15 @@ SLUGGED = ("wohnnet.at", "bwsg.at", "egw.at", "sofort-wohnen.at", "3si.at", "bri
 # Public pages without a mail alert, fetched at most once per hour; not filtered by rooms/price.
 PAGES = ["https://www.gesiba.at/immobilien/wohnungen", "https://www.moritz-immobilien.at/objektsuche"]
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+MAX_PPM = 15  # Isa's rule: at most 15 € per m²; dearer listings are not mailed, only kept for the page
+FIELDS = ("date", "url", "text", "price", "area", "rooms", "district", "img", "source", "mailed")
+# Facts in a listing's mail text. Best-effort: no portal sample mails exist yet, the patterns are guessed.
+N = r"(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)"  # 1.234,50 or 680
+PRICE = re.compile(rf"(?:€|EUR)\s*{N}|{N}(?:,-+)?\s*(?:€|EUR\b)", re.I)
+AREA = re.compile(r"(\d+(?:[.,]\d{1,2})?)\s*(?:m²|m2|qm)(?!\w)", re.I)
+ROOMS = re.compile(r"(\d(?:[.,]5)?)[\s-]*Zi(?:mmer|\.)", re.I)
+DISTRICT = re.compile(r"(?<![\d.])(1(?:0[1-9]|1\d|2[0-3])0)(?![\d.,]|\s*(?:€|EUR|m²|m2|qm))")  # Vienna 1010..1230
+SKIP_IMG = re.compile(r"pixel|spacer|logo|track|beacon|blank|1x1|icon", re.I)
 
 
 def listing_links(text):
@@ -77,31 +88,152 @@ def label(url):
     return name
 
 
-def mail_links(raw):
+def new_row(url, **kw):
+    return {**dict.fromkeys(FIELDS), "url": url, **kw}
+
+
+def num(s):
+    return float(s.replace(".", "").replace(",", "."))  # 1.234,50 -> 1234.5
+
+
+def facts(text):
+    """price (€/month), area (m²), rooms, district from free text; unknown stays None."""
+    t = " ".join(text.split())
+    price = next((v for m in PRICE.finditer(t) if 100 <= (v := num(m[1] or m[2])) <= 10000), None)
+    area = next((v for m in AREA.finditer(t) if 10 <= (v := float(m[1].replace(",", "."))) <= 500), None)
+    rooms, district = ROOMS.search(t), DISTRICT.search(t)
+    return {"price": price, "area": area, "rooms": float(rooms[1].replace(",", ".")) if rooms else None,
+            "district": district[1] if district else None}
+
+
+class Tree(html.parser.HTMLParser):
+    """Element tree of a mail's HTML, tolerant of unclosed tags. Nodes: {tag, attrs, kids, up}."""
+    VOID = {"area", "base", "br", "col", "hr", "img", "input", "link", "meta", "source", "wbr"}
+
+    def __init__(self, markup):
+        super().__init__()
+        self.root = self.cur = {"tag": "", "attrs": {}, "kids": [], "up": None}
+        self.feed(markup)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        node = {"tag": tag, "attrs": dict(attrs), "kids": [], "up": self.cur}
+        self.cur["kids"].append(node)
+        if tag not in self.VOID:
+            self.cur = node
+
+    def handle_endtag(self, tag):
+        n = self.cur
+        while n["up"] and n["tag"] != tag:
+            n = n["up"]
+        if n["up"]:  # a stray end tag changes nothing
+            self.cur = n["up"]
+
+    def handle_data(self, data):
+        self.cur["kids"].append(data)
+
+
+def nodes(n):
+    for k in n["kids"]:
+        if isinstance(k, dict):
+            yield k
+            yield from nodes(k)
+
+
+def node_text(n):
+    return n if isinstance(n, str) else " ".join(node_text(k) for k in n["kids"] if isinstance(k, str) or k["tag"] not in ("style", "script"))
+
+
+def first_img(block):
+    for k in block:
+        for d in (k, *nodes(k)) if isinstance(k, dict) else ():
+            a, src = d["attrs"], d["attrs"].get("src") or ""
+            if (d["tag"] == "img" and src.startswith("https://") and not SKIP_IMG.search(src)
+                    and {a.get("width"), a.get("height")}.isdisjoint({"0", "1", "1px"})):  # tracking pixels
+                return src
+    return None
+
+
+def html_listings(markup):
+    """One row per listing link in an HTML mail, with facts from its block: the largest element around the
+    link that holds no other listing, plus its following siblings up to the next listing (flat layouts)."""
+    tree, anchors = Tree(markup), {}
+
+    def mark(n):  # n["urls"]: listing URLs anywhere below n
+        n["urls"] = set()
+        for k in n["kids"]:
+            if isinstance(k, dict):
+                n["urls"] |= mark(k)
+        if n["tag"] == "a":
+            for u in listing_links(n["attrs"].get("href") or ""):
+                anchors.setdefault(u, []).append(n)
+                n["urls"].add(u)
+        return n["urls"]
+    mark(tree.root)
+    rows = []
+    for u, links in anchors.items():
+        block = []
+        for a in links:
+            top = a
+            while top["up"] and top["up"]["urls"] == {u}:
+                top = top["up"]
+            sibs = top["up"]["kids"] if top["up"] else [top]
+            for k in sibs[next(i for i, k in enumerate(sibs) if k is top):]:
+                if isinstance(k, dict) and k["urls"] - {u}:
+                    break
+                if not any(k is b for b in block):
+                    block.append(k)
+        title = max((" ".join(node_text(a).split()) for a in links), key=len)
+        rows.append(new_row(u, text=title if len(title) >= 6 else None, img=first_img(block), source="mail",
+                            **facts(" ".join(node_text(k) for k in block))))
+    return rows
+
+
+def merge(found, rows):
+    """found: url -> row; a later row only fills fields that are still unknown."""
+    for r in rows:
+        old = found.setdefault(r["url"], r)
+        for k, v in r.items():
+            if old[k] is None:
+                old[k] = v
+    return found
+
+
+def mail_listings(raw):
     msg = email.message_from_bytes(raw, policy=email.policy.default)
-    text = ""
+    found = {}
     for part in msg.walk():
-        if part.get_content_type() in ("text/plain", "text/html"):
+        kind = part.get_content_type()
+        if kind not in ("text/plain", "text/html"):
+            continue
+        try:
+            content = part.get_content()
+        except Exception:
+            continue
+        rows = []
+        if kind == "text/html":
             try:
-                text += html.unescape(part.get_content()) + "\n"  # &amp; must not end up in a URL
-            except Exception:
-                continue
-    return listing_links(text)
+                rows = html_listings(content)
+            except Exception as e:  # one odd mail must not block the others; its links still come below
+                print(f"HTML nicht lesbar: {e}", file=sys.stderr)
+        # links in plain text (and outside <a href>) come without facts; &amp; must not end up in a URL
+        merge(found, rows + [new_row(u, source="mail") for u in listing_links(html.unescape(content))])
+    return list(found.values())
 
 
-def fetch_links(user, password):
+def fetch_listings(user, password):
     t = time.gmtime(time.time() - DAYS * 86400)
     since = f"{t.tm_mday:02d}-{MONTHS[t.tm_mon - 1]}-{t.tm_year}"  # IMAP wants English months
-    found = []
+    found = {}
     with imaplib.IMAP4_SSL(HOST, 993, timeout=60) as imap:
         imap.login(user, password)
         imap.select("INBOX", readonly=True)  # never changes the read state
         for sender in SENDERS:
             _, data = imap.search(None, "SINCE", since, "FROM", f'"{sender}"')
-            for num in data[0].split():
-                _, msg = imap.fetch(num, "(BODY.PEEK[])")
-                found += mail_links(msg[0][1])
-    return list(dict.fromkeys(found))
+            for n in data[0].split():
+                _, msg = imap.fetch(n, "(BODY.PEEK[])")
+                merge(found, mail_listings(msg[0][1]))
+    return list(found.values())
 
 
 def page_links(url, text):
@@ -149,9 +281,29 @@ def check_pages(state, seen, dry, get=http_get):
     return new
 
 
+def de(x):
+    return f"{x:,.2f}".rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))  # 1234.5 -> 1.234,5
+
+
+def ppm(r):
+    return r["price"] / r["area"] if r.get("price") and r.get("area") else None
+
+
+def too_dear(r):
+    return (ppm(r) or 0) > MAX_PPM
+
+
+def facts_line(r):
+    """680 € · 48 m² · 14,2 €/m², with "€/m² unbekannt" when price or area is missing."""
+    p = ppm(r)
+    parts = [f"{de(r['price'])} €" if r.get("price") else "", f"{de(r['area'])} m²" if r.get("area") else "",
+             f"{de(round(p, 1))} €/m²" if p else "€/m² unbekannt"]
+    return " · ".join(x for x in parts if x)
+
+
 def body(new, url=None):
-    text = "Hallo,\n\nneue Wohnungen (Wien, 2 Zimmer, bis 750 €):\n\n"
-    text += "\n\n".join(f"{i}) {label(u)}\n   {u}" for i, u in enumerate(new, 1))
+    text = f"Hallo,\n\nneue Wohnungen (Wien, 2 Zimmer, bis 750 €, höchstens {MAX_PPM} € pro m²):\n\n"
+    text += "\n\n".join(f"{i}) {r['text'] or label(r['url'])} – {facts_line(r)}\n   {r['url']}" for i, r in enumerate(new, 1))
     if url:
         text += f"\n\nAlle Wohnungen auf einer Seite: {url}"
     text += ("\n\nSchnell anrufen und fragen: \"Vergeben Sie nach Reihenfolge? Wenn sie mir gefällt, "
@@ -207,32 +359,98 @@ def page_token():
 
 
 CSS = ("body{font:17px/1.4 system-ui,sans-serif;margin:0 auto;max-width:40em;padding:1em;color:#222;background:#fafafa}"
-       "h1{font-size:1.4em}.hint{background:#fff3cd;padding:.6em;border-radius:6px}"
-       "ul{list-style:none;padding:0}li{background:#fff;margin:.5em 0;padding:.7em;border-radius:6px;box-shadow:0 1px 2px #0002}"
-       "a{color:#0b57d0;font-size:1.05em;word-break:break-word}small{color:#666;display:block}")
+       "h1{font-size:1.4em}.hint{background:#fff3cd;padding:.6em;border-radius:6px}[hidden]{display:none!important}"
+       "form{display:grid;grid-template-columns:1fr 1fr;gap:.6em .8em;background:#fff;padding:.8em;border-radius:8px;box-shadow:0 1px 2px #0002}"
+       "label{font-size:.9em;color:#444}input,select{display:block;box-sizing:border-box;width:100%;font:inherit;padding:.35em;margin-top:.2em}"
+       ".check{grid-column:1/-1}.check input{display:inline;width:auto;margin:0 .5em 0 0}"
+       "ul{list-style:none;padding:0}.card{background:#fff;margin:.9em 0;border-radius:8px;box-shadow:0 1px 3px #0003;overflow:hidden}"
+       ".card img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#ddd}.in{padding:.8em}"
+       "h2{font-size:1.05em;margin:0 0 .4em;word-break:break-word}.facts{font-weight:600;margin:.2em 0}.warn{color:#a33;margin:.2em 0}"
+       "small{color:#666;display:block}.btn{display:inline-block;margin-top:.6em;padding:.55em 1.1em;border-radius:6px;"
+       "background:#0b57d0;color:#fff;text-decoration:none}")
+# Only hides and reorders the server-rendered cards (no innerHTML), so the page also works without JS.
+JS = ("(()=>{const $=i=>document.getElementById(i),rows=JSON.parse($('data').textContent),list=$('list'),"
+      "cards=[...list.children],f=$('f'),v=i=>$(i).value===''?null:Number($(i).value),"
+      "sorts={neu:(a,b)=>(b.date||'').localeCompare(a.date||''),preis:(a,b)=>(a.price??1e9)-(b.price??1e9),"
+      "qm:(a,b)=>(a.ppm??1e9)-(b.ppm??1e9)};f.hidden=false;"
+      "function show(){const mx=v('max'),pm=v('ppm'),mn=v('min'),d=$('d').value,unk=$('unk').checked;let n=0;"
+      "rows.map((r,i)=>[r,cards[i]]).sort((a,b)=>sorts[$('s').value](a[0],b[0])).forEach(([r,c])=>{"
+      "const ok=(r.price==null?unk:mx==null||r.price<=mx)&&(r.ppm==null||pm==null||r.ppm<=pm)"
+      "&&(r.area==null||mn==null||r.area>=mn)&&(!d||r.district===d);c.hidden=!ok;n+=ok;list.append(c)});"
+      "$('count').textContent=n+' von '+rows.length+' Wohnungen'}"
+      "f.addEventListener('input',show);f.addEventListener('change',show);show()})()")
+
+
+def card(r):
+    e = html.escape
+    img = (f'<img src="{e(r["img"])}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
+           if r.get("img") else "")
+    meta = " · ".join(x for x in (f"{de(r['rooms'])} Zimmer" if r.get("rooms") else "",
+                                  f"{r['district']} Wien" if r.get("district") else "", f"gefunden {r.get('date') or '?'}") if x)
+    warn = f'<p class="warn">Über {MAX_PPM} € pro m²</p>' if too_dear(r) else ""
+    return (f'<li class="card">{img}<div class="in"><h2>{e(r.get("text") or label(r["url"]))}</h2>'
+            f'<p class="facts">{e(facts_line(r))}</p>{warn}<small>{e(meta)}</small>'
+            f'<a class="btn" href="{e(r["url"])}" target="_blank" rel="noopener">Inserat öffnen</a></div></li>')
 
 
 def render_page(rows, checked):
-    """rows: (date, url[, text]) oldest first, as in found.tsv; the page shows newest first."""
+    """rows: dicts oldest first, as in found.jsonl. The server renders every row in the default sort (newest first,
+    equal dates: later row first), so the page works without JS; the script only filters and sorts."""
     e = html.escape
-    items = "".join(f'<li><small>{e(r[0])}</small><a href="{e(r[1])}" target="_blank" rel="noopener">{e(r[2] if len(r) > 2 else label(r[1]))}</a></li>'
-                    for r in reversed(rows))
+    rows = sorted(reversed(rows), key=lambda r: r.get("date") or "", reverse=True)
+    # escaped for a <script> element: "</script>" in a listing text cannot end it
+    data = json.dumps([{**r, "ppm": ppm(r)} for r in rows], ensure_ascii=False)
+    data = data.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
+    districts = "".join(f"<option>{e(d)}</option>" for d in sorted({r["district"] for r in rows if r.get("district")}))
+    form = ('<form id="f" hidden onsubmit="return false">'
+            '<label>Höchstpreis (€)<input id="max" type="number" inputmode="numeric" value="750"></label>'
+            f'<label>Max. € pro m²<input id="ppm" type="number" inputmode="decimal" step="0.5" value="{MAX_PPM}"></label>'
+            '<label>Mindestens m²<input id="min" type="number" inputmode="numeric"></label>'
+            f'<label>Bezirk<select id="d"><option value="">alle</option>{districts}</select></label>'
+            '<label class="check"><input id="unk" type="checkbox" checked>auch ohne Preisangabe zeigen</label>'
+            '<label>Sortieren<select id="s"><option value="neu">neueste</option><option value="preis">günstigste</option>'
+            '<option value="qm">€ pro m²</option></select></label></form>')
+    listing = (f'{form}<p id="count">{len(rows)} von {len(rows)} Wohnungen</p><ul id="list">{"".join(map(card, rows))}</ul>'
+               f'<script type="application/json" id="data">{data}</script><script>{JS}</script>')
     return ('<!doctype html><html lang="de"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-            f'<title>Wohnungen</title><style>{CSS}</style></head><body><h1>Wohnungen (Wien, 2 Zimmer, bis 750 €)</h1>'
+            '<meta name="referrer" content="no-referrer">'
+            f'<title>Wohnungen</title><style>{CSS}</style></head><body>'
+            f'<h1>Wohnungen (Wien, 2 Zimmer, bis 750 €, höchstens {MAX_PPM} € pro m²)</h1>'
             '<p class="hint">Schnell anrufen, nie vor der Besichtigung zahlen.</p>'
             f'<p>Zuletzt geprüft: {e(checked)}</p>'
-            + (f"<ul>{items}</ul>" if rows else "<p>Noch keine Wohnungen gefunden.</p>")
+            + (listing if rows else "<p>Noch keine Wohnungen gefunden.</p>")
             + "</body></html>\n")
 
 
+def save_found(state, rows):
+    tmp = state / "found.jsonl.tmp"
+    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    tmp.replace(state / "found.jsonl")
+
+
+def load_found(state):
+    """found.jsonl rows, oldest first. The first call moves the old found.tsv (date, url[, text]) over; the tsv stays."""
+    path, old = state / "found.jsonl", state / "found.tsv"
+    if path.exists():
+        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    if not old.exists():
+        return []
+    rows = []
+    for line in old.read_text().splitlines():
+        c = line.split("\t", 2)
+        if len(c) > 1:
+            t = c[2] if len(c) > 2 else None  # only hand-added seed rows had a text; mailed ones had none
+            rows.append(new_row(c[1], date=c[0], text=t, source="alt", mailed=t is None, **(facts(t) if t else {})))
+    save_found(state, rows)
+    return rows
+
+
 def write_page(state, token, checked):
-    found = state / "found.tsv"
-    rows = [tuple(line.split("\t", 2)) for line in found.read_text().splitlines() if "\t" in line] if found.exists() else []
     web = state / "web"
     (web / token).mkdir(parents=True, exist_ok=True)
     (web / "index.html").write_text("")  # the server would list the token dir otherwise
-    (web / token / "index.html").write_text(render_page(rows, checked))
+    (web / token / "index.html").write_text(render_page(load_found(state), checked))
 
 
 def write_status(now, sent, count):
@@ -241,16 +459,52 @@ def write_status(now, sent, count):
     STATUS.write_text(f"run={now} sent={last} count={count}\n")
 
 
-def add_seed(state, seen, seed):
-    """Hand-checked listings (SEED_FILE: date<TAB>url<TAB>text) go on the page once, without a mail."""
-    rows = [line.split("\t") for line in seed.read_text().splitlines() if line.count("\t") == 2]
-    rows = [r for r in rows if r[1] not in seen]
-    if rows:
-        with (state / "found.tsv").open("a") as f:
-            f.write("".join("\t".join(r) + "\n" for r in rows))
+def read_seed(seed):
+    """seed.tsv rows: date url text price area district img (img may be empty); # lines are comments."""
+    rows = []
+    for line in seed.read_text().splitlines():
+        c = line.split("\t")
+        if len(c) >= 6 and c[1].startswith("https://"):
+            rows.append((c + [""])[:7])
+    return rows
+
+
+def apply_seed(state, seen, seed):
+    """Hand-checked listings (SEED_FILE) go on the page without a mail. The seed is authoritative for its URLs:
+    every run copies its fields over (so corrections reach the page); text WEG takes the row off the page."""
+    seeded = {c[1]: c for c in read_seed(seed)}
+    rows = [r for r in load_found(state) if seeded.get(r["url"], ("", "", ""))[2] != "WEG"]
+    have = {r["url"]: r for r in rows}
+    for date, url, t, price, area, district, img in seeded.values():
+        if t == "WEG":
+            continue
+        row = new_row(url, date=date, text=t, price=float(price.replace(",", ".")) if price else None,
+                      area=float(area.replace(",", ".")) if area else None, district=district or None,
+                      img=img if img.startswith("https://") else None, source="seed", mailed=False)
+        if url in have:
+            have[url].update(row)
+        else:
+            rows.append(row)
+    save_found(state, rows)
+    fresh = [u for u in seeded if u not in seen]
+    if fresh:
         with (state / "seen.txt").open("a") as f:
-            f.write("".join(r[1] + "\n" for r in rows))
-        seen.update(r[1] for r in rows)
+            f.write("".join(u + "\n" for u in fresh))
+        seen.update(fresh)
+
+
+def process(state, new, mail):
+    """Mail the new listings within MAX_PPM (unknown €/m² counts as within); mark all of them seen and store
+    all of them, so the dear ones still show on the page when Isa loosens the filter. Returns the mailed ones."""
+    ok = [r for r in new if not too_dear(r)]
+    if ok:
+        mail(ok)
+    if new:
+        with (state / "seen.txt").open("a") as f:  # only after the mail went out, so nothing is lost
+            f.write("".join(r["url"] + "\n" for r in new))
+        stamp = time.strftime("%Y-%m-%d %H:%M")
+        save_found(state, load_found(state) + [{**r, "date": stamp, "mailed": not too_dear(r)} for r in new])
+    return ok
 
 
 def run(dry):
@@ -258,26 +512,25 @@ def run(dry):
     to = [a.strip() for a in os.environ.get("MAIL_TO", "").split(",") if a.strip()]
     if not (user and password and to):
         raise SystemExit("Secret wohnung-env fehlt oder ist unvollständig (MAIL_USER, MAIL_PASS, MAIL_TO)")
-    seen = set(STATE.read_text().split()) if STATE.exists() else set()
-    new = [u for u in fetch_links(user, password) if u not in seen]
-    new += [u for u in check_pages(STATE.parent, seen, dry) if u not in new]
+    state, seen = STATE.parent, set(STATE.read_text().split()) if STATE.exists() else set()
+    if not dry and os.environ.get("SEED_FILE"):  # first, so a seed URL in a mail is not mailed again
+        apply_seed(state, seen, Path(os.environ["SEED_FILE"]))
+    new = [r for r in fetch_listings(user, password) if r["url"] not in seen]
+    urls = {r["url"] for r in new}
+    new += [new_row(u, source="seite") for u in check_pages(state, seen, dry) if u not in urls]
     now = time.strftime("%Y-%m-%dT%H:%M")
     if dry:
-        print(f"An: {', '.join(to)}\nBetreff: {len(new)} neue Wohnungen für dich\n\n{body(new)}" if new else "Nichts Neues.")
+        ok = [r for r in new if not too_dear(r)]
+        print(f"An: {', '.join(to)}\nBetreff: {len(ok)} neue Wohnungen für dich\n\n{body(ok)}" if ok else "Nichts Neues.")
+        print(f"Über {MAX_PPM} €/m², nur auf die Seite: {len(new) - len(ok)}")
         return
     token = page_token()
-    if os.environ.get("SEED_FILE"):
-        add_seed(STATE.parent, seen, Path(os.environ["SEED_FILE"]))
+    ok = process(state, new, lambda rows: send(user, password, to, rows, page_url(token)))
     if new:
-        send(user, password, to, new, page_url(token))
-        with STATE.open("a") as f:  # only after the mail went out, so nothing is lost
-            f.write("".join(u + "\n" for u in new))
-        with STATE.with_name("found.tsv").open("a") as f:
-            f.write("".join(f"{time.strftime('%Y-%m-%d %H:%M')}\t{u}\n" for u in new))
-        ntfy(f"{len(new)} neue Wohnungen an Isa geschickt")
-    write_status(now, now if new else None, len(new))
-    write_page(STATE.parent, token, time.strftime("%Y-%m-%d %H:%M"))
-    print(f"{len(new)} neue Wohnungen")
+        ntfy(f"{len(ok)} neue Wohnungen an Isa geschickt" + (f", {len(new) - len(ok)} über {MAX_PPM} €/m² nur auf der Seite" if len(new) > len(ok) else ""))
+    write_status(now, now if ok else None, len(ok))
+    write_page(state, token, time.strftime("%Y-%m-%d %H:%M"))
+    print(f"{len(ok)} neue Wohnungen")
 
 
 def main(args):
@@ -305,31 +558,82 @@ def selftest():
     assert label(links[1]) == "ImmobilienScout24-Inserat"
     raw = ("From: agent@willhaben.at\nContent-Type: text/html; charset=utf-8\n\n"
            '<a href="https://www.immobilienscout24.at/expose/abc123&amp;x=1">a</a>').encode()
-    assert mail_links(raw) == ["https://www.immobilienscout24.at/expose/abc123"], mail_links(raw)
-    b = body(links)
-    assert b.count("\n1) 1170 Hernals") == 1 and "\n2) ImmobilienScout24-Inserat" in b and "Nie vor der Besichtigung zahlen." in b
-    assert "Alle Wohnungen auf einer Seite: https://x/t/" in body(links, "https://x/t/") and "Seite" not in b
+    assert [r["url"] for r in mail_listings(raw)] == ["https://www.immobilienscout24.at/expose/abc123"], mail_listings(raw)
+    # HTML mail with two listings in table rows, a tracking pixel inside one block and one outside
+    raw = ("From: agent@willhaben.at\nContent-Type: text/html; charset=utf-8\n\n<html><head><style>p{x:1}</style></head><table>"
+           '<tr><td><a href="https://www.willhaben.at/iad/object?adId=111&amp;utm=x"><img src="https://cache.wh.at/a.jpg" width="200"></a></td>'
+           '<td><a href="https://www.willhaben.at/iad/object?adId=111">Helle 2-Zimmer-Wohnung</a><br>1120 Wien, 48,5&nbsp;m², 2 Zimmer<br>'
+           "Miete &euro; 680,50</td></tr><tr><td>"
+           '<img src="https://ad.example/p.gif" width="1" height="1"><img src="https://x.at/logo.png">'
+           '<a href="https://www.immobilienscout24.at/expose/abc"><img src="https://pics.is24.at/b.jpg"></a>'
+           " Ruhige Wohnung 1.234 € Kaution 3.000 €, 60 m2</td></tr></table>"
+           '<img src="https://track.example/open.gif" width="1" height="1"></html>').encode()
+    one, two = mail_listings(raw)
+    assert (one["url"], one["text"], one["img"], one["price"], one["area"], one["rooms"], one["district"]) == (
+        "https://www.willhaben.at/iad/object?adId=111", "Helle 2-Zimmer-Wohnung", "https://cache.wh.at/a.jpg", 680.5, 48.5, 2.0, "1120"), one
+    assert (two["img"], two["price"], two["area"], two["district"], two["text"]) == ("https://pics.is24.at/b.jpg", 1234.0, 60.0, None, None), two
+    assert facts("EUR 680 · 48 qm") == {"price": 680.0, "area": 48.0, "rooms": None, "district": None}
+    assert facts("1100 Wien, 1.100 € 43m2")["district"] == "1100" and facts("Miete 1100 €")["district"] is None
+    rows = [new_row(links[0]), new_row(links[1], text="Teuer", price=708.0, area=32.0),
+            new_row("https://www.willhaben.at/iad/object?adId=7", text="Gut", price=680.0, area=48.0)]
+    assert [too_dear(r) for r in rows] == [False, True, False]
+    b = body([rows[0], rows[2]])
+    assert b.count("\n1) 1170 Hernals: helle wohnung – €/m² unbekannt\n") == 1 and "Nie vor der Besichtigung zahlen." in b, b
+    assert "\n2) Gut – 680 € · 48 m² · 14,2 €/m²\n   https://www.willhaben.at/iad/object?adId=7" in b, b
+    assert "Alle Wohnungen auf einer Seite: https://x/t/" in body(rows, "https://x/t/") and "Seite" not in b
+    with tempfile.TemporaryDirectory() as d:
+        state = Path(d)
+        mailed = []
+        assert process(state, rows, mailed.extend) == [rows[0], rows[2]] and mailed == [rows[0], rows[2]]
+        assert (state / "seen.txt").read_text().split() == [r["url"] for r in rows]  # the dear one is seen too
+        stored = load_found(state)
+        assert [r["mailed"] for r in stored] == [True, False, True] and stored[1]["price"] == 708.0
+        page = render_page(stored, "x")
+        assert page.count('class="card"') == 3 and "3 von 3 Wohnungen" in page and "Über 15 € pro m²" in page
+        assert process(state, [], mailed.append) == [] and len(mailed) == 2  # nothing new: no mail
     with tempfile.TemporaryDirectory() as d:
         state = Path(d)
         write_page(state, "tok", "2026-12-05 10:00")
         page = (state / "web/tok/index.html").read_text()
-        assert "Noch keine Wohnungen" in page and "<li>" not in page and 'content="noindex"' in page
-        assert (state / "web/index.html").read_text() == ""
-        (state / "found.tsv").write_text(f"2026-12-01 09:00\t{links[0]}\n2026-12-02 09:00\thttps://x/<b>\"&\n")
+        assert "Noch keine Wohnungen" in page and "<li" not in page and 'content="noindex"' in page
+        assert (state / "web/index.html").read_text() == "" and not (state / "found.jsonl").exists()
+        # migration: the old found.tsv is read once into found.jsonl and kept
+        (state / "found.tsv").write_text(f"2026-12-01 09:00\t{links[0]}\n2026-12-02 09:00\thttps://x/<b>\"&\n"
+                                         "2026-12-03 09:00\thttps://www.willhaben.at/iad/object?adId=9\t1120 Meidling, 49 m², 589 € gesamt\n")
         write_page(state, "tok", "2026-12-05 10:15")
         page = (state / "web/tok/index.html").read_text()
         assert "<b>" not in page and 'href="https://x/&lt;b&gt;&quot;&amp;"' in page, page
         assert page.index("2026-12-02") < page.index("2026-12-01") and "Zuletzt geprüft: 2026-12-05 10:15" in page
-        assert "Noch keine" not in page and 'rel="noopener"' in page
+        assert "Noch keine" not in page and 'rel="noopener"' in page and "Schnell anrufen, nie vor der Besichtigung zahlen." in page
+        assert (state / "found.tsv").exists() and [r["url"] for r in load_found(state)][:1] == [links[0]]
+        m = load_found(state)[2]
+        assert (m["price"], m["area"], m["district"], m["mailed"], m["source"]) == (589.0, 49.0, "1120", False, "alt"), m
+        (state / "found.tsv").write_text("")  # found.jsonl is the truth now
+        assert len(load_found(state)) == 3
+        # seed: authoritative for its URLs, refreshed every run; WEG takes a row off the page
         seed = state / "seed.tsv"
-        seed.write_text(f"2026-12-05 05:10\t{links[1]}\t1120 Meidling <49 m²>\nkaputt\n")
+        seed.write_text(f"# date\turl\ttext\tprice\tarea\tdistrict\timg\n2026-12-05 05:10\t{links[1]}\t1120 Meidling <49 m²>\t589\t49\t1120\t\nkaputt\n")
         seen = {links[0]}
-        add_seed(state, seen, seed)
-        add_seed(state, seen, seed)  # second run adds nothing
-        assert (state / "found.tsv").read_text().count(links[1]) == 1 and links[1] in (state / "seen.txt").read_text()
+        apply_seed(state, seen, seed)
+        apply_seed(state, seen, seed)  # second run adds nothing
+        assert [r["url"] for r in load_found(state)].count(links[1]) == 1 and (state / "seen.txt").read_text().split() == [links[1]]
+        seed.write_text(f"2026-12-05 05:10\t{links[1]}\t1120 Meidling <49 m²> neu\t589\t49\t1120\thttps://img.at/m.jpg\n"
+                        f"2026-12-05 05:10\t{links[0]}\tWEG\t708\t32\t1110\t\n")
+        apply_seed(state, seen, seed)
+        stored = load_found(state)
+        assert links[0] not in [r["url"] for r in stored] and links[0] in seen, stored
+        r = [r for r in stored if r["url"] == links[1]][0]
+        assert (r["text"], r["img"], r["price"], r["source"]) == ("1120 Meidling <49 m²> neu", "https://img.at/m.jpg", 589.0, "seed"), r
         write_page(state, "tok", "2026-12-05 10:30")
         page = (state / "web/tok/index.html").read_text()
-        assert "1120 Meidling &lt;49 m²&gt;" in page and page.index("Meidling") < page.index("2026-12-02"), page
+        assert "1120 Meidling &lt;49 m²&gt; neu" in page and page.index("Meidling") < page.index("2026-12-02"), page
+        assert 'src="https://img.at/m.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"' in page
+        assert page.count('class="card"') == len(stored) == 3 and "3 von 3 Wohnungen" in page
+    # JSON in <script>: a text cannot end the element, and the data still reads back
+    page = render_page([new_row("https://www.willhaben.at/iad/object?adId=5", date="d", text="</script><b>x&y")], "x")
+    assert page.count("</script>") == 2
+    data = page.split('id="data">', 1)[1].split("</script>", 1)[0]
+    assert json.loads(data)[0]["text"] == "</script><b>x&y" and "<" not in data and "&" not in data
     examples = ["https://www.willhaben.at/iad/object?adId=1703024041",
                 "https://www.immobilienscout24.at/expose/69abfd0afb3a4598c5ff5c09",
                 "https://www.immowelt.at/expose/2yxxu4s", "https://www.immowelt.at/expose/06a362e3-7417-44c0-96bd-099481c7bcaf",
