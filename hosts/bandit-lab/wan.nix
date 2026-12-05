@@ -43,6 +43,8 @@
         # Canonical Vaultwarden hostname; the legacy public route was retired
         # after client migration verification.
         "vault.atmosphaere.at" = "http://localhost:80";
+        # Flat list page (services/wohnung). Mirror only: add the hostname in the Cloudflare dashboard first.
+        "wohnung.atmosphaere.at" = "http://localhost:80";
       };
     };
   };
