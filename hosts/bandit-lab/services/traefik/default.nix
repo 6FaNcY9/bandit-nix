@@ -95,7 +95,7 @@
         mrija-archive.loadBalancer.servers = [{url = "http://127.0.0.1:8081";}];
         aiia-create.loadBalancer.servers = [{url = "http://127.0.0.1:3080";}];
         vaultwarden.loadBalancer.servers = [{url = "http://127.0.0.1:8222";}];
-        wohnung.loadBalancer.servers = [{url = "http://127.0.0.1:8095";}];
+        wohnung.loadBalancer.servers = [{url = "http://127.0.0.1:8097";}];
       };
       middlewares.aiia-canonical.redirectRegex = {
         regex = "^https?://[^/]+/(.*)";

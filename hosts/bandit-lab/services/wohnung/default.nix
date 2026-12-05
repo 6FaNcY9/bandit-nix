@@ -4,7 +4,7 @@
 # MAIL_TO; the addresses live only there) and pushes a count to ntfy.
 # Seen links: /var/lib/wohnung/seen.txt, last run: /var/lib/wohnung/status.
 # All found links: found.tsv, rendered to web/<page-token>/index.html, which
-# wohnung-web serves on 127.0.0.1:8095 for traefik (wohnung.atmosphaere.at).
+# wohnung-web serves on 127.0.0.1:8097 for traefik (wohnung.atmosphaere.at).
 {
   config,
   pkgs,
@@ -57,7 +57,7 @@ in {
 
   # Static list page for Isa; the path part web/<page-token>/ is the only "login".
   systemd.services.wohnung-web = {
-    description = "Serve the flat list page on 127.0.0.1:8095";
+    description = "Serve the flat list page on 127.0.0.1:8097";
     wantedBy = ["multi-user.target"];
     serviceConfig =
       hardening
@@ -67,7 +67,7 @@ in {
         StateDirectory = "wohnung";
         StateDirectoryMode = "0700";
         ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p /var/lib/wohnung/web";
-        ExecStart = "${pkgs.python3}/bin/python3 -I -m http.server 8095 --bind 127.0.0.1 --directory /var/lib/wohnung/web";
+        ExecStart = "${pkgs.python3}/bin/python3 -I -m http.server 8097 --bind 127.0.0.1 --directory /var/lib/wohnung/web";
         Restart = "always";
       };
   };
