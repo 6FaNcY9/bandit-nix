@@ -213,10 +213,10 @@ CSS = ("body{font:17px/1.4 system-ui,sans-serif;margin:0 auto;max-width:40em;pad
 
 
 def render_page(rows, checked):
-    """rows: (date, url) oldest first, as in found.tsv; the page shows newest first."""
+    """rows: (date, url[, text]) oldest first, as in found.tsv; the page shows newest first."""
     e = html.escape
-    items = "".join(f'<li><small>{e(d)}</small><a href="{e(u)}" target="_blank" rel="noopener">{e(label(u))}</a></li>'
-                    for d, u in reversed(rows))
+    items = "".join(f'<li><small>{e(r[0])}</small><a href="{e(r[1])}" target="_blank" rel="noopener">{e(r[2] if len(r) > 2 else label(r[1]))}</a></li>'
+                    for r in reversed(rows))
     return ('<!doctype html><html lang="de"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
             f'<title>Wohnungen</title><style>{CSS}</style></head><body><h1>Wohnungen (Wien, 2 Zimmer, bis 750 €)</h1>'
@@ -228,7 +228,7 @@ def render_page(rows, checked):
 
 def write_page(state, token, checked):
     found = state / "found.tsv"
-    rows = [tuple(line.split("\t", 1)) for line in found.read_text().splitlines() if "\t" in line] if found.exists() else []
+    rows = [tuple(line.split("\t", 2)) for line in found.read_text().splitlines() if "\t" in line] if found.exists() else []
     web = state / "web"
     (web / token).mkdir(parents=True, exist_ok=True)
     (web / "index.html").write_text("")  # the server would list the token dir otherwise
@@ -239,6 +239,18 @@ def write_status(now, sent, count):
     old = STATUS.read_text() if STATUS.exists() else ""
     last = sent or (re.search(r"sent=(\S+)", old) or [None, "-"])[1]
     STATUS.write_text(f"run={now} sent={last} count={count}\n")
+
+
+def add_seed(state, seen, seed):
+    """Hand-checked listings (SEED_FILE: date<TAB>url<TAB>text) go on the page once, without a mail."""
+    rows = [line.split("\t") for line in seed.read_text().splitlines() if line.count("\t") == 2]
+    rows = [r for r in rows if r[1] not in seen]
+    if rows:
+        with (state / "found.tsv").open("a") as f:
+            f.write("".join("\t".join(r) + "\n" for r in rows))
+        with (state / "seen.txt").open("a") as f:
+            f.write("".join(r[1] + "\n" for r in rows))
+        seen.update(r[1] for r in rows)
 
 
 def run(dry):
@@ -254,6 +266,8 @@ def run(dry):
         print(f"An: {', '.join(to)}\nBetreff: {len(new)} neue Wohnungen für dich\n\n{body(new)}" if new else "Nichts Neues.")
         return
     token = page_token()
+    if os.environ.get("SEED_FILE"):
+        add_seed(STATE.parent, seen, Path(os.environ["SEED_FILE"]))
     if new:
         send(user, password, to, new, page_url(token))
         with STATE.open("a") as f:  # only after the mail went out, so nothing is lost
@@ -307,6 +321,15 @@ def selftest():
         assert "<b>" not in page and 'href="https://x/&lt;b&gt;&quot;&amp;"' in page, page
         assert page.index("2026-12-02") < page.index("2026-12-01") and "Zuletzt geprüft: 2026-12-05 10:15" in page
         assert "Noch keine" not in page and 'rel="noopener"' in page
+        seed = state / "seed.tsv"
+        seed.write_text(f"2026-12-05 05:10\t{links[1]}\t1120 Meidling <49 m²>\nkaputt\n")
+        seen = {links[0]}
+        add_seed(state, seen, seed)
+        add_seed(state, seen, seed)  # second run adds nothing
+        assert (state / "found.tsv").read_text().count(links[1]) == 1 and links[1] in (state / "seen.txt").read_text()
+        write_page(state, "tok", "2026-12-05 10:30")
+        page = (state / "web/tok/index.html").read_text()
+        assert "1120 Meidling &lt;49 m²&gt;" in page and page.index("Meidling") < page.index("2026-12-02"), page
     examples = ["https://www.willhaben.at/iad/object?adId=1703024041",
                 "https://www.immobilienscout24.at/expose/69abfd0afb3a4598c5ff5c09",
                 "https://www.immowelt.at/expose/2yxxu4s", "https://www.immowelt.at/expose/06a362e3-7417-44c0-96bd-099481c7bcaf",

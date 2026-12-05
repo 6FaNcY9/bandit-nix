@@ -49,7 +49,7 @@ in {
         StateDirectoryMode = "0700";
         # "-": a missing secret is no unit error; wohnung.py reports it over ntfy
         EnvironmentFile = ["-${config.sops.secrets.wohnung-env.path}" "/var/lib/mcbots/ntfy/publisher.env"];
-        Environment = ["NTFY_URL=http://127.0.0.1:2586" "NTFY_TOPIC=mcbots" "PAGE_BASE=https://wohnung.atmosphaere.at"];
+        Environment = ["NTFY_URL=http://127.0.0.1:2586" "NTFY_TOPIC=mcbots" "PAGE_BASE=https://wohnung.atmosphaere.at" "SEED_FILE=${./seed.tsv}"];
         ExecStart = "${pkgs.python3}/bin/python3 -I ${./wohnung.py}";
         TimeoutStartSec = "5min";
       };
