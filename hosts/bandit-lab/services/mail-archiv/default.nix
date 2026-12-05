@@ -86,7 +86,8 @@
         curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: Mail-Archiv" \
           -d "Mail-Abgleich schlägt seit einer Stunde fehl: journalctl -u mail-archiv" "$NTFY_URL/$NTFY_TOPIC" >/dev/null || true
       fi
-      exit 1
+      # exit 0 like wohnung: the error is in the journal and on ntfy, and a failed unit would make lab-update roll the whole deploy back
+      exit 0
     '';
   };
 
@@ -108,15 +109,18 @@ in {
   };
   users.groups.mail-archiv = {};
 
-  systemd.tmpfiles.rules = [
-    "d ${home} 0700 mail-archiv mail-archiv -"
-    "d ${home}/index 0700 mail-archiv mail-archiv -"
-    # Dovecot's own INBOX is the Maildir root: keep it an empty, valid maildir.
-    "d ${home}/Maildir 0700 mail-archiv mail-archiv -"
-    "d ${home}/Maildir/cur 0700 mail-archiv mail-archiv -"
-    "d ${home}/Maildir/new 0700 mail-archiv mail-archiv -"
-    "d ${home}/Maildir/tmp 0700 mail-archiv mail-archiv -"
-  ];
+  systemd.tmpfiles.rules =
+    [
+      "d ${home} 0700 mail-archiv mail-archiv -"
+      "d ${home}/index 0700 mail-archiv mail-archiv -"
+      # Dovecot's own INBOX is the Maildir root: keep it an empty, valid maildir.
+      "d ${home}/Maildir 0700 mail-archiv mail-archiv -"
+      "d ${home}/Maildir/cur 0700 mail-archiv mail-archiv -"
+      "d ${home}/Maildir/new 0700 mail-archiv mail-archiv -"
+      "d ${home}/Maildir/tmp 0700 mail-archiv mail-archiv -"
+    ]
+    # mbsync does not create a store's Path, only the folders inside it.
+    ++ map (a: "d ${home}/Maildir/${a.name} 0700 mail-archiv mail-archiv -") accounts;
 
   systemd.services.mail-archiv = {
     description = "Pull all mail accounts into the lab mail archive";
@@ -168,6 +172,8 @@ in {
 
   services.dovecot2 = {
     enable = true;
+    # dovecot.conf is 2.4 syntax; the module's default package is 2.3 below stateVersion 26.05
+    package = pkgs.dovecot;
     configFile = dovecotConf;
     # the module asserts these even with configFile; keep them equal to dovecot.conf
     settings = {
