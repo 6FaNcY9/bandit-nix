@@ -29,6 +29,8 @@ in {
     "/srv/containers/aiia/content-data"
     # Mrija archive mail; the SQLite index is snapshotted into staging.
     "/srv/containers/mrija-archive/maildir"
+    # Owner mail archive (mbsync Maildir; the Dovecot index is rebuildable).
+    "/var/lib/mail-archiv/Maildir"
     # Shared LLM memory notes (plain Markdown; the index is rebuildable).
     "/srv/containers/memory/data"
     "/srv/containers/memory-albert/data"
