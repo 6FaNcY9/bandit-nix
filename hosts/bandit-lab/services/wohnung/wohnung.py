@@ -142,7 +142,8 @@ def main(args):
                 LAST_ERROR.write_text(short)
             except OSError:
                 pass
-        sys.exit(1)
+        # timer runs exit 0: the error is on ntfy, and a failed unit would make lab-update roll the whole deploy back
+        sys.exit(1 if "--dry-run" in args else 0)
 
 
 def selftest():
