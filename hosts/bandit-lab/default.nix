@@ -33,6 +33,7 @@ in {
     ./services/guest-box
     ./services/werbung-watch
     ./services/angie-watch
+    ./services/wohnung
     "${craft}/ollama"
     "${craft}/llamacpp"
     "${craft}/discord-admin"
