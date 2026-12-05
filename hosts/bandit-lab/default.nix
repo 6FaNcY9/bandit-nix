@@ -34,6 +34,7 @@ in {
     ./services/werbung-watch
     ./services/angie-watch
     ./services/wohnung
+    ./services/mail-archiv
     "${craft}/ollama"
     "${craft}/llamacpp"
     "${craft}/discord-admin"
