@@ -372,7 +372,8 @@ CSS = ("body{font:17px/1.4 system-ui,sans-serif;margin:0 auto;max-width:40em;pad
        "box-shadow:0 1px 2px #0002}summary{font-weight:600;cursor:pointer}.dots{list-style:disc;padding-left:1.2em}"
        "textarea{width:100%;box-sizing:border-box;font:inherit;margin-top:.5em}"
        ".b2{font:inherit;padding:.45em .8em;margin:.5em .5em 0 0;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer}"
-       ".card.fav{outline:3px solid #f2b705}.card.done{opacity:.55}")
+       ".card.fav{outline:3px solid #f2b705}.card.done{opacity:.55}"
+       ".neu{background:#d33;color:#fff;font-size:.75em;padding:.1em .45em;border-radius:4px;margin-right:.4em;vertical-align:middle}")
 # Only hides and reorders the server-rendered cards (no innerHTML), so the page also works without JS.
 JS = ("(()=>{const $=i=>document.getElementById(i),rows=JSON.parse($('data').textContent),list=$('list'),"
       "cards=[...list.children],f=$('f'),v=i=>$(i).value===''?null:Number($(i).value),K='wohnung-v1',"
@@ -383,7 +384,10 @@ JS = ("(()=>{const $=i=>document.getElementById(i),rows=JSON.parse($('data').tex
       "sorts={neu:(a,b)=>(b.date||'').localeCompare(a.date||''),preis:(a,b)=>(a.price??1e9)-(b.price??1e9),"
       "qm:(a,b)=>(a.ppm??1e9)-(b.ppm??1e9)};"
       "ids.forEach(i=>{if(i in st.f){$(i).type==='checkbox'?$(i).checked=st.f[i]:$(i).value=st.f[i]}});"
-      "f.hidden=false;"
+      "f.hidden=false;const last=st.last||'';st.last=new Date().toISOString().slice(0,16).replace('T',' ');"
+      "try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}"
+      "rows.forEach((r,i)=>{if(last&&(r.date||'')>last){const b=document.createElement('span');b.className='neu';"
+      "b.textContent='NEU';cards[i].querySelector('h2').prepend(b)}});"
       "function mark(c,u){c.classList.toggle('fav',!!st.fav[u]);c.classList.toggle('done',!!st.done[u]);"
       "c.querySelector('.bf').textContent=st.fav[u]?'★ Gemerkt':'☆ Merken';"
       "c.querySelector('.bd').textContent=st.done[u]?'↺ Wieder offen':'✓ Erledigt'}"
@@ -396,7 +400,7 @@ JS = ("(()=>{const $=i=>document.getElementById(i),rows=JSON.parse($('data').tex
       "const ok=(r.price==null?unk:mx==null||r.price<=mx)&&(r.ppm==null||pm==null||r.ppm<=pm)"
       "&&(r.area==null||mn==null||r.area>=mn)&&(r.rooms==null||rm==null||r.rooms>=rm)&&(!d||r.district===d)"
       "&&(!of||st.fav[r.url])&&(!hd||!st.done[r.url]);c.hidden=!ok;n+=ok;list.append(c)});"
-      "$('count').textContent=n+' von '+rows.length+' Wohnungen'}"
+      "$('count').textContent=n+' von '+rows.length+' Wohnungen';$('alldone').hidden=n>0}"
       "$('reset').onclick=()=>{st.f={};localStorage.setItem(K,JSON.stringify(st));location.reload()};"
       "f.addEventListener('input',()=>{save();show()});f.addEventListener('change',()=>{save();show()});show()})()")
 
@@ -470,7 +474,12 @@ def render_page(rows, checked):
             '<p class="check"><small>Deine Einstellungen, Merken und Erledigt bleiben auf diesem Handy gespeichert.</small>'
             '<button type="button" class="b2" id="reset">Filter zurücksetzen</button></p>'
             '</form>')
-    listing = (f'{form}<p id="count">{len(rows)} von {len(rows)} Wohnungen</p><ul id="list">{"".join(map(card, rows))}</ul>'
+    listing = (f'{form}<p id="count">{len(rows)} von {len(rows)} Wohnungen</p>'
+               '<p class="hint" id="alldone" hidden><strong>Keine passt mehr?</strong> Kein Problem: neue Wohnungen kommen '
+               'automatisch dazu (alle 15 Minuten), du bekommst dann eine Mail. Mehr Auswahl: Filter lockern '
+               '(z. B. Höchstpreis oder € pro m²) oder unten „Filter zurücksetzen“. Erledigte siehst du wieder, '
+               'wenn du „erledigte ausblenden“ abhakst.</p>'
+               f'<ul id="list">{"".join(map(card, rows))}</ul>'
                f'<script type="application/json" id="data">{data}</script><script>{JS}</script>')
     return ('<!doctype html><html lang="de"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
