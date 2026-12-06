@@ -14,7 +14,12 @@ if [ "${1:-}" != --fg ]; then
   # Detach so a slow network never holds up the exit.
   input=$(cat)
   mkdir -p "$HOME/.local/state"
-  printf '%s' "$input" | setsid -f "$0" --fg >/dev/null 2>>"$HOME/.local/state/memory-save.log"
+  log=$HOME/.local/state/memory-save.log
+  if command -v setsid >/dev/null 2>&1; then
+    printf '%s' "$input" | setsid -f "$0" --fg >/dev/null 2>>"$log"
+  else # Git Bash on Windows has no setsid; a killed run is caught up at the next start
+    printf '%s' "$input" | "$0" --fg >/dev/null 2>>"$log" &
+  fi
   exit 0
 fi
 
