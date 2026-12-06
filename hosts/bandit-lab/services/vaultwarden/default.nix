@@ -20,6 +20,13 @@ in {
   sops.secrets."vaultwarden-admin-token" = {
     mode = "0400";
   };
+  # The ik.me mailbox that also sends the wohnung mails; the address stays out of this public repo.
+  sops.secrets."vaultwarden-smtp-user" = {
+    mode = "0400";
+  };
+  sops.secrets."vaultwarden-smtp-password" = {
+    mode = "0400";
+  };
 
   sops.templates."vaultwarden.env" = {
     mode = "0400";
@@ -31,6 +38,13 @@ in {
       INVITATIONS_ALLOWED=true
       DOMAIN=https://vault.atmosphaere.at
       IP_HEADER=CF-Connecting-IP
+      SMTP_HOST=mail.infomaniak.com
+      SMTP_PORT=465
+      SMTP_SECURITY=force_tls
+      SMTP_FROM=${config.sops.placeholder."vaultwarden-smtp-user"}
+      SMTP_FROM_NAME=Vaultwarden
+      SMTP_USERNAME=${config.sops.placeholder."vaultwarden-smtp-user"}
+      SMTP_PASSWORD=${config.sops.placeholder."vaultwarden-smtp-password"}
     '';
   };
 
