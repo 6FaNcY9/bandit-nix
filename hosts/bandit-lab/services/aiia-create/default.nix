@@ -56,6 +56,8 @@ in {
       "aiia-create-s3-secret-access-key" = {mode = "0400";};
       # Stage 2 (checkout): private Storefront API token of the Headless channel.
       "aiia-create-shopify-storefront-token" = {mode = "0400";};
+      # Google Workspace app password of noreply@aiia.at (SMTP relay).
+      "aiia-create-mail-password" = {mode = "0400";};
       # Stage 3 (printing):  "aiia-create-shopify-admin-client-secret",
       #                      "aiia-create-gelato-webhook-secret"
       #                      (the Gelato key is the shop's "aiia-gelato-api-key")
@@ -73,6 +75,7 @@ in {
           S3_ACCESS_KEY_ID=${config.sops.placeholder."aiia-create-s3-access-key-id"}
           S3_SECRET_ACCESS_KEY=${config.sops.placeholder."aiia-create-s3-secret-access-key"}
           SHOPIFY_STOREFRONT_PRIVATE_TOKEN=${config.sops.placeholder."aiia-create-shopify-storefront-token"}
+          MAIL_PASSWORD=${config.sops.placeholder."aiia-create-mail-password"}
         '';
       };
 
@@ -136,6 +139,13 @@ in {
             # model before they are stored. Off until the privacy notice says
             # so: only the ten standard pictures, nothing leaves the site.
             AVATAR_CHECK = "false";
+            # Sign-up confirmation and password reset mails (image 2d6f012 or
+            # later). Port and STARTTLS stay unset: an empty value stops the API.
+            MAIL_HOST = "smtp-relay.gmail.com";
+            MAIL_USER = "noreply@aiia.at";
+            MAIL_FROM = "noreply@aiia.at";
+            # Base of the mailed links; must equal the web's APP_ORIGIN.
+            SITE_ORIGIN = origin;
             # Stage 2 (checkout): stays off until the image carries real variant
             # ids in config/shopify-variants.json (REPLACE_ME answers "not set up").
             # Off until the shop can sell and stage 3 is agreed: uncomment to open checkout.
