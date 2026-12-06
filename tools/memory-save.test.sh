@@ -69,4 +69,13 @@ echo '{"type":"user","cwd":"'"$live"'/acme","message":{"content":"q"}}' >>"$p/99
 touch -d '2 hours ago' "$p/99999999-1.jsonl"
 before=$(wc -l <"$CALLS"); sweep
 [[ $(wc -l <"$CALLS") -eq $before && -e $HOME/.local/state/memory-saved/99999999-1 ]]
+
+# Without setsid (Git Bash on Windows) the hook still detaches and saves.
+mkdir "$t/sys"
+for d in $(printf '%s' "${PATH#"$t/bin:"}" | tr : ' '); do for f in "$d"/*; do [ "${f##*/}" = setsid ] || [ -e "$t/sys/${f##*/}" ] || ln -s "$f" "$t/sys/" 2>/dev/null || :; done; done
+prompts "$p/dddddddd-1.jsonl" 3; touch -d '2 hours ago' "$p/dddddddd-1.jsonl"
+n=$(wc -l <"$CALLS")
+echo '{"hook_event_name":"SessionStart"}' | PATH=$t/bin:$t/sys "$here/memory-save.sh"
+for _ in $(seq 50); do [ "$(wc -l <"$CALLS")" -gt "$n" ] && break; sleep 0.1; done
+[[ $(tail -1 "$CALLS") == 2026-11-10-dev-proj-dddddddd ]]
 echo ok
