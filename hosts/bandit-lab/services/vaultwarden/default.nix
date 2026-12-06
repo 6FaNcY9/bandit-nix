@@ -37,7 +37,8 @@ in {
   # Quadlet container (phase 4): hardened by default, running as the data
   # owner on the podman proxy network; Traefik reaches it on loopback.
   virtualisation.quadlet.containers.vaultwarden.containerConfig = {
-    image = "docker.io/vaultwarden/server@sha256:d626d04934cd1192ad8ced1adb975099fca78cec33ab467d2d3c923cde7f3b0c";
+    # 1.37.5 (2026-11-01): needed by current Bitwarden clients.
+    image = "docker.io/vaultwarden/server@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f";
     # /srv/containers/vaultwarden is owned by vino (1000:100); as non-root the
     # server cannot bind 80, so it listens on 8080 inside the pod namespace.
     user = "1000:100";
