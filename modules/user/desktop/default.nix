@@ -17,5 +17,6 @@
     ./discord.nix
     ./phone-link.nix
     ./keyring-unlock.nix
+    ./keychron-laptop-kbd.nix
   ];
 }
