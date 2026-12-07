@@ -48,7 +48,7 @@ in {
     enable = true;
     settings = {
       Address = "127.0.0.1";
-      Port = 4533;
+      Port = 4534;
       MusicFolder = musicDir;
       DefaultLanguage = "de";
       EnableSharing = false;
