@@ -27,7 +27,8 @@ in {
       # The mrija-watch job reuses the existing mcbots writer token and the
       # phone reader to publish NGO alerts to a separate topic (keeps mailbox
       # names out of mcbots). No new users, no re-seed.
-      auth-access = ["mcbots:mcbots:wo" "phone:mcbots:ro" "mcbots:mrija:wo" "phone:mrija:ro"];
+      # Same reuse for `handy-finden` on the laptop: it rings the phone on topic handy.
+      auth-access = ["mcbots:mcbots:wo" "phone:mcbots:ro" "mcbots:mrija:wo" "phone:mrija:ro" "mcbots:handy:wo" "phone:handy:ro"];
       # iOS uses the upstream only for wake-up requests, never message bodies.
       upstream-base-url = "https://ntfy.sh";
     };
