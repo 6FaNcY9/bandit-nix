@@ -56,12 +56,18 @@ echo "cliphist $*" >>"$BAR_TEST_DIR/log"
 [[ ${1:-} == list ]] && echo '1 clip'
 exit 0
 EOF
-for c in kitty keybinds-menu net-menu powermenu hypr-cockpit hypr-screenshot notify-send wl-copy pt; do
+for c in xdg-open kitty keybinds-menu net-menu powermenu hypr-cockpit hypr-screenshot notify-send wl-copy pt; do
   stub "$c" <<'EOF'
 #!/usr/bin/env bash
 echo "$(basename "$0")${*:+ $*}" >>"$BAR_TEST_DIR/log" # no trailing space without args
 EOF
 done
+stub hyprctl <<'EOF2'
+#!/usr/bin/env bash
+[[ ${CURSOR:-} == none ]] && exit 1
+if [[ ${1:-} == cursorpos ]]; then echo "${CURSOR:-100, 200}"; exit 0; fi
+echo '[{"x":0,"y":0,"width":2256,"height":1504,"scale":1.5,"focused":true},{"x":5000,"y":0,"width":10,"height":10,"scale":1,"focused":false}]'
+EOF2
 export PATH=$t/stub:$PATH
 
 pal() { rm -f "$t"/rofi.*; : >"$t/log"; bash "$here/palette.sh"; }
@@ -70,9 +76,9 @@ no() { if "$@"; then echo "FAIL at line ${BASH_LINENO[0]}: unexpected: $*" >&2; 
 
 PICK=Stream pal; grep -qx 'waybar-stream toggle' "$t/log"
 grep -q -- '-mesg Claude wartet: 2 · Stream AUS · Ziel 10.10.11.5' "$t/rofi.1.args"
-[[ $(rows | wc -l) == 14 ]]; rows | head -1 | grep -q 'Claude wartet: 2'
+[[ $(rows | wc -l) == 21 ]]; rows | head -1 | grep -q 'Claude wartet: 2'
 flags() { local f; for f in "${@:2}"; do grep -q -- "$f" "$1" || { echo "FAIL at line ${BASH_LINENO[0]}: no $f in $1" >&2; exit 1; }; done; } # flags <args file> <flag>...
-flags "$t/rofi.1.args" -dmenu -i -markup-rows "-format i" "-p befehl" "-theme retro-eighties" -no-show-icons "-theme-str listview { lines: 14; }"
+flags "$t/rofi.1.args" -dmenu -i -markup-rows "-format i" "-p befehl" "-theme retro-eighties" -no-show-icons "-theme-str window { width: 480px; } listview { lines: 14; }"
 grep -qw -- -no-sort "$t/rofi.1.args"                                                     # table order must win over fuzzy sorting
 rows | grep -qF 'Menüs    Netz'; rows | grep -qF 'Hacken   Ziel-IP kopieren'                # group padded to 8 characters, not bytes
 grep -q 'color="#fdb827">Claude wartet: 2<' "$t/rofi.1"; grep -q 'color="#848488">KI ' "$t/rofi.1"   # default colours without the Nix wrapper
@@ -85,9 +91,9 @@ PICK='Ziel entfernen' pal; grep -qx 'pt target clear' "$t/log"
 PICK=Netz pal; grep -qx 'net-menu' "$t/log"
 PAL_DIM=DIM PAL_WARN=WARN PICK=x pal; grep -q 'color="WARN">Claude wartet: 2<' "$t/rofi.1"; grep -q 'color="DIM">Hacken' "$t/rofi.1"
 STREAM=on PICK=x pal; no grep -q '10\.10\.' "$t/rofi.1" "$t/rofi.1.args"; grep -q '•••' "$t/rofi.1"; grep -q 'Stream AN · Ziel •••' "$t/rofi.1.args"
-TARGET='' VPN='' PICK=x pal; if rows | grep -q Hacken; then false; fi; [[ $(rows | wc -l) == 11 ]]
+TARGET='' VPN='' PICK=x pal; if rows | grep -q Hacken; then false; fi; [[ $(rows | wc -l) == 18 ]]
 TARGET='a&b<c>' PICK=x pal; grep -q 'a&amp;b&lt;c&gt;' "$t/rofi.1"; grep -q 'Ziel a&amp;b&lt;c&gt;' "$t/rofi.1.args"
-TARGET='' PICK=x pal; [[ $(rows | wc -l) == 12 ]]; no grep -q 'Ziel' "$t/rofi.1.args"      # VPN row only
+TARGET='' PICK=x pal; [[ $(rows | wc -l) == 19 ]]; no grep -q 'Ziel' "$t/rofi.1.args"      # VPN row only
 WAIT=0 PICK=x pal; rows | head -1 | grep -q 'Claude: nichts offen'; no grep -q 'Claude wartet' "$t/rofi.1.args"
 LAGE=fail PICK=x pal; rows | head -1 | grep -q 'Claude: nichts offen'
 pal; [[ ! -s $t/log ]]                                                                    # Esc: nothing runs
@@ -108,5 +114,17 @@ flags "$t/rofi.2.args" -dmenu -i "-format i" "-p ordner" "-theme retro-eighties"
 PICK='in Ordner' pal; no grep -q kitty "$t/log"                                           # Esc in the 2nd list
 PICK='in Ordner|@custom' pal; no grep -q kitty "$t/log"                                   # -1 in the 2nd list: not the last folder
 HOME=$t/none PICK='in Ordner' pal; grep -qx 'notify-send Palette Keine Ordner' "$t/log"; [[ ! -e $t/rofi.2 ]]
+
+
+# Bandit rows and the window at the mouse (monitor 2256x1504 at scale 1.5 = 1504x1002 logical)
+PICK='Liefern' pal; grep -qx 'kitty --hold liefern' "$t/log"
+PICK='Was wartet' pal; grep -qx 'kitty --hold liefern -n' "$t/log"
+PICK='Lab-Shell' pal; grep -qx 'kitty ssh bandit-lab' "$t/log"
+PICK='Datenbank' pal; grep -qx 'xdg-open https://daten.tail7facc9.ts.net' "$t/log"
+PICK='Musik' pal; grep -qx 'xdg-open https://musik-app.tail7facc9.ts.net' "$t/log"
+PICK=x pal; grep -q 'location: north west; anchor: north west; x-offset: 100px; y-offset: 200px;' "$t/rofi.1.args"
+CURSOR='1500, 990' PICK=x pal; grep -q 'x-offset: 1024px; y-offset: 442px;' "$t/rofi.1.args"   # kept on screen
+CURSOR=none PICK=x pal; no grep -q 'location' "$t/rofi.1.args"                                # no cursor: theme centre
+CURSOR='junk' PICK=x pal; no grep -q 'location' "$t/rofi.1.args"
 
 echo ok
