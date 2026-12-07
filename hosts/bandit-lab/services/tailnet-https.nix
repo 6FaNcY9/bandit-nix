@@ -25,6 +25,7 @@
     bnet = "http://127.0.0.1:47810"; # services/bnet: device list + Ollama routing (bearer token on top of the policy grant)
     musik = "http://127.0.0.1:4534"; # services/musik: Navidrome (own login)
     musik-app = "${pkgs.feishin.override {webVersion = true;}}"; # Feishin web player (static files), talks to svc:musik from the browser
+    daten = "http://127.0.0.1:8484"; # services/daten: Grist (no login of its own: the policy grant is the access control)
   };
   serve = name: target: ''
     if ! timeout 30 tailscale serve --service=svc:${name} --https=443 ${target}; then
