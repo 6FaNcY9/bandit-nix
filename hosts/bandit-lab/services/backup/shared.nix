@@ -72,6 +72,15 @@ in {
     ${podman} exec aiia-create-redis redis-cli --rdb - \
       | ${pkgs.gzip}/bin/gzip -c > ${staging}/aiia/create-redis.rdb.gz
 
+    # Grist (svc:daten): home database and every document are SQLite files,
+    # so each gets an online snapshot instead of a copy of the live file.
+    install -d -m 0700 ${staging}/grist/docs
+    for f in /var/lib/grist-core/db.sqlite /var/lib/grist-core/docs/*.grist; do
+      [ -e "$f" ] || continue
+      case "$f" in */docs/*) out=${staging}/grist/docs ;; *) out=${staging}/grist ;; esac
+      ${sqlite} "$f" ".backup '$out/$(basename "$f")'"
+    done
+
     # Minecraft: saves flushed and frozen while rsync copies the data
     # directory, then re-enabled (a plain copy of a live world is torn).
     # Runs last so a flush timeout cannot cancel the other dumps; it still fails the run instead of uploading an inconsistent world.
