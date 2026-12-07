@@ -1,5 +1,28 @@
 {
   "nodes": {
+    "bandit-cluster": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "sops-nix": [
+          "sops-nix"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796619973,
+        "narHash": "sha256-vNkVUG1cCkriUtp4crD+gIn3kWiZqkixCVMtZ80HW8M=",
+        "ref": "refs/heads/main",
+        "rev": "e0a726cdea0c94461eab6f00f6914c614a0323e1",
+        "revCount": 3,
+        "type": "git",
+        "url": "ssh://git@github.com/6FaNcY9/bandit-cluster"
+      },
+      "original": {
+        "type": "git",
+        "url": "ssh://git@github.com/6FaNcY9/bandit-cluster"
+      }
+    },
     "bandit-craft": {
       "inputs": {
         "nixpkgs": [
@@ -7,11 +30,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796409073,
-        "narHash": "sha256-mHN7NNy9dxdB0hnx/t5DBuWGpYVYlBv6hoKjoitTYUA=",
+        "lastModified": 1796619977,
+        "narHash": "sha256-F0mzIn4U3wPlY3A0Y6Z+tjKd9+clFtacnoRT0trOTXc=",
         "owner": "6FaNcY9",
         "repo": "bandit-craft",
-        "rev": "b1e09a81d1de730721bd8965a9c60bee77b6d5f1",
+        "rev": "e840943392f0435bceb6dc0884339a2e44f552aa",
         "type": "github"
       },
       "original": {
@@ -407,6 +430,7 @@
     },
     "root": {
       "inputs": {
+        "bandit-cluster": "bandit-cluster",
         "bandit-craft": "bandit-craft",
         "fzf-tab-source": "fzf-tab-source",
         "home-manager": "home-manager",

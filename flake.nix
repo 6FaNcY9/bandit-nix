@@ -62,6 +62,13 @@
       url = "github:6FaNcY9/bandit-craft";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # The master/slave cluster (the lab's tunnels to the gaming PCs), private since 2026-12-07.
+    bandit-cluster = {
+      url = "git+ssh://git@github.com/6FaNcY9/bandit-cluster";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.sops-nix.follows = "sops-nix";
+    };
   };
 
   outputs = {

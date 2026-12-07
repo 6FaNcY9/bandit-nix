@@ -38,6 +38,7 @@ in {
     ./services/mail-archiv
     "${craft}/ollama"
     "${craft}/llamacpp"
+    inputs.bandit-cluster.nixosModules.master
     "${craft}/discord-admin"
     ./power.nix
     ./services/aiia
@@ -138,6 +139,8 @@ in {
     hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINaR7hAH5s8eJlUaiDoSmqwkhNKvzyBMjVtgsgxx315v";
     localPort = 18082;
   };
+  # The RAM live stick on slayer (bandit-cluster README); same tunnel key as slayer.
+  bandit-lab.inferenceHosts.slayer-live.enable = true;
 
   users.users.${repoConfig.workstation.username}.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOfT8hlUovvRJtHh5YKJzBhHZSK05WLGERQIq0H7GDt vino@bandit-homelab"
