@@ -10,10 +10,9 @@ This directory contains automated workflows for testing and validating the NixOS
 
 - **lint-commits**: Enforces conventional commit messages on PRs.
 - **label-pr**: Auto-labels PRs by changed files.
-- **build**: Runs `nix flake check` (formatting, dead code, antipatterns, custom checks) and dry-run-evaluates the `bandit-ci` system closure.
+- **build**: Builds every flake check except the ones that evaluate `bandit-lab` (it imports the private input `bandit-cluster`, which CI cannot fetch; run those with `nix flake check` on the laptop) and dry-run-evaluates the `bandit-ci` system closure.
 - **build-vm**: Builds a QEMU VM of `bandit-ci` and runs a 90-second boot smoke test.
-- **populate-cache**: On pushes to main and manual dispatch; builds the `bandit-lab` closure and pushes it to the `github-bandit-nix` Cachix cache (feeds the lab's hourly auto-apply). Needs the `CACHIX_AUTH_TOKEN` repository secret.
-- **update-flake**: Manually triggered; updates `flake.lock` and opens a PR.
+- **update-flake**: Manually triggered; updates `flake.lock` (all inputs but the private `bandit-cluster`) and opens a PR.
 
 The vulnix CVE scan runs in GitLab CI (`.gitlab-ci.yml`), not here.
 

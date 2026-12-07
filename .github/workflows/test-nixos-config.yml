@@ -38,7 +38,7 @@ jobs:
   build:
     name: Check NixOS Configuration
     runs-on: ubuntu-latest
-    # The flake check boots the lab VM; a hung boot must not burn the 6-hour default.
+    # The checks boot VMs; a hung boot must not burn the 6-hour default.
     timeout-minutes: 90
     permissions:
       contents: read
@@ -50,8 +50,6 @@ jobs:
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@ef8a148080ab6020fd15196c2084a2eea5ff2d25 # v22
         with:
-          # The flake check boots the lab in a VM (checks.lab-vm); the cachix
-          # cache holds the lab closure that populate-cache pushes from main.
           extra-conf: |
             substituters = https://cache.nixos.org https://github-bandit-nix.cachix.org
             trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= github-bandit-nix.cachix.org-1:iaqre/ibQyXnNT8oRzHQHJ4UQfzvGAaFooRXs8v+Hks=
@@ -71,8 +69,18 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Check flake
-        run: nix flake check --no-update-lock-file
+      # bandit-lab imports the private input bandit-cluster (git+ssh), which CI has no key for, and
+      # nothing from it may reach the public Cachix cache. So CI builds every check except those that
+      # evaluate bandit-lab; the lab checks run on the laptop and the lab builds itself (lab-update).
+      # A new lab check missing from this list fails here (fetch error), it cannot leak.
+      - name: Check flake (without bandit-lab)
+        run: |
+          mapfile -t checks < <(nix eval --no-update-lock-file --json .#checks.x86_64-linux --apply 'cs: builtins.attrNames (removeAttrs cs [
+            "backup-peer" "lab-backup" "lab-containers" "lab-guests" "lab-kernel" "lab-mcbots" "lab-minecraft"
+            "lab-reliability" "lab-surface" "lab-update" "lab-vm" "local-privilege" "output-evaluation" "sops-isolation"
+          ])' | jq -r '.[] | ".#checks.x86_64-linux." + .')
+          [[ ${#checks[@]} -gt 0 ]]
+          nix build --no-update-lock-file --no-link --keep-going "${checks[@]}"
 
       - name: Evaluate NixOS configuration
         run: |
@@ -194,57 +202,6 @@ jobs:
           cachix authtoken "${CACHIX_AUTH_TOKEN}"
           nix path-info --recursive ./result | cachix push github-bandit-nix
 
-  populate-cache:
-    name: Populate Cachix binary cache
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    concurrency:
-      group: populate-cache
-      cancel-in-progress: true
-    # Runs on every push to main (and manually). Builds the bandit-lab
-    # closure — the host that auto-applies hourly — and pushes it to the
-    # github-bandit-nix Cachix cache so the lab substitutes instead of
-    # compiling. Requires the CACHIX_AUTH_TOKEN repository secret
-    # (Settings > Secrets and variables > Actions).
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    permissions:
-      contents: read
-    env:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@ef8a148080ab6020fd15196c2084a2eea5ff2d25 # v22
-        with:
-          # The cachix substituter makes repeated runs incremental: paths
-          # pushed by earlier runs are substituted instead of rebuilt.
-          extra-conf: |
-            substituters = https://cache.nixos.org https://github-bandit-nix.cachix.org
-            trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= github-bandit-nix.cachix.org-1:iaqre/ibQyXnNT8oRzHQHJ4UQfzvGAaFooRXs8v+Hks=
-
-      - name: Install cachix CLI
-        run: nix profile install nixpkgs#cachix
-
-      - name: Authenticate to Cachix
-        run: cachix authtoken "${CACHIX_AUTH_TOKEN}"
-
-      - name: Build bandit-lab closure
-        run: |
-          nix build .#nixosConfigurations.bandit-lab.config.system.build.toplevel \
-            --print-build-logs \
-            --out-link result \
-            --no-update-lock-file \
-            --keep-going \
-            --fallback \
-            --max-jobs 1 \
-            --cores 2
-
-      - name: Push closure to Cachix
-        run: nix path-info --recursive ./result | cachix push github-bandit-nix
-
   update-flake:
     name: Update flake.lock
     runs-on: ubuntu-latest
@@ -258,8 +215,11 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@ef8a148080ab6020fd15196c2084a2eea5ff2d25 # v22
 
+      # bandit-cluster is private (no key here): the owner bumps it on the laptop.
       - name: Update flake inputs
-        run: nix flake update
+        run: |
+          mapfile -t inputs < <(jq -r '.nodes.root.inputs | keys[] | select(. != "bandit-cluster")' flake.lock)
+          nix flake update "${inputs[@]}"
 
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@b948419dd99f3fd78a6548d48f94e3df7f6bf3ed # v6
