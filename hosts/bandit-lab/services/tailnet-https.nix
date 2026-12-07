@@ -24,6 +24,7 @@
     memory-firma = "http://127.0.0.1:8770"; # services/memory: shared company store, same front
     bnet = "http://127.0.0.1:47810"; # services/bnet: device list + Ollama routing (bearer token on top of the policy grant)
     musik = "http://127.0.0.1:4534"; # services/musik: Navidrome (own login)
+    musik-app = "${pkgs.feishin.override {webVersion = true;}}"; # Feishin web player (static files), talks to svc:musik from the browser
   };
   serve = name: target: ''
     if ! timeout 30 tailscale serve --service=svc:${name} --https=443 ${target}; then
