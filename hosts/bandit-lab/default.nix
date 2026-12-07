@@ -23,6 +23,7 @@ in {
     ./services/vaultwarden
     ./services/memory
     ./services/musik
+    ./services/daten
     ./services/dns
     ./services/bnet
     "${craft}/minecraft"
