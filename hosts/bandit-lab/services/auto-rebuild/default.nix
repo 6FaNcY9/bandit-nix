@@ -1,4 +1,6 @@
 {
+  config,
+  lib,
   pkgs,
   repoConfig,
   ...
@@ -178,6 +180,8 @@
     current_system="$(readlink -f /run/current-system)"
     previous_profile="$(readlink -f /nix/var/nix/profiles/system)"
     candidate="git+file://$repo?rev=$after"
+    # The private bandit-cluster input is fetched by this nix client with git and ssh (root ssh config below).
+    export PATH="${lib.makeBinPath [pkgs.git pkgs.openssh]}:$PATH"
     echo "Building candidate $after"
     candidate_system="$(${pkgs.nix}/bin/nix build \
       --max-jobs 2 \
@@ -230,6 +234,22 @@
   '';
 in {
   environment.systemPackages = [labUpdate];
+
+  # The private flake input bandit-cluster (git+ssh): a read-only GitHub deploy key, for root only,
+  # used by the self-build above. The owner adds the key to secrets/lab.yaml.
+  sops.secrets.bandit-cluster-deploy-key = {};
+  programs.ssh.knownHosts."github.com" = {
+    hostNames = ["github.com"];
+    # GitHub's published ed25519 host key (api.github.com/meta).
+    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+  };
+  programs.ssh.extraConfig = ''
+    Match host github.com localuser root
+      IdentityFile ${config.sops.secrets.bandit-cluster-deploy-key.path}
+      IdentitiesOnly yes
+    # Ends the block, so config merged after it applies to everyone again.
+    Match all
+  '';
 
   # Root takes this one key, from the laptop's tailnet address only, for this one command, with no
   # terminal or forwarding; ci/local-privilege.nix holds every root key to that.

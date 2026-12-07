@@ -220,6 +220,10 @@
       in
         assert nixpkgs.lib.assertMsg (overrideUnits == [])
         "units must not pass --allow-non-ff to lab-update: ${toString overrideUnits}";
+        # The build fetches the private bandit-cluster input over SSH as root (git+ssh, in the nix client).
+        assert nixpkgs.lib.assertMsg (labConfig.programs.ssh.knownHosts ? "github.com"
+          && lib.hasInfix "IdentityFile ${labConfig.sops.secrets.bandit-cluster-deploy-key.path}" labConfig.programs.ssh.extraConfig)
+        "root on the lab must reach github.com with the bandit-cluster deploy key";
           pkgs.runCommand "lab-update-regressions" {
             nativeBuildInputs = [pkgs.python3 pkgs.git pkgs.bash pkgs.coreutils];
           } ''
