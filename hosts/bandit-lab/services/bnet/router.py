@@ -2,6 +2,8 @@
 
 Polls the bnet agents on the user's PCs, lists the user's devices, and serves an Ollama-compatible API
 (/api/*) that runs each request on an idle PC when one may take it, otherwise on the lab's own Ollama.
+OpenAI requests (/v1/*) go to a reachable llama-server (the Swiss USB stick, through its tunnel) that
+serves the model, otherwise to the lab's Ollama, which speaks /v1 too.
 Every endpoint needs the bearer token (it reveals who is at which PC).
 
 Run: python3 router.py --devices devices.json --listen 100.125.161.81:47810 --lab-ollama http://127.0.0.1:11434
@@ -55,6 +57,7 @@ class Router:
         self.states = {}
         self.online = {}
         self.last_seen = {}
+        self.llama_up = set()
         self.lock = threading.Lock()
 
     # --- polling -------------------------------------------------------------------------------
@@ -87,15 +90,26 @@ class Router:
                     states[d["host"]] = {**json.loads(r.read()), "fetched": now}
             except RELAY_ERRORS + (ValueError,):
                 pass
+        llama_up = set()
+        for d in self.devices:
+            if not d.get("llama"):
+                continue
+            try:
+                # Not reachable (PC off or on Windows, tunnel down) or still loading (503): skip it silently.
+                with urllib.request.urlopen(d["llama"].rstrip("/") + "/health", timeout=self.timeout):
+                    llama_up.add(d["host"])
+            except RELAY_ERRORS:
+                pass
         with self.lock:
             self.states = states
+            self.llama_up = llama_up
             self.online = online
             for d in self.devices:
                 if self._is_online(d):
                     self.last_seen[d["host"]] = now
 
     def _is_online(self, d):
-        return d["host"] in self.states or self.online.get(d.get("tailnet", d["host"]).lower(), False)
+        return d["host"] in self.states or d["host"] in self.llama_up or self.online.get(d.get("tailnet", d["host"]).lower(), False)
 
     def devices_view(self):
         with self.lock:
@@ -119,6 +133,19 @@ class Router:
             model = json.loads(body or b"{}").get("model")
         except (ValueError, AttributeError):
             model = None
+        if path.startswith("/v1/"):
+            with self.lock:
+                up = [d for d in self.devices if d["host"] in self.llama_up]
+            for d in up:
+                if model and _model_key(model) not in {_model_key(m) for m in d.get("models") or []}:
+                    continue
+                req = urllib.request.Request(d["llama"].rstrip("/") + path, method=method, data=body)
+                if body is not None:
+                    req.add_header("Content-Type", "application/json")
+                try:
+                    return urllib.request.urlopen(req, timeout=1800)
+                except RELAY_ERRORS:
+                    pass  # gone mid-request or refused: the lab answers instead
         tried = set()
         while True:
             with self.lock:
@@ -163,7 +190,7 @@ class Router:
                     return self._json(401, {"error": "unauthorized"})
                 if self.command == "GET" and self.path == "/devices":
                     return self._json(200, router.devices_view())
-                if self.path.startswith("/api/"):
+                if self.path.startswith(("/api/", "/v1/")):
                     n = int(self.headers.get("Content-Length") or 0)
                     body = self.rfile.read(n) if n else None
                     try:

@@ -200,3 +200,46 @@ def test_management_calls_never_start_a_job_on_a_pc(lab):
     r.poll_once()
     assert call(base + "/api/tags")[1]["served_by"] == "bandit-lab"
     assert ("POST", "/job/start") not in calls
+
+
+def fake_llama(healthy=True):
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _do(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            self.rfile.read(n)
+            code = 503 if self.path == "/health" and not healthy else 200
+            data = json.dumps({"served_by": "albert-live"}).encode()
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        do_GET = do_POST = _do
+
+    return serve(H)
+
+
+def test_openai_request_goes_to_reachable_llama_server_else_lab(lab):
+    srv, url = fake_llama()
+    dev = {"host": "albert-live", "kind": "pc", "llama": url, "models": ["g:12b"]}
+    r, base = make_router([dev], lab)
+    r.poll_once()
+    assert call(base + "/v1/chat/completions", "POST", body={"model": "g:12b"})[1]["served_by"] == "albert-live"
+    assert call(base + "/devices")[1][0]["online"] is True
+    # a model the stick does not serve, and Ollama calls, stay on the lab
+    assert call(base + "/v1/chat/completions", "POST", body={"model": "other"})[1]["served_by"] == "bandit-lab"
+    assert call(base + "/api/chat", "POST", body={"model": "g:12b"})[1]["served_by"] == "bandit-lab"
+    srv.shutdown()
+    srv.server_close()
+    r.poll_once()  # stick gone (albert back on Windows): no error, the lab answers
+    assert call(base + "/v1/chat/completions", "POST", body={"model": "g:12b"})[1]["served_by"] == "bandit-lab"
+
+
+def test_llama_server_still_loading_is_skipped(lab):
+    srv, url = fake_llama(healthy=False)
+    r, base = make_router([{"host": "albert-live", "kind": "pc", "llama": url, "models": ["g:12b"]}], lab)
+    r.poll_once()
+    assert call(base + "/v1/chat/completions", "POST", body={"model": "g:12b"})[1]["served_by"] == "bandit-lab"

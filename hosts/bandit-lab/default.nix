@@ -141,6 +141,8 @@ in {
   };
   # The RAM live stick on slayer (bandit-cluster README); same tunnel key as slayer.
   bandit-lab.inferenceHosts.slayer-live.enable = true;
+  # The same stick on albert: llama-server for the bnet router (services/bnet, /v1); quiet while albert runs Windows.
+  bandit-lab.inferenceHosts.albert-live.enable = true;
 
   users.users.${repoConfig.workstation.username}.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOfT8hlUovvRJtHh5YKJzBhHZSK05WLGERQIq0H7GDt vino@bandit-homelab"
