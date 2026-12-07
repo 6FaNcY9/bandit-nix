@@ -15,6 +15,15 @@ list() {
   q=("$dir"/warten/*.eintrag) # the names are nanoseconds: the glob's order is the order of adding
   if ((${#q[@]} == 0)); then
     echo "Nichts zu liefern."
+    # the owner often asks after it already ran: show what went out last (names start with the date, so glob order = time)
+    local done=("$dir"/fertig/*.eintrag) k b
+    if ((${#done[@]})); then
+      echo "Zuletzt geliefert:"
+      for ((k = ${#done[@]} - 1; k >= 0 && k >= ${#done[@]} - 3; k--)); do
+        b=${done[k]##*/}
+        printf '  %s.%s. %s:%s  %s\n' "${b:8:2}" "${b:5:2}" "${b:11:2}" "${b:13:2}" "$(sed -n 2p "${done[k]}")"
+      done
+    fi
     return 1
   fi
   local i=0 e

@@ -44,7 +44,10 @@ compgen -G "$LIEFERN_DIR/fertig/????-??-??-????-eins.sh" >/dev/null
 # fixed: the rest runs, the queue is empty
 mk zwei
 echo j | l >/dev/null
-[[ $(<"$t/log") == $'eins\nzwei\nzwei\ndrei' && $(l -n) == "Nichts zu liefern." ]]
+[[ $(<"$t/log") == $'eins\nzwei\nzwei\ndrei' && $(l -n | head -1) == "Nichts zu liefern." ]]
+# empty again: the last three deliveries, newest first, with day and time
+out=$(l -n); [[ $(sed -n 2p <<<"$out") == "Zuletzt geliefert:" && $(wc -l <<<"$out") == 5 ]]
+[[ $(sed -n 3p <<<"$out") =~ ^\ \ [0-9]{2}\.[0-9]{2}\.\ [0-9]{2}:[0-9]{2}\ \ (Drittes|Zweites|Erstes)\ Ding$ ]]
 
 # a script that is gone by the time it runs stops the run
 mk vier
@@ -59,5 +62,5 @@ printf '#!/usr/bin/env bash\ntrue\n' >"$t/repo/tool.sh"
 rm "$LIEFERN_DIR"/warten/*
 l add "$t/repo/tool.sh" "Repo-Ding" >/dev/null
 echo j | l >/dev/null
-[[ -e $t/repo/tool.sh && $(l -n) == "Nichts zu liefern." ]]
+[[ -e $t/repo/tool.sh && $(l -n | head -1) == "Nichts zu liefern." ]]
 echo ok
