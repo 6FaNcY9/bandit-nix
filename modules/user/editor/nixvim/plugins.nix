@@ -29,6 +29,20 @@ _: {
 
     glow.enable = true;
 
+    # Bufferline — open files as clickable tabs at the top
+    bufferline = {
+      enable = true;
+      settings.options = {
+        diagnostics = "nvim_lsp";
+        offsets = [
+          {
+            filetype = "neo-tree";
+            text = "Files";
+          }
+        ];
+      };
+    };
+
     # Copilot — inline suggestions surfaced through cmp (below), not its
     # own ghost-text/panel, to avoid two competing suggestion UIs.
     copilot-lua = {
@@ -73,6 +87,10 @@ _: {
           {
             __unkeyed-1 = "<leader>d";
             group = "Debug";
+          }
+          {
+            __unkeyed-1 = "<leader>b";
+            group = "Buffer";
           }
         ];
       };
