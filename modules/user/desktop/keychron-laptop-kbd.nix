@@ -21,6 +21,11 @@
     done
   '';
 in {
+  # The Keychron's key right of the space bar (labelled ⌘) sends Right Ctrl; make it AltGr (@ = AltGr+Q).
+  wayland.windowManager.hyprland.extraConfig = ''
+    hl.device({ name = "keychron-k6", kb_options = "lv3:switch" })
+  '';
+
   systemd.user.services.keychron-laptop-kbd = {
     Unit = {
       Description = "Laptop keyboard off while the Keychron is connected";
