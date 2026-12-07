@@ -29,9 +29,26 @@ in {
     for mode, category in pairs(modes) do
       for _, map in ipairs(vim.api.nvim_get_keymap(mode)) do
         if map.desc and map.desc ~= "" and not map.lhs:match("^<Plug>") then
-          lines[#lines + 1] = table.concat({ "Neovim", category .. " " .. map.lhs, map.desc }, "\t")
+          lines[#lines + 1] = table.concat({ "Neovim nvim", category .. " " .. map.lhs, map.desc }, "\t")
         end
       end
+    end
+    -- Built-in keys/commands are not in nvim_get_keymap, so list the common ones here.
+    local builtins = {
+      { "Normal gt", "Tab: next tab" },
+      { "Normal gT", "Tab: previous tab" },
+      { "Normal {n}gt", "Tab: go to tab number n" },
+      { "Normal <C-W>T", "Tab: move window to new tab" },
+      { ":tabnew {file}", "Tab: open new tab" },
+      { ":tabclose", "Tab: close tab" },
+      { ":tabonly", "Tab: close all other tabs" },
+      { ":tabmove {n}", "Tab: move tab to position n" },
+      { ":tabs", "Tab: list tabs" },
+      { "Normal <C-W>w", "Window: next split" },
+      { ":bnext / :bprev", "Buffer: next / previous buffer" },
+    }
+    for _, b in ipairs(builtins) do
+      lines[#lines + 1] = table.concat({ "Neovim nvim", b[1], b[2] }, "\t")
     end
     table.sort(lines)
     vim.fn.writefile(lines, vim.env.OUT)
