@@ -27,6 +27,32 @@ _: {
       options.desc = "Clear search highlight";
     }
 
+    # Buffers (shown as tabs by bufferline)
+    {
+      mode = "n";
+      key = "<S-l>";
+      action = "<cmd>BufferLineCycleNext<CR>";
+      options.desc = "Next buffer tab";
+    }
+    {
+      mode = "n";
+      key = "<S-h>";
+      action = "<cmd>BufferLineCyclePrev<CR>";
+      options.desc = "Previous buffer tab";
+    }
+    {
+      mode = "n";
+      key = "<leader>bp";
+      action = "<cmd>BufferLinePick<CR>";
+      options.desc = "Pick buffer tab";
+    }
+    {
+      mode = "n";
+      key = "<leader>bd";
+      action = "<cmd>bdelete<CR>";
+      options.desc = "Close buffer tab";
+    }
+
     # Trouble
     {
       mode = "n";
