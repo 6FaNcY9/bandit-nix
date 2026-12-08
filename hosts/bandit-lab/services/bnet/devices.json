@@ -2,6 +2,7 @@
   {"host": "albert", "kind": "pc", "agent": "http://100.98.68.118:47800"},
   {"host": "slayer", "kind": "pc", "tailnet": "slayerpc", "agent": "http://100.76.40.98:47800"},
   {"host": "albert-live", "kind": "pc", "llama": "http://127.0.0.1:18084", "models": ["gemma4:12b-it-qat"]},
+  {"host": "slayer-live", "kind": "pc", "llama": "http://127.0.0.1:18083", "models": ["gemma4:12b-it-qat"]},
   {"host": "bandit-lab", "kind": "server"},
   {"host": "bandit", "kind": "laptop"},
   {"host": "pong", "kind": "phone"}

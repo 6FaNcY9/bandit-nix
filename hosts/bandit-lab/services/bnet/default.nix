@@ -7,6 +7,8 @@
   # can neither steer the other PC nor the router.
   agents = builtins.filter (d: d ? agent) (builtins.fromJSON (builtins.readFile ./devices.json));
 in {
+  imports = [./model-share.nix];
+
   # bandit-net router (docs/specs/bnet): lists the user's devices and runs Ollama requests on an idle PC
   # (albert, slayer) or else on the lab's own Ollama. Loopback only; published as Tailscale Service
   # svc:bnet (services/tailnet-https.nix). Every endpoint also needs the bearer token in /etc/bnet/token
