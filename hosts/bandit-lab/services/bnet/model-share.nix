@@ -1,6 +1,11 @@
-{pkgs, ...}: let
-  # Only from the home LAN on the Wi-Fi uplink (192.168.0.45 lives on wlo1; enp44s0 is unplugged).
-  rule = op: "-w ${op} nixos-fw -i wlo1 -s 192.168.0.0/24 -p tcp --dport 8109 -j nixos-fw-accept";
+{
+  pkgs,
+  lib,
+  ...
+}: let
+  # Only from the home LAN, on both uplinks: when the cable is in, enp44s0 answers ARP for .45 too (2026-12-08).
+  rule = op: iface: "iptables -w ${op} nixos-fw -i ${iface} -s 192.168.0.0/24 -p tcp --dport 8109 -j nixos-fw-accept";
+  ifaces = ["wlo1" "enp44s0"];
 in {
   # The slayer-live stick runs from RAM only, so it fetches its model from here on every boot
   # (curl -C - resumes via HTTP Range; the stick checks the sha256 itself).
@@ -36,6 +41,6 @@ in {
       UMask = "0077";
     };
   };
-  networking.firewall.extraCommands = "iptables ${rule "-A"}";
-  networking.firewall.extraStopCommands = "iptables ${rule "-D"} || true";
+  networking.firewall.extraCommands = lib.concatMapStrings (i: rule "-A" i + "\n") ifaces;
+  networking.firewall.extraStopCommands = lib.concatMapStrings (i: rule "-D" i + " || true\n") ifaces;
 }
