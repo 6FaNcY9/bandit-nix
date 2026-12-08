@@ -143,7 +143,9 @@ class Router:
                 if body is not None:
                     req.add_header("Content-Type", "application/json")
                 try:
-                    return urllib.request.urlopen(req, timeout=1800)
+                    up = urllib.request.urlopen(req, timeout=1800)
+                    up.bnet_host = d["host"]
+                    return up
                 except RELAY_ERRORS:
                     pass  # gone mid-request or refused: the lab answers instead
         tried = set()
@@ -156,7 +158,9 @@ class Router:
             d = by_host[host]
             try:
                 self._agent(d, "POST", "/job/start", b'{"kind":"ollama"}').close()
-                return self._agent(d, method, "/ollama" + path, body, timeout=1800)
+                up = self._agent(d, method, "/ollama" + path, body, timeout=1800)
+                up.bnet_host = host
+                return up
             except RELAY_ERRORS:
                 # Refused (409), not ready or killed by the user returning (502), model gone (404), bad token:
                 # whatever went wrong on this PC, the next PC or the lab answers instead. HTTPError is a URLError.
@@ -164,7 +168,9 @@ class Router:
         req = urllib.request.Request(self.lab_ollama + path, method=method, data=body)
         if body is not None:
             req.add_header("Content-Type", "application/json")
-        return urllib.request.urlopen(req, timeout=1800)
+        up = urllib.request.urlopen(req, timeout=1800)
+        up.bnet_host = "bandit-lab"
+        return up
 
     def handler(self):
         router = self
@@ -202,6 +208,7 @@ class Router:
                     with up:
                         self.send_response(up.status)
                         self.send_header("Content-Type", up.headers.get("Content-Type", "application/json"))
+                        self.send_header("X-Bnet-Host", up.bnet_host)  # which machine did the work
                         self.end_headers()  # HTTP/1.0: the body ends when we close, so streams relay as-is
                         while chunk := up.read1(65536) if hasattr(up, "read1") else up.read(65536):
                             self.wfile.write(chunk)

@@ -23,6 +23,8 @@ in {
     ./services/vaultwarden
     ./services/memory
     ./services/musik
+    ./services/musik-suche
+    ./services/lagebericht
     ./services/daten
     ./services/dns
     ./services/bnet

@@ -232,6 +232,10 @@ def test_openai_request_goes_to_reachable_llama_server_else_lab(lab):
     # a model the stick does not serve, and Ollama calls, stay on the lab
     assert call(base + "/v1/chat/completions", "POST", body={"model": "other"})[1]["served_by"] == "bandit-lab"
     assert call(base + "/api/chat", "POST", body={"model": "g:12b"})[1]["served_by"] == "bandit-lab"
+    req = urllib.request.Request(base + "/v1/chat/completions", data=b'{"model": "g:12b"}')
+    req.add_header("Authorization", f"Bearer {TOKEN}")
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        assert resp.headers["X-Bnet-Host"] == "albert-live"
     srv.shutdown()
     srv.server_close()
     r.poll_once()  # stick gone (albert back on Windows): no error, the lab answers
