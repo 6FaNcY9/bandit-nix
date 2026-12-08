@@ -19,9 +19,10 @@ Two small read-mostly services on bandit-lab. Python stdlib only, no audio downl
 - LLM scoring: batches of 10, 5 liked songs of the same genre as reference, strict
   JSON per candidate: score 1-10, stimmung (MOOD value), grund (German, max 12 words).
   OpenAI-compatible `/v1/chat/completions`, temperature 0, JSON response format.
-  Endpoints in order: slayer llama-server tunnel (127.0.0.1:18081, used only if
-  `/v1/models` answers within 2 s), lab Ollama `gemma4:12b-it-qat`. Bad JSON: retry
-  once on the next endpoint, then drop the batch. Keep score >= 6, sort, max 60.
+  All LLM calls go through the bnet router (127.0.0.1:47810, token via LoadCredential):
+  a PC llama-server with `gemma4:12b-it-qat` when healthy, else the lab Ollama. The
+  router's `X-Bnet-Host` header fills `rechner`. Bad JSON: retry once, then drop the
+  batch. Keep score >= 6, sort, max 60.
 - Output: Grist Empfehlungen, existing columns plus `bewertung`, `grund`,
   `gefunden_am`, `rechner` (created if missing), POSTs of 100 rows.
 - ntfy (topic mcbots, token from publisher.env): one German line with count and machine,
@@ -38,7 +39,7 @@ Two small read-mostly services on bandit-lab. Python stdlib only, no audio downl
   the last 7 days, devices created in the last 24 h; traffic of the main interfaces
   over 24 h vs the 7-day daily average, flag > 3x. A failing check becomes
   "nicht prüfbar: X".
-- LLM (lab Ollama gemma4:12b-it-qat, temperature 0): max 5 short German sentences
+- LLM (gemma4:12b-it-qat via the bnet router, temperature 0): max 5 short German sentences
   from the facts JSON, problems first, "Alles ruhig" if none. LLM failure: plain facts.
 - ntfy title "Lab-Tagesbericht": LLM text, then "Fakten:" with the real problems, so a
   hallucination cannot hide one. `DRY_RUN=1` prints instead of sending.
