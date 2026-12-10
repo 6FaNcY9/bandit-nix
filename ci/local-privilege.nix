@@ -19,7 +19,8 @@
     == 1
     || lib.hasInfix "AUTH_ADMIN" (lib.head (lib.splitString "Result.YES" (lib.elemAt mentions 1)));
 
-  # A root key may only run its forced command, from a pinned address, without terminal or forwarding.
+  # A root key may only run its forced command, from a pinned address, without forwarding. lab-admin's
+  # forced command is a logged root shell with a terminal (owner decision 2026-12-11, hosts/bandit-lab/lab-admin.nix).
   rootKeyIsBound = key: lib.all (opt: lib.hasInfix opt key) [''from="'' ''command="'' "restrict"];
 
   checkHost = name: config:

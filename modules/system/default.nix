@@ -5,6 +5,7 @@
     ./restic-peer-server.nix
     ./backup-peer.nix
     ./lab-apply.nix
+    ./lab-admin.nix
     ./slayer-builder.nix # Nix builds on the gaming PC while it runs the Swiss USB stick
     # pc-admin: admin on the gaming PCs only with the finger (bandit-craft tools/winpc/README.md)
     inputs.bandit-craft.nixosModules.pc-admin

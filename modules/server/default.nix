@@ -59,7 +59,7 @@
       settings = {
         PasswordAuthentication = false;
         KbdInteractiveAuthentication = false;
-        # Root only with a forced-command key (lab-apply, hosts/bandit-lab/services/auto-rebuild).
+        # Root only with a forced-command key (lab-apply in hosts/bandit-lab/services/auto-rebuild, lab-admin).
         PermitRootLogin = "forced-commands-only";
       };
     };
