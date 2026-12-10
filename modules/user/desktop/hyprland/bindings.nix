@@ -107,6 +107,7 @@
   systemBindings = [
     (execBinding "${mod} + SHIFT + c" "hyprctl reload" "reload Hyprland config")
     (execBinding "${mod} + c" "~/.local/bin/hypr-cockpit" "cockpit: master + log on/off")
+    (execBinding "${mod} + SHIFT + b" "~/.local/bin/cockpit-browser" "cockpit browser (own profile, DevTools :9222)")
     (bind "${mod} + r" ''hl.dsp.submap("resize")'' "enter resize mode")
     (execBinding "${mod} + SHIFT + x" "${pkgs.hyprlock}/bin/hyprlock" "lock screen")
 

@@ -9,11 +9,12 @@
     runtimeInputs = [pkgs.coreutils pkgs.gnused];
     text = builtins.readFile ../../../../tools/liefern;
   };
-  # The Cockpit pane: lage on top, below it a small shell for deploys, sudo and the finger (kitty splits).
+  # The Cockpit pane: lage on top, below it the shared tmux session "sicht" (also zeig's) for deploys, sudo,
+  # the finger and code Claude shows (kitty splits).
   cockpitSession = pkgs.writeText "cockpit-session" ''
     layout splits
     launch --title lage ${lage}/bin/lage
-    launch --location=hsplit --bias=25 --title shell
+    launch --location=hsplit --bias=25 --title shell ${pkgs.tmux}/bin/tmux new-session -A -s sicht
   '';
 in {
   home = {
@@ -36,6 +37,23 @@ in {
               --output-filename "$dir/%Y-%m-%d_%H-%M-%S.png" \
               --copy-command ${pkgs.wl-clipboard}/bin/wl-copy \
               --actions-on-enter save-to-clipboard --save-after-copy --early-exit
+        '';
+      };
+
+      # ─── Cockpit browser (Mod+Shift+B): own Brave profile, DevTools on 127.0.0.1:9222 only ───
+      # --class sets the Wayland app_id too (checked: cockpit-browser), so the "web" rule does not move it.
+      ".local/bin/cockpit-browser" = {
+        executable = true;
+        text = ''
+          #!/usr/bin/env bash
+          set -euo pipefail
+          addr=$(hyprctl clients -j | ${pkgs.jq}/bin/jq -r 'first(.[] | select(.class == "cockpit-browser") | .address) // empty')
+          if [ -n "$addr" ]; then
+            hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null
+          else
+            setsid -f ${pkgs.brave}/bin/brave --user-data-dir="$HOME/.local/share/cockpit-browser" --class=cockpit-browser \
+              --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 >/dev/null 2>&1
+          fi
         '';
       };
 
