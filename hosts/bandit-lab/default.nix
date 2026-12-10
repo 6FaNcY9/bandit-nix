@@ -25,6 +25,7 @@ in {
     ./services/musik
     ./services/musik-suche
     ./services/lagebericht
+    ./services/labdash
     ./services/daten
     ./services/samples
     ./services/sounds-share
