@@ -51,6 +51,7 @@ Follow imports to establish what is active; a directory's presence does not mean
 ## Nix conventions and project constraints
 
 - Use the repository's pinned Alejandra formatter. Format changed Nix files; avoid unrelated repository-wide formatting.
+- Opt-in pre-commit check (`alejandra --check`, `statix check` on staged `*.nix`): `git config core.hooksPath .githooks`; self-check `.githooks/pre-commit.test.sh`.
 - Extend the existing owning module. Keep `flake.nix` focused on host roots/aggregators and check definitions; avoid adding leaf configuration there.
 - Reuse `lib/repository.nix` constants. Keep unfree packages scoped through `allowUnfreePredicate`; do not enable unfree packages globally.
 - Preserve existing `system.stateVersion` and `home.stateVersion` unless an explicitly scoped migration requires changes. These values are not the installed NixOS release.

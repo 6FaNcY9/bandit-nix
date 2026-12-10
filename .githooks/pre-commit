@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Opt-in: git config core.hooksPath .githooks
+# Checks staged *.nix files with alejandra --check and statix check.
+set -euo pipefail
+
+mapfile -d '' files < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.nix')
+((${#files[@]})) || exit 0
+
+for t in alejandra statix; do
+  command -v "$t" >/dev/null || { echo "pre-commit: $t not on PATH, nix checks skipped" >&2; exit 0; }
+done
+
+# shortcut: checks the working-tree copy, not the staged blob; fine unless you stage partial hunks.
+rc=0
+alejandra --quiet --check -- "${files[@]}" || rc=1
+for f in "${files[@]}"; do
+  statix check --config statix.toml -- "$f" || rc=1
+done
+((rc == 0)) || echo "pre-commit: fix with 'alejandra <file>' / 'statix fix <file>', or skip with --no-verify" >&2
+exit "$rc"
