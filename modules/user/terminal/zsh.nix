@@ -217,6 +217,17 @@ in {
           fi
         }
 
+        # ── Window title for the hyprbars strip (kitty only) ──
+        # `kitty — <command> — <path>`; print -r keeps the command text literal.
+        if [[ -n $KITTY_WINDOW_ID ]]; then
+          autoload -Uz add-zsh-hook
+          _kitty_title() { print -rn -- $'\e]2;'"kitty — ''${1//[[:cntrl:]]/} — ''${(D)PWD}"$'\a'; }
+          _kitty_title_precmd() { _kitty_title zsh; }
+          _kitty_title_preexec() { _kitty_title "''${''${(z)1}[1]}"; }
+          add-zsh-hook precmd _kitty_title_precmd
+          add-zsh-hook preexec _kitty_title_preexec
+        fi
+
         # Load after nix-index so Kimi can wrap its command-not-found handler.
         source ${inputs.zsh-kimi-cli}/kimi-cli.plugin.zsh
       '';
