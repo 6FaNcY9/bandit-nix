@@ -25,7 +25,7 @@
 - A third LAN device (e.g. 192.168.0.241) must NOT reach 445/5353: every such rule carries `--mac-source`, asserted in ci.
 - Stop/reload of the firewall must remove the rules (extraStopCommands mirror, `-D … || true`).
 - PC IP changes: harmless, the gate is the MAC and the drive script uses the name. A changed MAC (new NIC) needs a Nix change.
-- `Daten` writable only by its user; not guest.
+- `Daten` writable only by user `sounds` (the PCs' one SMB user, error 1219 forbids a second); not guest.
 
 ---
 
@@ -33,24 +33,24 @@
 
 **Files:**
 - Create: `hosts/bandit-lab/services/sounds-share/lan.nix` (imported from `sounds-share/default.nix`; Samba globals, avahi, MAC firewall rules)
-- Modify: `hosts/bandit-lab/services/sounds-share/default.nix` (imports, `Daten` share, user `daten`, tmpfiles `/srv/daten` 0775 daten daten, comment)
+- Modify: `hosts/bandit-lab/services/sounds-share/default.nix` (imports, `Daten` share for user `sounds`, tmpfiles `/srv/daten` 0775 sounds sounds, comment)
 - Modify: `ci/lab-surface.nix:89` assertion
 - Modify: `hosts/bandit-lab/services/backup/shared.nix` only if `/srv/sounds/eingang` style backup applies — `/srv/daten` is NOT backed up by default (big data); add a one-line comment saying so in lan.nix.
 
 **Interfaces:**
-- Produces: shares `\\bandit-lab.local\Daten` (user `daten`, password generated on the lab into `/var/lib/sounds-share/daten.pw` by the liefern script like `sounds`), existing `Sounds`, `Eingang`.
+- Produces: shares `\\bandit-lab.local\Daten` (user `sounds`, same password: Windows allows one user per server name, a second one fails with error 1219), existing `Sounds`, `Eingang`.
 
 - [ ] Step 1: Change ci/lab-surface.nix line 89 to expect `"127.0.0.1 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48 192.168.0.0/24"`, and assert that every `tcp --dport 445` and `udp --dport 5353` line in `extraCommands` carries `-m mac --mac-source` with one of the two MACs (4 lines each); `server smb encrypt == "desired"`; avahi `allow-interfaces == ["enp44s0"]`, `openFirewall` off, IPv6 off.
 - [ ] Step 2: Run the lab-surface check (`nix build .#checks.x86_64-linux.lab-surface` or the name in flake.nix; NOT full `nix flake check`, it OOMs). Expected: FAIL on hosts allow.
-- [ ] Step 3: Implement lan.nix: `services.samba.settings.global."hosts allow" = lib.mkForce "<string above>"`; `"server smb encrypt" = "desired"`; avahi (publish addresses, `enp44s0` only, no AAAA, `openFirewall = false`); firewall rules for each MAC × {445/tcp, 5353/udp} × {enp44s0, wlo1} with `-w -I/-D nixos-fw … -j nixos-fw-accept` in extraCommands / extraStopCommands (`|| true`). Add `Daten` share in default.nix (common + path /srv/daten, read only no, valid users daten, force group daten, masks 0664/0775).
+- [ ] Step 3: Implement lan.nix: `services.samba.settings.global."hosts allow" = lib.mkForce "<string above>"`; `"server smb encrypt" = "desired"`; avahi (publish addresses, `enp44s0` only, no AAAA, `openFirewall = false`); firewall rules for each MAC × {445/tcp, 5353/udp} × {enp44s0, wlo1} with `-w -I/-D nixos-fw … -j nixos-fw-accept` in extraCommands / extraStopCommands (`|| true`). Add `Daten` share in default.nix (common + path /srv/daten, read only no, valid users sounds, force group sounds, masks 0664/0775).
 - [ ] Step 4: Re-run the check → PASS. Build the lab system: `nix build .#nixosConfigurations.bandit-lab.config.system.build.toplevel --no-link` → success.
 - [ ] Step 5: Commit `bandit-lab: SMB over the home LAN for slayer and albert, share Daten`.
 
 ### Task 2: liefern script + Windows drive script
 
 **Files:**
-- Modify: `~/cluster/sounds-laufwerk/laufwerk.ps1` (outside repo): map S:, T:, L: to `\\bandit-lab.local\Sounds|Eingang|Daten`, then print `Resolve-DnsName bandit-lab.local` (must be 192.168.0.160, not 100.x); L: uses user `daten`; keep its letter-taken check (now incl. L:) and its delete-before-map lines; desktop link `Lab-Daten.lnk` (links use the name too).
-- Create: `~/lab-laufwerk-lan-liefern.sh` (outside repo), modelled on `~/sounds-share-liefern.sh`: deploy the branch to the lab the same way that script does, generate `/var/lib/sounds-share/daten.pw` if missing + `smbpasswd -a daten`, never print it (like the sounds script), then verify: `testparm -s | grep -A3 '^\[Daten\]'`, `iptables -S nixos-fw | grep -E '445|5353'` (all with `--mac-source`), avahi active and `bandit-lab.local` published with 192.168.0.160 only. A non-listed LAN source cannot be tested from the lab itself (say so).
+- Modify: `~/cluster/sounds-laufwerk/laufwerk.ps1` (outside repo): map S:, T:, L: to `\\bandit-lab.local\Sounds|Eingang|Daten`, then print `Resolve-DnsName bandit-lab.local` (must be 192.168.0.160, not 100.x); all three as user `sounds`; keep its letter-taken check (now incl. L:) and its delete-before-map lines; desktop link `Lab-Daten.lnk` (links use the name too).
+- Create: `~/lab-laufwerk-lan-liefern.sh` (outside repo), modelled on `~/.local/state/liefern/fertig/2026-12-10-1600-sounds-share-liefern.sh`: deploy the commits to the lab the same way that script does (pinned sha, `tools/ship-claude --deploy`), then verify: `testparm -s | grep -A3 '^\[Daten\]'`, `iptables -S nixos-fw | grep -E '445|5353'` (all with `--mac-source`), avahi active and `avahi-resolve -n bandit-lab.local` → 192.168.0.160; then run the PC part like `~/sounds-laufwerk.sh` (password file copied with the script, pc-admin per PC). A non-listed LAN source cannot be tested from the lab itself (say so).
 - Write the speed test commands into the script's final echo: robocopy 5 GB + 10 000 small files from `\\bandit-lab.local\Daten` (owner runs via pc-admin later).
 
 - [ ] Step 1: `bash -n` + `shellcheck` on the liefern script → clean.

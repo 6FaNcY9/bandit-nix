@@ -56,8 +56,8 @@ projects that need local speed). Data should feel "like a local disk", not a cop
     not a blanket `allowedTCPPorts`). The MAC is the gate, so IPs may change.
   - Samba `hosts allow` += `192.168.0.0/24` (defense in depth behind the MAC gate).
   - `server smb encrypt = desired`, so Windows 11 encrypts on the LAN (AES-NI, cheap).
-  - New share `Daten` → `/srv/daten` (lab NVMe btrfs, 3 TB free), same user/password
-    model as `Sounds`.
+  - New share `Daten` → `/srv/daten` (lab NVMe btrfs, 3 TB free), user `sounds` like `Sounds`:
+    Windows allows one user per server name (a second fails with error 1219).
   - Update `ci/lab-surface.nix` to assert the new exact allow list, the MAC-gated rules and avahi on the cable only.
 - Router: nothing (no DHCP reservation needed, the MAC gate does not depend on IPs).
 - Windows: extend `~/cluster/sounds-laufwerk/laufwerk.ps1` to map S:/T:/L: to
