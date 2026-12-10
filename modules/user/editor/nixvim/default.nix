@@ -51,6 +51,7 @@
       scrolloff = 8;
       splitright = true;
       splitbelow = true;
+      autoread = true;
     };
 
     # ─── Clipboard Manager ──────────────────────────────────────────
@@ -79,6 +80,15 @@
           vim.opt_local.writebackup = false
         end,
       })
+
+      -- Cockpit: reload files Claude changes. checktime never drops unsaved changes; it warns on conflict.
+      local function checktime()
+        if vim.fn.mode() ~= "c" and vim.fn.getcmdwintype() == "" then
+          pcall(vim.cmd.checktime)
+        end
+      end
+      vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "CursorHold" }, { callback = checktime })
+      vim.uv.new_timer():start(1000, 1000, vim.schedule_wrap(checktime))
     '';
 
     extraPackages = [
