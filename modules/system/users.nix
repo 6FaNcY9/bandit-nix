@@ -1,4 +1,5 @@
 {
+  lib,
   pkgs,
   config,
   ...
@@ -21,7 +22,8 @@
       ];
 
       shell = pkgs.zsh;
-      hashedPasswordFile = config.sops.secrets."user-password".path;
+      # Hosts without sops (bandit-linux, the portable SSD) set the password with passwd.
+      hashedPasswordFile = lib.mkIf (config ? sops) config.sops.secrets."user-password".path;
     };
   };
 

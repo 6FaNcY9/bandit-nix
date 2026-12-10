@@ -27,6 +27,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Builds the bandit-linux test disk image (hosts/bandit-linux/vm-test.nix).
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     nixos-hardware = {
       url = "github:NixOS/nixos-hardware";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -146,6 +152,23 @@
       bandit-lab = nixpkgs.lib.nixosSystem {
         specialArgs = sharedArgs;
         modules = labModules;
+      };
+
+      # Bandit Linux: the laptop desktop on the portable SSD, without any secret (hosts/bandit-linux).
+      bandit-linux = nixpkgs.lib.nixosSystem {
+        specialArgs = sharedArgs;
+        modules = [
+          {nixpkgs.hostPlatform = system;}
+          stylix.nixosModules.stylix
+          ./hosts/bandit-linux
+          home-manager.nixosModules.home-manager
+          {home-manager = hmBase;}
+        ];
+      };
+
+      # Test disk image: nix build .#nixosConfigurations.bandit-linux-vmtest.config.system.build.diskoImages
+      bandit-linux-vmtest = self.nixosConfigurations.bandit-linux.extendModules {
+        modules = [./hosts/bandit-linux/vm-test.nix];
       };
     };
 
