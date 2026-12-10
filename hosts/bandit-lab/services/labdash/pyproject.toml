@@ -1,0 +1,20 @@
+[project]
+name = "labdash"
+version = "0.1.0"
+description = "Read-only terminal dashboard for bandit-lab"
+requires-python = ">=3.11"
+dependencies = ["textual", "psutil"]
+
+[project.scripts]
+labdash = "labdash.app:main"
+labdash-snap = "labdash.snap:main"
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["labdash"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
