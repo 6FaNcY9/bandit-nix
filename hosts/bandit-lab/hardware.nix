@@ -136,6 +136,38 @@ in {
       fsType = "vfat";
       options = ["fmask=0077" "dmask=0077"];
     };
+    # Owner's 2 TB SanDisk Extreme SSD (USB, exFAT, music production data).
+    # exFAT has no owners: map everything to vino (uid 1000, group users).
+    # Automount + nofail: a missing disk never blocks boot.
+    "/srv/extreme" = {
+      device = "/dev/disk/by-uuid/E865-E971";
+      fsType = "exfat";
+      noCheck = true; # no automatic fsck repair on the owner's data
+      options = [
+        "uid=1000"
+        "gid=100"
+        "fmask=0133"
+        "dmask=0022"
+        "nofail"
+        "x-systemd.automount"
+        "x-systemd.device-timeout=10s"
+      ];
+    };
+    # Owner's old Seagate Backup Plus USB HDD (NTFS, important data, used until it dies).
+    "/srv/seagate" = {
+      device = "/dev/disk/by-uuid/9EE883DBE883AFD7";
+      fsType = "ntfs3";
+      noCheck = true; # no automatic fsck repair on the owner's data
+      options = [
+        "uid=1000"
+        "gid=100"
+        "fmask=0133"
+        "dmask=0022"
+        "nofail"
+        "x-systemd.automount"
+        "x-systemd.device-timeout=10s"
+      ];
+    };
   };
 
   swapDevices = []; # zram configured in server.nix
