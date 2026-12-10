@@ -5,6 +5,7 @@
     ./power.nix
     ./dev.nix
     ./phone-link.nix
+    ./lan-mouse.nix
     ./gaming.nix
     ./security-tools.nix
     ./audio.nix

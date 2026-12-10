@@ -16,6 +16,7 @@
     ./obsidian.nix
     ./discord.nix
     ./phone-link.nix
+    ./lan-mouse.nix
     ./keyring-unlock.nix
     ./keychron-laptop-kbd.nix
   ];
