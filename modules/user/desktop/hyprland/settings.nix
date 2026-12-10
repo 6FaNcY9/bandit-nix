@@ -32,36 +32,35 @@ in {
 
       config = {
         general = {
-          # 6 px to the screen and bar edges, 2 x 3 between tiles.
-          gaps_in = 3;
-          gaps_out = 6;
-          border_size = 3;
+          # 10 px everywhere: to the screen and bar edges and 2 x 5 between tiles.
+          gaps_in = 5;
+          gaps_out = 10;
+          border_size = 2;
           layout = "dwindle";
           resize_on_border = true;
           extend_border_grab_area = 10;
           hover_icon_on_border = true;
 
           col = {
-            # One focus colour (config.look.focus), readable from a distance; the rainbow
-            # stays a signature in Waybar, hyprlock and the wallpaper.
+            # One focus colour (config.look.focus), readable from a distance; unfocused
+            # borders blend into the title strip. The rainbow stays only in hyprlock.
             active_border = rgb config.look.focus;
-            inactive_border = rgb colors.base02;
-            nogroup_border = rgb colors.base02;
-            nogroup_border_active = rgb colors.base0E;
+            inactive_border = rgb colors.base01;
+            nogroup_border = rgb colors.base01;
+            nogroup_border_active = rgb config.look.text.base0E;
           };
 
           snap = {
             enabled = true;
-            window_gap = 6;
-            monitor_gap = 6;
+            window_gap = 10;
+            monitor_gap = 10;
             respect_gaps = true;
           };
         };
 
         decoration = {
           rounding = 2;
-          dim_inactive = true;
-          dim_strength = 0.15;
+          dim_inactive = false;
           blur.enabled = false;
           shadow.enabled = false;
         };
@@ -96,9 +95,9 @@ in {
             font_family = config.stylix.fonts.monospace.name;
             # Same text size as Waybar (Stylix desktop size, pt -> px).
             font_size = builtins.floor (config.stylix.fonts.sizes.desktop * 4 / 3);
-            # Filled tabs: the active one is the focus colour with dark text, the rest grey.
+            # Filled tabs: the active one is look.block (as the active workspace), the rest grey.
             gradients = true;
-            height = builtins.floor (config.stylix.fonts.sizes.desktop * 4 / 3 * 1.6);
+            height = builtins.floor (config.stylix.fonts.sizes.desktop * 4 / 3 * 1.5);
             indicator_height = 0;
             stacked = false;
             render_titles = true;
@@ -107,13 +106,13 @@ in {
             gradient_rounding = 2;
             gaps_in = 2;
             gaps_out = 2;
-            text_color = rgb colors.base00;
+            text_color = rgb config.look.block.text;
             text_color_inactive = rgb colors.base04;
-            text_color_locked_active = rgb colors.base00;
+            text_color_locked_active = rgb colors.base05;
             text_color_locked_inactive = rgb colors.base04;
 
             col = {
-              active = rgb config.look.focus;
+              active = rgb config.look.block.fill;
               inactive = rgb colors.base01;
               locked_active = rgb colors.base0E;
               locked_inactive = rgb colors.base01;
