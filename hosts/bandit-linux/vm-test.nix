@@ -12,6 +12,8 @@
   imports = [inputs.disko.nixosModules.disko];
 
   users.users.vino.initialPassword = "test";
+  # Serial console for the scripted test (LUKS prompt and a login on ttyS0).
+  boot.kernelParams = ["console=tty0" "console=ttyS0,115200"];
 
   disko = {
     # The host's own fileSystems/luks (by label) stay in charge; disko only builds the image.

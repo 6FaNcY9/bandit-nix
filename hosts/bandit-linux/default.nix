@@ -12,7 +12,8 @@
   system = ../../modules/system;
   # Prints "foreign" for a block device that is not on the disk holding BANDIT-ROOT.
   onSsd = pkgs.writeShellScript "bandit-on-ssd" ''
-    root=$(${pkgs.coreutils}/bin/readlink -f /dev/disk/by-partlabel/BANDIT-ROOT) || exit 0
+    # SSD not found: fail closed (treat the disk as foreign).
+    root=$(${pkgs.coreutils}/bin/readlink -e /dev/disk/by-partlabel/BANDIT-ROOT) || { echo foreign; exit 0; }
     ssd=$(${pkgs.coreutils}/bin/basename "$(${pkgs.coreutils}/bin/readlink -f "/sys/class/block/''${root#/dev/}/..")")
     case "$1" in "$ssd" | "$ssd"[0-9]* | "$ssd"p[0-9]*) ;; *) echo foreign ;; esac
   '';
@@ -117,6 +118,8 @@ in {
     };
 
     programs.nix-ld.enable = true;
+    # Read-only NVRAM listing for the hardware check (multitool-ssd test/hardware-check.sh).
+    environment.systemPackages = [pkgs.efibootmgr];
 
     # Own lab key for the SSD (owner creates it, with passphrase; revocable on the lab on its own).
     # It lives in the LUKS home; a copy for Windows sits in the VeraCrypt store (ssd-plan.md).
