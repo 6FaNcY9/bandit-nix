@@ -24,6 +24,7 @@
 
   tunnelTargets = lib.concatMap (t: map (v: toString (v.service or v)) (lib.attrValues t.ingress)) (lib.attrValues lab.services.cloudflared.tunnels);
   sambaAllow = lab.services.samba.settings.global."hosts allow";
+  lanRules = p: lib.filter (lib.hasInfix "-p ${p} ") (lib.splitString "\n" fw.extraCommands);
 in
   # rawConfig replaces the generated unit text, so neither the port rule above nor the
   # hardening defaults (modules/server/containers.nix) could see what it publishes.
@@ -86,7 +87,12 @@ in
   assert lib.assertMsg (badPublished == []) "Container-published ports must bind 127.0.0.1 or ${tailnetIp}, never all interfaces: ${toString (map (x: "${x.name} ${x.p}") badPublished)}";
   assert lib.assertMsg (!(lib.any (lib.hasPrefix "ssh://") tunnelTargets)) "the public Cloudflare tunnel must not publish SSH (Tailscale is the admin path)";
   assert lib.assertMsg (fw.enable && !lab.networking.nftables.enable && fw.trustedInterfaces == ["lo"]) "the iptables firewall must be on, with no trusted interface besides lo (a trusted tailscale0 would open every port)";
-  assert lib.assertMsg (sambaAllow == "127.0.0.1 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48" && lab.services.samba.settings.global."hosts deny" == "ALL") "Samba 'hosts allow' must be exactly loopback plus the tailnet and 'hosts deny' must be ALL";
+  # Lab drives over the home LAN (2026-12-10): the firewall admits SMB and mDNS from two PCs by MAC only
+  # (slayer, albert; sounds-share/lan.nix); the /24 in `hosts allow` is defense in depth behind that gate.
+  assert lib.assertMsg (sambaAllow == "127.0.0.1 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48 192.168.0.0/24" && lab.services.samba.settings.global."hosts deny" == "ALL") "Samba 'hosts allow' must be exactly loopback, the tailnet and the home /24 (gated by MAC in the firewall), and 'hosts deny' must be ALL";
+  assert lib.assertMsg (lib.all (p: lib.length (lanRules p) == 4 && lib.all (l: lib.any (m: lib.hasInfix "-m mac --mac-source ${m} " l) ["bc:fc:e7:06:32:55" "60:cf:84:cc:7d:2a"]) (lanRules p)) ["tcp --dport 445" "udp --dport 5353"]) "SMB 445 and mDNS 5353 may open beyond tailscale0 only for the MACs of slayer and albert (on enp44s0 and wlo1), never by address";
+  assert lib.assertMsg (lab.services.samba.settings.global."server smb encrypt" == "desired") "Samba must offer encryption (server smb encrypt = desired) now that SMB runs over the LAN";
+  assert lib.assertMsg (lab.services.avahi.settings.server.allow-interfaces == ["enp44s0"] && !lab.services.avahi.openFirewall && !lab.services.avahi.settings.server.use-ipv6) "avahi may announce bandit-lab.local on the cable (enp44s0) only, IPv4 only, without opening 5353 for everyone";
   assert lib.assertMsg (lab.services.resolved.settings.Resolve.LLMNR == "false" && lab.services.resolved.settings.Resolve.MulticastDNS == "false") "LLMNR and mDNS must stay off on the server";
     pkgs.runCommand "lab-surface" {nativeBuildInputs = [pkgs.gnugrep pkgs.yq-go pkgs.python3 pkgs.bash pkgs.gnused lab.services.ntfy-sh.package];} ''
       python3 ${./ntfy-test.py} ${pkgs.writeText "ntfy-seed.sh" lab.systemd.services.ntfy-seed.script} ${lab.environment.etc."ntfy/server.yml".source}
