@@ -32,20 +32,20 @@
     }
     window {
         background-color: ${bg};
-        border:           3px;
+        border:           1px;
         border-color:     ${accent};
-        border-radius:    4px;
+        border-radius:    0;
         width:            ${width};
     }
     mainbox { children: [ inputbar, message, listview ]; spacing: 0; }
     inputbar {
         padding:      12px 16px;
         spacing:      10px;
-        border:       0 0 2px 0;
-        border-color: ${colors.base0D};
+        border:       0 0 1px 0;
+        border-color: ${bg2};
         children:     [ prompt, entry ];
     }
-    prompt { text-color: ${text.base0A}; font: "${boldFont}"; }
+    prompt { text-color: ${config.look.focusText}; font: "${boldFont}"; }
     entry  { placeholder: "${placeholder}"; placeholder-color: ${colors.base04}; cursor: text; }
     message { padding: 6px 16px; border: 0 0 1px 0; border-color: ${bg2}; }
     textbox { text-color: ${colors.base04}; }
@@ -97,7 +97,7 @@ in {
       modi = "drun,run,window";
       show-icons = true;
       drun-display-format = "{name}";
-      display-drun = " apps";
+      display-drun = "❯";
       display-run = " run";
       display-window = " windows";
       terminal = "${pkgs.kitty}/bin/kitty";

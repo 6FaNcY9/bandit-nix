@@ -159,6 +159,9 @@ in {
   # Roles base16 cannot carry, keyed by a scheme's `scheme:` name and read by
   # modules/user/look.nix. Looks not listed focus on base0C and use their
   # accents as text unchanged (Grey Console's accents are tuned to 4.5:1).
+  # Pipeline: focus is the green accent (base00 on it is 7.7:1, so rows fill with it).
+  lookRoles."Pipeline".focus = "base0B";
+
   lookRoles."Signature Dark" = {
     # Focus, selection, active border: the ochre accent.
     focus = "base0A";

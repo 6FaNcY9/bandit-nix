@@ -199,9 +199,9 @@ in {
       margin-bottom = 0;
       margin-left = 0;
 
-      modules-left = ["custom/host" "hyprland/workspaces"];
-      modules-center = ["clock"];
-      modules-right = ["custom/agents" "custom/ai"];
+      # Pipeline layout (mini-win mockup): host, workspaces, window count left; live values and the clock right.
+      modules-left = ["custom/host" "hyprland/workspaces" "hyprland/windowcount"];
+      modules-right = ["custom/agents" "custom/ai" "cpu" "memory" "network" "clock"];
 
       "custom/host" = {
         # An exec module so stream mode can hide the hostname; signal 8 redraws it at once.
@@ -234,23 +234,48 @@ in {
         format = "{icon}";
         # Layout in hyprland/rules.nix.
         format-icons = {
-          "1" = "1 term";
-          "2" = "2 web";
-          "3" = "3 doc";
-          "4" = "4 game";
-          "5" = "5 code";
-          "6" = "6 chat";
-          "7" = "7 files";
-          "8" = "8 music";
-          "9" = "9 phone";
+          "1" = "1:term";
+          "2" = "2:web";
+          "3" = "3:doc";
+          "4" = "4:game";
+          "5" = "5:code";
+          "6" = "6:chat";
+          "7" = "7:files";
+          "8" = "8:music";
+          "9" = "9:phone";
           default = "+";
         };
         on-click = "activate";
       };
 
+      "hyprland/windowcount" = {
+        format = "tiling · {} windows";
+        format-empty = "tiling · empty";
+        format-fullscreen = "fullscreen";
+      };
+
+      # Label dim, value bright, like the mockup; the bottom bar keeps its own copies with states.
+      cpu = {
+        interval = 5;
+        format = "cpu <span color='${colors.base05}'>{usage}%</span>";
+      };
+
+      memory = {
+        interval = 10;
+        format = "mem <span color='${colors.base05}'>{used:0.1f}/{total:0.0f} GB</span>";
+      };
+
+      network = {
+        interval = 10;
+        format = "net <span color='${colors.base05}'>{ipaddr}</span>";
+        format-disconnected = "net off";
+        tooltip-format = "{ifname} {ipaddr}/{cidr}";
+        on-click = "${bandit.workstation.homeDirectory}/.local/bin/net-menu";
+      };
+
       clock = {
-        # Waybar's chrono format has no %^a; Pango uppercases instead.
-        format = "<span text_transform='uppercase'>{:%a %d · %H:%M}</span>";
+        # Date orange, time bold (styled below).
+        format = "{:%a %d.%m. <b>%H:%M</b>}";
         interval = 10;
         tooltip-format = "<tt>{calendar}</tt>";
         calendar = {
@@ -557,7 +582,7 @@ in {
 
       #custom-host {
         padding: 0 12px;
-        color: ${colors.base05};
+        color: ${config.look.focusText};
         border-left: 0;
       }
 
@@ -580,20 +605,24 @@ in {
         color: ${colors.base05};
       }
 
-      /* Active workspace: bold text over a 3 px rainbow line. */
+      /* Active workspace: filled with the focus colour, like the mockup. */
       window#waybar #workspaces button.active {
-        color: ${colors.base05};
+        color: ${config.look.selected.text};
+        background-color: ${config.look.selected.fill};
         font-weight: bold;
-        background-image: linear-gradient(to right,
-          ${colors.base0B} 0%, ${colors.base0B} 16.67%,
-          ${colors.base0A} 16.67%, ${colors.base0A} 33.33%,
-          ${colors.base09} 33.33%, ${colors.base09} 50%,
-          ${colors.base08} 50%, ${colors.base08} 66.67%,
-          ${colors.base0E} 66.67%, ${colors.base0E} 83.33%,
-          ${colors.base0D} 83.33%, ${colors.base0D} 100%);
-        background-size: 100% 3px;
-        background-position: bottom;
-        background-repeat: no-repeat;
+      }
+
+      #windowcount {
+        padding: 0 12px;
+        color: ${colors.base03};
+      }
+
+      /* Top bar values: dim label, bright value (markup), a gap instead of separators. */
+      window#waybar.top #cpu,
+      window#waybar.top #memory,
+      window#waybar.top #network {
+        padding: 0 10px;
+        border-left: 0;
       }
 
       window#waybar #workspaces button.urgent {
@@ -601,10 +630,9 @@ in {
       }
 
       #clock {
-        padding: 0 16px;
-        font-weight: bold;
-        color: ${colors.base05};
-        border-right: 1px solid ${colors.base02};
+        padding: 0 12px 0 10px;
+        color: ${config.look.text.base0A};
+        border-left: 0;
       }
 
       /* Bottom bar: values are dim, colour only marks a state. */

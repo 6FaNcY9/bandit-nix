@@ -32,10 +32,10 @@ in {
 
       config = {
         general = {
-          # 6 px to the screen and bar edges, 2 x 3 between tiles.
-          gaps_in = 3;
-          gaps_out = 6;
-          border_size = 3;
+          # Pipeline look: 10 px around and between tiles, thin 2 px border.
+          gaps_in = 5;
+          gaps_out = 10;
+          border_size = 2;
           layout = "dwindle";
           resize_on_border = true;
           extend_border_grab_area = 10;
@@ -59,7 +59,7 @@ in {
         };
 
         decoration = {
-          rounding = 2;
+          rounding = 0;
           dim_inactive = true;
           dim_strength = 0.15;
           blur.enabled = false;
