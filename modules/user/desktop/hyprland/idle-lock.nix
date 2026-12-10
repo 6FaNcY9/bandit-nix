@@ -31,6 +31,11 @@ in {
           on-timeout = "hyprctl dispatch dpms off";
           on-resume = "hyprctl dispatch dpms on";
         }
+        {
+          # Suspend after 15 min idle only on battery; on mains stay awake.
+          timeout = 900;
+          on-timeout = "${pkgs.gnugrep}/bin/grep -qx Discharging /sys/class/power_supply/BAT1/status && ${pkgs.systemd}/bin/systemctl suspend";
+        }
       ];
     };
   };

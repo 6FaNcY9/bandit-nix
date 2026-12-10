@@ -29,11 +29,11 @@ _: {
     };
     logind.settings.Login = {
       HandleLidSwitch = "suspend";
-      HandleLidSwitchExternalPower = "suspend";
+      # On mains lid close only locks (hypridle lock_cmd); the laptop stays awake for long Claude sessions (plan claude-everywhere 1.4).
+      HandleLidSwitchExternalPower = "lock";
       HandlePowerKey = "ignore";
       HandlePowerKeyLongPress = "poweroff";
-      IdleAction = "suspend";
-      IdleActionSec = "15min";
+      # Idle suspend moved to hypridle: logind cannot tell mains from battery.
     };
   };
 
