@@ -437,6 +437,33 @@
         # The laptop's HM tree (modules/user), not the standalone home/ output.
         homePackages = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.packages;
       };
+
+      # The shell and Python test scripts (tools/, host services, pkgs/pkt).
+      inherit
+        (import ./ci/script-tests.nix {
+          inherit pkgs;
+          hyprCockpit = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/hypr-cockpit".source;
+        })
+        test-ship-claude
+        test-memory-save
+        test-dns-guard
+        test-lage
+        test-liefern
+        test-palette
+        test-waybar
+        test-bnet
+        test-hypr-cockpit
+        test-netwatch
+        test-aiia-stats
+        test-aiia-deploy-gate
+        test-aiia-deploy-root
+        test-memory-mirror
+        test-memory-index
+        test-memory-ui
+        test-bnet-router
+        test-pong-api
+        test-pkt
+        ;
     };
 
     formatter.${system} = pkgs.alejandra;

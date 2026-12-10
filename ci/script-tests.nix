@@ -1,0 +1,52 @@
+# The repository's shell and Python test scripts as flake checks, so a stale test
+# fails `nix flake check`. Each test runs on a writable copy of its directory;
+# `/usr/bin/env` (absent in the build sandbox) is rewritten to coreutils' env in
+# every copied file, which also covers the stub scripts the tests write at runtime.
+{
+  pkgs,
+  hyprCockpit,
+}: let
+  env = "${pkgs.coreutils}/bin/env";
+  tools = with pkgs; [bash coreutils findutils gnugrep gnused gawk diffutils procps util-linux jq git python3];
+  # scriptTest <name> <dir> <command run inside the copy> [extra inputs]
+  scriptTest = name: dir: cmd: extra:
+    pkgs.runCommand "test-${name}" {nativeBuildInputs = extra ++ tools;} ''
+      cp -r ${dir} src
+      chmod -R u+w src
+      find src -type f -exec sed -i 's|/usr/bin/env|${env}|g' {} +
+      # C.UTF-8: tests count characters such as … by string length.
+      export HOME=$TMPDIR LC_ALL=C.UTF-8
+      cd src
+      ${cmd}
+      touch "$out"
+    '';
+  services = ../hosts/bandit-lab/services;
+in {
+  test-ship-claude = scriptTest "ship-claude" ../tools "bash ship-claude.test.sh" [];
+  test-memory-save = scriptTest "memory-save" ../tools "bash memory-save.test.sh" [];
+  test-dns-guard = scriptTest "dns-guard" ../tools "bash dns-guard.test.sh" [];
+  # The build log may be a terminal; lage colours a terminal, and the test expects plain stdout.
+  test-lage = scriptTest "lage" ../tools "bash lage.test.sh >../lage.out; cat ../lage.out" [pkgs.tmux];
+  test-liefern = scriptTest "liefern" ../tools "bash liefern.test.sh" [];
+  test-palette = scriptTest "palette" ../tools "bash palette.test.sh" [];
+  test-waybar = scriptTest "waybar" ../tools "bash waybar.test.sh" [];
+  test-bnet = scriptTest "bnet" ../tools/bnet "sh test_bnet.sh" [];
+  # hypr-cockpit is a home.file text; the test takes the built script.
+  test-hypr-cockpit = scriptTest "hypr-cockpit" ../tools ''
+    cp ${hyprCockpit} hypr-cockpit
+    chmod u+w hypr-cockpit
+    sed -i 's|/usr/bin/env|${env}|' hypr-cockpit
+    bash hypr-cockpit.test.sh hypr-cockpit
+  '' [];
+  test-netwatch = scriptTest "netwatch" (services + "/monitoring") "bash netwatch.test.sh" [];
+  test-aiia-stats = scriptTest "aiia-stats" (services + "/aiia-create") "bash stats.test.sh" [pkgs.redis pkgs.curl];
+  test-aiia-deploy-gate = scriptTest "aiia-deploy-gate" (services + "/aiia-create") "bash deploy-gate.test.sh" [];
+  test-aiia-deploy-root = scriptTest "aiia-deploy-root" (services + "/aiia-create") "bash deploy-root.test.sh" [];
+  test-memory-mirror = scriptTest "memory-mirror" (services + "/memory") "bash mirror.test.sh" [];
+  test-memory-index = scriptTest "memory-index" (services + "/memory") "bash index.test.sh" [];
+  test-memory-ui = scriptTest "memory-ui" (services + "/memory/ui") "for f in *.test.js; do node --test \"$f\"; done" [pkgs.nodejs];
+  test-bnet-router = scriptTest "bnet-router" (services + "/bnet") "python3 -m pytest -q test_router.py" [(pkgs.python3.withPackages (ps: [ps.pytest]))];
+  test-pong-api = scriptTest "pong-api" ../hosts/pong/api "python3 -I -m unittest discover -s ." [];
+  # pkt runs its unittest suite in checkPhase.
+  test-pkt = pkgs.callPackage ../pkgs/pkt {};
+}

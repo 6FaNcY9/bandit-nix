@@ -995,8 +995,8 @@ TMUX_CLIENTS="$((tm + 1)) $cc" probe $w1; [[ $rc -eq 1 ]]                # only 
 clients "$(cl $$ cockpit-log 3 1700 0)" "$(cl $w1 kitty 3 0 0)"
 [[ $(TMUX_CLIENTS="$tm $cc" lage --once) == "LAGE  w"* ]]
 # no tmux on PATH: the client's own binary answers, but lage runs it only when it is a tmux from the Nix store.
-# Here it is a copy of sh named tmux outside the store (it would run ./list-clients): never run, so no pane is found.
-cp "$(readlink -f /bin/sh)" "$t/exe/tmux"; printf 'touch ran\nprintf "%%s\\n" "$TMUX_CLIENTS"\n' >"$t/exe/list-clients"
+# Here it is a copy of bash named tmux outside the store (it would run ./list-clients): never run, so no pane is found.
+cp "$(readlink -f "$(command -v bash)")" "$t/exe/tmux"; printf 'touch ran\nprintf "%%s\\n" "$TMUX_CLIENTS"\n' >"$t/exe/list-clients"
 window "$t/exe/tmux" -c 'sleep 60; :'; tm=$child
 rc=0; out=$(cd "$t/exe" && TMUX_CLIENTS="$tm $cc" PATH=$t/none "$py" "$here/lage.py" --probe $wrapper 2>&1) || rc=$?
 [[ $rc -eq 1 && -z $out && ! -e $t/exe/ran ]]
