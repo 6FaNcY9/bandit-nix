@@ -21,7 +21,10 @@
 
   # A root key may only run its forced command, from a pinned address, without forwarding. lab-admin's
   # forced command is a logged root shell with a terminal (owner decision 2026-12-11, hosts/bandit-lab/lab-admin.nix).
-  rootKeyIsBound = key: lib.all (opt: lib.hasInfix opt key) [''from="'' ''command="'' "restrict"];
+  # Only the lab-admin wrapper may add pty (a comma never occurs in the key itself).
+  rootKeyIsBound = key:
+    lib.all (opt: lib.hasInfix opt key) [''from="'' ''command="'' "restrict"]
+    && (!(lib.hasInfix ",pty" key) || lib.hasInfix "-lab-admin-remote\",restrict,pty " key);
 
   checkHost = name: config:
     assert lib.assertMsg (!(lib.hasInfix "NOPASSWD" config.security.sudo.extraConfig))
