@@ -1,5 +1,6 @@
 {
   lib,
+  pkgs,
   repoConfig,
   ...
 }: {
@@ -117,9 +118,9 @@
   services.udev.extraRules = ''
     SUBSYSTEM=="usb", ATTR{idVendor}=="16d0", ATTR{idProduct}=="0753", TAG+="uaccess"
     SUBSYSTEM=="input", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c317", TAG+="uaccess"
-    # Corsair Virtuoso XT receiver/headset: headsetcontrol and HID reads without root
-    KERNEL=="hidraw*", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="0a6[34]", TAG+="uaccess"
   '';
+  # headsetcontrol's 70-headsets.rules: uaccess must run before 73-seat-late, extraRules lands in 99
+  services.udev.packages = [pkgs.headsetcontrol];
 
   # ── Programs ───────────────────────────────────────────────
   programs = {
