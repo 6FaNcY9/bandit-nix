@@ -27,6 +27,7 @@ in {
     ./services/lagebericht
     ./services/daten
     ./services/samples
+    ./services/sounds-share
     ./services/dns
     ./services/bnet
     "${craft}/minecraft"
