@@ -247,3 +247,12 @@ def test_llama_server_still_loading_is_skipped(lab):
     r, base = make_router([{"host": "albert-live", "kind": "pc", "llama": url, "models": ["g:12b"]}], lab)
     r.poll_once()
     assert call(base + "/v1/chat/completions", "POST", body={"model": "g:12b"})[1]["served_by"] == "bandit-lab"
+
+
+def test_openai_chat_without_stick_goes_to_idle_windows_pc(lab):
+    (srv, url), calls = fake_agent("slayer", models=("g:12b",))
+    r, base = make_router([{"host": "slayer", "kind": "pc", "agent": url}], lab)
+    r.poll_once()
+    assert call(base + "/v1/chat/completions", "POST", body={"model": "g:12b"})[1]["served_by"] == "slayer"
+    assert ("POST", "/ollama/v1/chat/completions") in calls
+    assert call(base + "/v1/chat/completions", "POST", body={"model": "other"})[1]["served_by"] == "bandit-lab"

@@ -128,11 +128,12 @@ in {
     {
       memory-summarise = {
         description = "Summarise session transcripts in the shared memory inbox";
-        after = ["memory.service"];
+        after = ["memory.service" "bnet-router.service"];
         path = [pkgs.coreutils pkgs.curl pkgs.jq pkgs.gawk pkgs.gnugrep];
         serviceConfig = {
           Type = "oneshot";
           User = username;
+          LoadCredential = "bnet-token:/etc/bnet/token"; # router token, readable only by this unit
           ExecStart = pkgs.writeShellScript "memory-summarise" (builtins.readFile ./summarise.sh);
         };
       };
