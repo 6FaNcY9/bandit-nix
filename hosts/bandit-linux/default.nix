@@ -145,7 +145,9 @@ in {
     services.udev.extraRules = lib.mkIf config.bandit.guest ''
       SUBSYSTEM=="block", KERNEL!="dm-*|loop*|zram*|ram*", PROGRAM="${onSsd} %k", RESULT=="foreign", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0", ENV{UDISKS_SYSTEM}="1"
     '';
-    services.lvm.enable = lib.mkIf config.bandit.guest (lib.mkForce false);
+    # LVM stays enabled (its udev rules carry the device-mapper rules cryptsetup waits on);
+    # only auto-activation of host volume groups is off.
+    environment.etc."lvm/lvm.conf".text = lib.mkIf config.bandit.guest "activation/auto_activation_volume_list = [ ]";
     services.fwupd.enable = lib.mkIf config.bandit.guest (lib.mkForce false);
     services.smartd.enable = lib.mkIf config.bandit.guest (lib.mkForce false);
   };
