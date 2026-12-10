@@ -165,10 +165,12 @@ in {
     # Selected rows: base00 on ochre is 3.9:1, so rows fill with base02 under
     # base05 and keep a focus-coloured edge where the toolkit can draw one.
     selectedFill = "base02";
+    # Grid lines of the wallpaper.
+    card = "3c3836";
     # The scheme's accents are fill colours (2-4:1 on base00); as text on dark
     # (terminal ANSI, bar states) the brighter Gruvbox siblings stand in.
     textOnDark = {
-      base03 = "928374";
+      base03 = "a89984";
       base08 = "fb4934";
       base09 = "fe8019";
       base0A = "d79921";
