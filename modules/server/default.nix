@@ -1,8 +1,4 @@
-{
-  lib,
-  pkgs,
-  ...
-}: {
+{pkgs, ...}: {
   imports = [
     ../options.nix
     ../system/sops.nix
@@ -89,7 +85,5 @@
     cores = 4;
   };
 
-  # Keep more generations than the laptop's 30d (core.nix): the auto-updater's
-  # rollback target must survive quiet periods with no deploys.
-  nix.gc.options = lib.mkForce "--delete-older-than 90d";
+  # Nix GC (daily, newest 5 system generations kept): hosts/bandit-lab/services/platz.
 }
