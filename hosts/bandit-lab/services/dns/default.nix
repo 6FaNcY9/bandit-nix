@@ -33,6 +33,11 @@ in {
         target = "postgres://blocky@/blocky?host=/run/postgresql&sslmode=disable";
         logRetentionDays = 7;
       };
+      # Home-LAN name for the lab's cable (owner 2026-12-11: PCs use names, not IPs). Slayer and Albert
+      # map their drives to \\bandit-lab.heim, so SMB goes straight over the LAN (113 vs. 107 MB/s via
+      # Tailscale); the MAC gate in services/sounds-share/lan.nix decides who gets in. mDNS .local did
+      # not resolve on the PCs. Off the home LAN this address is unreachable, so only those PCs use it.
+      customDNS.mapping."bandit-lab.heim" = "192.168.0.160";
       upstreams = {
         # parallel_best: each query goes to two upstreams, picked by their recent speed
         # and errors, and the first good answer wins.
