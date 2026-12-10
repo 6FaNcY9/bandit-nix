@@ -35,6 +35,8 @@ in {
     "/srv/containers/memory/data"
     "/srv/containers/memory-albert/data"
     "/srv/containers/memory-firma/data"
+    # New sounds dropped on the Eingang share (roh and sortiert can be copied again).
+    "/srv/sounds/eingang"
   ];
 
   # Consistent snapshots, taken just before restic reads the staging area.
