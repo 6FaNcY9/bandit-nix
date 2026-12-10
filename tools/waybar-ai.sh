@@ -13,9 +13,8 @@ jq -c --argjson now "${BAR_NOW:-$(date +%s)}" '
   def line($label; $o): "\($label) \($o.used_percentage | round) %"
     + (if $o.resets_at then " · reset in \(left($o.resets_at))" else "" end);
   ((.seven_day.used_percentage | numbers | round) // error("no weekly percentage")) as $p
-  | ($p / 10 | round | [., 0] | max | [., 10] | min) as $n
   | {
-      text: "AI \([range(10) | if . < $n then "▰" else "▱" end] | join("")) \($p)%",
+      text: "AI \($p)%",
       class: (if ($now - (.updated_at | ts)) > 600 then "stale"
         elif $p >= 95 then "crit" elif $p >= 80 then "warn" else "ok" end),
       tooltip: ([line("Woche"; .seven_day), (.five_hour | select(.used_percentage | numbers) | line("5 h"; .))] | join("\n"))

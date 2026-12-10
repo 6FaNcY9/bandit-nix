@@ -70,7 +70,7 @@ dns() { bash "$here/waybar-dns.sh"; }
 # --- waybar-ai: weekly limit from the claude-hud snapshot; BAR_NOW 1794880000 = 2026-11-17T01:46:40Z
 snap() { jq -n --argjson p "$1" --arg u "$2" '{updated_at:$u, five_hour:{used_percentage:12, resets_at:"2026-11-17T02:00:00Z"}, seven_day:{used_percentage:$p, resets_at:"2026-11-20T08:00:00Z"}}' >"$t/u.json"; }
 now=$(date -u -d @1794880000 +%FT%TZ)
-snap 68 "$now";  chk '.text == "AI ▰▰▰▰▰▰▰▱▱▱ 68%" and .class == "ok"' <<<"$(ai)"
+snap 68 "$now";  chk '.text == "AI 68%" and .class == "ok"' <<<"$(ai)"
 snap 80 "$now";  chk '.class == "warn"' <<<"$(ai)"
 snap 95 "$now";  chk '.class == "crit"' <<<"$(ai)"
 snap 68 "$(date -u -d @$((1794880000 - 601)) +%FT%TZ)"; chk '.class == "stale"' <<<"$(ai)"

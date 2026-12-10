@@ -1,6 +1,5 @@
 {
   config,
-  osConfig,
   pkgs,
   bandit,
   ...
@@ -199,19 +198,9 @@ in {
       margin-bottom = 0;
       margin-left = 0;
 
-      # Pipeline layout (mini-win mockup): host, workspaces, window count left; live values and the clock right.
-      modules-left = ["custom/host" "hyprland/workspaces" "hyprland/windowcount"];
-      modules-right = ["custom/agents" "custom/ai" "cpu" "memory" "network" "clock"];
-
-      "custom/host" = {
-        # An exec module so stream mode can hide the hostname; signal 8 redraws it at once.
-        exec = "${barStream}/bin/waybar-stream text ${osConfig.networking.hostName}";
-        return-type = "json";
-        interval = 5; # fallback if the signal is missed
-        signal = 8;
-        on-click = "${config.programs.rofi.package}/bin/rofi -show drun";
-        tooltip = false;
-      };
+      # Calm layout: workspaces left; agents (hidden when none), AI limit, cpu + mem and the time right. IPs live in the bottom bar.
+      modules-left = ["hyprland/workspaces"];
+      modules-right = ["custom/agents" "custom/ai" "cpu" "memory" "clock"];
 
       # Busy and waiting Claude sessions, counted by lage like its pane; click focuses the waiting one.
       "custom/agents" = {
@@ -248,36 +237,23 @@ in {
         on-click = "activate";
       };
 
-      "hyprland/windowcount" = {
-        format = "tiling · {} windows";
-        format-empty = "tiling · empty";
-        format-fullscreen = "fullscreen";
-      };
-
-      # Label dim, value bright, like the mockup; the bottom bar keeps its own copies with states.
+      # Icon dim, value bright; the bottom bar keeps its own copies with states.
       cpu = {
         interval = 5;
-        format = "cpu <span color='${colors.base05}'>{usage}%</span>";
+        format = "󰻠 <span color='${colors.base05}'>{usage}%</span>";
       };
 
       memory = {
         interval = 10;
-        format = "mem <span color='${colors.base05}'>{used:0.1f}/{total:0.0f} GB</span>";
-      };
-
-      network = {
-        interval = 10;
-        format = "net <span color='${colors.base05}'>{ipaddr}</span>";
-        format-disconnected = "net off";
-        tooltip-format = "{ifname} {ipaddr}/{cidr}";
-        on-click = "${bandit.workstation.homeDirectory}/.local/bin/net-menu";
+        format = "󰍛 <span color='${colors.base05}'>{percentage}%</span>";
+        tooltip-format = "{used:0.1f} / {total:0.0f} GB";
       };
 
       clock = {
-        # Date orange, time bold (styled below).
-        format = "{:%a %d.%m. <b>%H:%M</b>}";
+        # Time only, bold amber (styled below); the date sits in the tooltip.
+        format = "{:%H:%M}";
         interval = 10;
-        tooltip-format = "<tt>{calendar}</tt>";
+        tooltip-format = "{:%A %d.%m.%Y}\n<tt>{calendar}</tt>";
         calendar = {
           mode = "month";
           weeks-pos = "left";
@@ -540,7 +516,6 @@ in {
         padding: 4px 6px;
       }
 
-      #custom-host,
       #custom-agents,
       #custom-ai,
       #clock,
@@ -580,12 +555,6 @@ in {
         padding: 0 6px;
       }
 
-      #custom-host {
-        padding: 0 12px;
-        color: ${config.look.focusText};
-        border-left: 0;
-      }
-
       #workspaces {
         margin: 0;
         padding: 0;
@@ -612,17 +581,20 @@ in {
         font-weight: bold;
       }
 
-      #windowcount {
-        padding: 0 12px;
-        color: ${colors.base03};
+      /* Top bar: wide gaps instead of separators; cpu and mem sit close together as one group. */
+      window#waybar.top #workspaces,
+      window#waybar.top #custom-agents,
+      window#waybar.top #custom-ai {
+        padding: 0 18px;
+        border-left: 0;
       }
 
-      /* Top bar values: dim label, bright value (markup), a gap instead of separators. */
-      window#waybar.top #cpu,
-      window#waybar.top #memory,
-      window#waybar.top #network {
-        padding: 0 10px;
-        border-left: 0;
+      window#waybar.top #cpu {
+        padding: 0 6px 0 18px;
+      }
+
+      window#waybar.top #memory {
+        padding: 0 18px 0 6px;
       }
 
       window#waybar #workspaces button.urgent {
@@ -630,8 +602,9 @@ in {
       }
 
       #clock {
-        padding: 0 12px 0 10px;
+        padding: 0 16px 0 18px;
         color: ${config.look.text.base0A};
+        font-weight: bold;
         border-left: 0;
       }
 
