@@ -1,9 +1,11 @@
 {
+  config,
   pkgs,
   lib,
   ...
 }: let
   lua = lib.generators.mkLuaInline;
+  rgb = color: "rgb(${lib.removePrefix "#" color})";
   windowRule = spec: {_args = [spec];};
 
   startupCommands = [
@@ -143,6 +145,18 @@
       float = true;
       size = "1000 700";
       center = true;
+    }
+    # hyprbars effects (registered by the plugin, settings.nix loads it).
+    {
+      name = "title-focus";
+      match.focus = true;
+      "hyprbars:title_color" = rgb config.look.focusText;
+    }
+    {
+      # Tab groups already have the groupbar as their title line.
+      name = "title-group";
+      match.group = true;
+      "hyprbars:no_bar" = true;
     }
   ];
 in {

@@ -1,10 +1,15 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }: let
   colors = config.lib.stylix.colors.withHashtag;
   rgb = color: "rgb(${lib.removePrefix "#" color})";
+  # Same text size as Waybar (Stylix desktop size, pt -> px).
+  fontSize = builtins.floor (config.stylix.fonts.sizes.desktop * 4 / 3);
+  # One line height for the title strip and the groupbar.
+  stripHeight = builtins.floor (config.stylix.fonts.sizes.desktop * 4 / 3 * 1.5);
 in {
   # Stylix's Hyprland target is disabled in home/theme.nix; this module owns
   # the window-manager palette so each Hyprland color has one definition.
@@ -17,6 +22,8 @@ in {
     # Hyprland 0.57 removes the legacy .conf format. Keep Nix as the source of
     # truth while Home Manager renders the supported native Lua configuration.
     configType = "lua";
+    # Title strip on every window (official plugin, built for this Hyprland).
+    plugins = [pkgs.hyprlandPlugins.hyprbars];
 
     settings = {
       monitor = {
@@ -93,11 +100,10 @@ in {
           groupbar = {
             enabled = true;
             font_family = config.stylix.fonts.monospace.name;
-            # Same text size as Waybar (Stylix desktop size, pt -> px).
-            font_size = builtins.floor (config.stylix.fonts.sizes.desktop * 4 / 3);
+            font_size = fontSize;
             # Filled tabs: the active one is look.block (as the active workspace), the rest grey.
             gradients = true;
-            height = builtins.floor (config.stylix.fonts.sizes.desktop * 4 / 3 * 1.5);
+            height = stripHeight;
             indicator_height = 0;
             stacked = false;
             render_titles = true;
@@ -118,6 +124,20 @@ in {
               locked_inactive = rgb colors.base01;
             };
           };
+        };
+
+        # Focused title colour and the no-strip rule for groups: rules.nix.
+        plugin.hyprbars = {
+          bar_height = stripHeight;
+          bar_color = rgb colors.base01;
+          col.text = rgb colors.base04;
+          bar_text_font = config.stylix.fonts.monospace.name;
+          bar_text_size = fontSize;
+          bar_text_align = "left";
+          bar_padding = 10;
+          # The strip sits inside the window and the border wraps it.
+          bar_part_of_window = true;
+          bar_precedence_over_border = true;
         };
 
         misc = {
