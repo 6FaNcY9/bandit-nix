@@ -76,6 +76,7 @@ in {
     packages =
       [serenaMcp]
       ++ lib.optional desktop pkgs.playwright-driver
+      ++ lib.optional desktop pkgs.yazi # file pane of the werkbank (Mod+W)
       ++ [
         pkgs.python313
         pkgs.uv

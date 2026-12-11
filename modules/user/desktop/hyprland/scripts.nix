@@ -171,6 +171,50 @@ in {
           done
         '';
       };
+
+      # ─── Werkbank (Mod+W): pick a project, one kitty window: nvim | KI over Shell, tabs Git/Dateien/Tests ───
+      ".local/bin/werkbank" = {
+        executable = true;
+        text = ''
+          #!/usr/bin/env bash
+          set -euo pipefail
+          kitty=''${WERKBANK_KITTY:-${pkgs.kitty}/bin/kitty}
+          rofi=''${WERKBANK_ROFI:-rofi}
+          src=''${WERKBANK_SRC:-$HOME/src}
+          if [ $# -gt 0 ]; then
+            dir=$1
+          else
+            # Main checkouts only: a worktree's .git is a file.
+            name=$(for d in "$src"/*/; do if [ -d "$d.git" ]; then basename "$d"; fi; done | "$rofi" -dmenu -p Projekt) || exit 0
+            [ -n "$name" ] || exit 0
+            dir=$src/$name
+          fi
+          dir=$(realpath "$dir")
+          bin=$HOME/.local/bin
+          session="''${XDG_RUNTIME_DIR:-/tmp}/werkbank-$(basename "$dir").session"
+          # shortcut: kitty expands $VARS in the cd line, so a dir name with "$" breaks; rename such a dir.
+          cat >"$session" <<SESSION
+          new_tab Code
+          layout splits
+          cd $dir
+          launch --title Code --var werkbank=code nvim .
+          focus
+          launch --location=vsplit --bias=40 --title KI $bin/ki
+          launch --location=hsplit --title Shell ${pkgs.tmux}/bin/tmux new-session -A -s sicht
+          launch --location=hsplit --bias=5 --next-to=var:werkbank=code --title Lage $bin/lage-zeile
+          new_tab Git
+          cd $dir
+          launch ${pkgs.lazygit}/bin/lazygit
+          new_tab Dateien
+          cd $dir
+          launch ${pkgs.yazi}/bin/yazi
+          new_tab Tests
+          cd $dir
+          launch
+          SESSION
+          setsid -f "$kitty" --class werkbank --session "$session" >/dev/null 2>&1
+        '';
+      };
     };
 
     packages = [
