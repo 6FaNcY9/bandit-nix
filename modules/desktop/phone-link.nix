@@ -9,7 +9,7 @@
 }: let
   inherit (config.bandit.workstation) username phoneTailscaleIp;
   # slayerpc, Windows account vino (owner 2026-11-15); its key is bound to this address.
-  slayerTailscaleIp = "100.76.40.98";
+  slayerTailscaleIp = "100.76.40.99";
   # Not 22: Tailscale SSH answers there on the tailnet address and asks for a
   # browser check, which a phone script cannot pass.
   port = 2222;

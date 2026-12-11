@@ -16,7 +16,7 @@
     clients = [
       {
         hostname = "slayerpc";
-        ips = ["100.76.40.98"];
+        ips = ["100.76.40.99"];
         position = slayerSide;
         activate_on_startup = true;
       }
