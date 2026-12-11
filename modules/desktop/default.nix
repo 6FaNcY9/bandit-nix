@@ -6,6 +6,7 @@
     ./dev.nix
     ./phone-link.nix
     ./lan-mouse.nix
+    ./kdeconnect.nix
     ./gaming.nix
     ./security-tools.nix
     ./audio.nix

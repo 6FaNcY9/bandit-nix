@@ -17,6 +17,7 @@
     ./discord.nix
     ./phone-link.nix
     ./lan-mouse.nix
+    ./kdeconnect.nix
     ./keyring-unlock.nix
     ./keychron-laptop-kbd.nix
   ];
