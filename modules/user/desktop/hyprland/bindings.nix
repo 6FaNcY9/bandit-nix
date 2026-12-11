@@ -26,6 +26,18 @@
   brightnessctlBin = "${pkgs.brightnessctl}/bin/brightnessctl";
   playerctlBin = "${pkgs.playerctl}/bin/playerctl";
 
+  # Paste the clipboard into the focused window and press Enter.
+  # Ctrl+Shift+V instead of typing the text: kitty then uses bracketed paste, so a multi-line
+  # clipboard arrives as one block instead of one Enter (= one sent message) per line.
+  typeClipboard = pkgs.writeShellApplication {
+    name = "type-clipboard";
+    runtimeInputs = [pkgs.wl-clipboard pkgs.wtype];
+    text = ''
+      wl-paste --no-newline --type text >/dev/null || exit 0 # empty or non-text clipboard: do nothing
+      wtype -M ctrl -M shift -k v -m shift -m ctrl -s 150 -k Return
+    '';
+  };
+
   # ─── Directional focus (vim + arrows) ─────────────────
   directionalFocus = [
     (bind "${mod} + j" ''hl.dsp.focus({ direction = "left" })'' "focus window left")
@@ -101,6 +113,7 @@
     (execBinding "${mod} + d" "${config.programs.rofi.package}/bin/rofi -show drun" "app launcher (rofi)")
     (execBinding "${mod} + SPACE" "~/.local/bin/palette" "command palette")
     (execBinding "${mod} + SHIFT + v" "${pkgs.cliphist}/bin/cliphist list | ${config.programs.rofi.package}/bin/rofi -dmenu | ${pkgs.cliphist}/bin/cliphist decode | ${pkgs.wl-clipboard}/bin/wl-copy" "clipboard history picker")
+    (execBinding "${mod} + CTRL + v" "${typeClipboard}/bin/type-clipboard" "paste clipboard and press Enter")
   ];
 
   # ─── System ────────────────────────────────────────────
