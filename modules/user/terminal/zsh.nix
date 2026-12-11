@@ -107,6 +107,7 @@ in {
         bindkey '^[[1;5D' backward-word   # Ctrl+Left
         bindkey '^[[1;5C' forward-word    # Ctrl+Right
         bindkey '^[[3;5~' kill-word       # Ctrl+Delete
+        bindkey '^H' backward-kill-word   # Ctrl+Backspace (kitty sends ^H; plain Backspace is ^?)
         # fzf history widget (ctrl-r) — source only key-bindings, not completion
         # (completion is handled by fzf-tab loaded in completionInit above)
         [[ -f ${pkgs.fzf}/share/fzf/key-bindings.zsh ]] && source ${pkgs.fzf}/share/fzf/key-bindings.zsh
