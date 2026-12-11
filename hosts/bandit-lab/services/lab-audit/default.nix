@@ -18,6 +18,8 @@ in {
       [ $# -ge 1 ] || { echo "usage: lab-audit <script.py> [args...]" >&2; exit 2; }
       DEEPSEEK_API_KEY=$(cat ${keyFile})
       export DEEPSEEK_API_KEY
+      # uv's downloaded Pythons are generic-linux binaries that NixOS cannot run.
+      export UV_PYTHON=${pkgs.python3}/bin/python3 UV_PYTHON_DOWNLOADS=never
       exec ${pkgs.uv}/bin/uv run "$@"
     '')
   ];
