@@ -12,6 +12,9 @@
   slayerSide = "right";
 
   seed = (pkgs.formats.toml {}).generate "lan-mouse.toml" {
+    # The input-capture portal misreports the right edge on Hyprland
+    # ("no active client at this position"); layer-shell works.
+    capture_backend = "layer-shell";
     port = 4242;
     clients = [
       {
