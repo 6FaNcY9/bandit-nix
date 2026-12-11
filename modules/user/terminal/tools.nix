@@ -6,6 +6,8 @@
   ...
 }: let
   desktop = !(bandit.isPhone or false);
+  # Shared memory bridge (Basic Memory on bandit-lab): plain HTTPS MCP, so agents without an MCP client can read and write the notes.
+  bm = pkgs.writers.writePython3Bin "bm" {flakeIgnore = ["E501"];} (builtins.readFile ../../../tools/bm.py);
   serenaMcp = pkgs.writeShellApplication {
     name = "serena-mcp";
     text = ''
@@ -57,6 +59,12 @@ in {
         # Wire docker-compose as a Docker CLI plugin so `docker compose`
         # works with the rootless Docker daemon. User-level path keeps NixOS pure.
         ".config/docker/cli-plugins/docker-compose".source = "${pkgs.docker-compose}/bin/docker-compose";
+
+        # Shared memory bridge (tools/bm.py). force: the hand-placed copy from before the rebuild is replaced.
+        ".local/bin/bm" = {
+          source = "${bm}/bin/bm";
+          force = true;
+        };
       }
       // {
         # Serena's Rust backend only searches conventional user-local paths on

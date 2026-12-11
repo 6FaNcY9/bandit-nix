@@ -1,0 +1,187 @@
+"""bm - small stdio -> HTTPS bridge to the shared Basic Memory on bandit-lab.
+
+Same store, same MCP protocol that Claude Code uses through its MCP client;
+this is the plain-command equivalent for agents without an MCP client (DSH).
+
+  bm tools
+  bm call <tool> ['{"json":...}']
+  bm read <identifier> [--project P]
+  bm write <identifier> [--project P]      (markdown on stdin)
+  bm edit <identifier> <command> [--section S] [--project P]   (text on stdin)
+        commands: append (end of note), prepend, replace_section (whole section),
+        insert_after_section, insert_before_section, find_replace, set_metadata
+        `append --section S` is translated to insert_after_section.
+  bm search <query> [--project P]
+  bm list [path] [--project P]
+  bm context <identifier> [--project P]
+  bm projects [list|recent]
+
+Every command takes --store main|firma|albert (default main) and --project <name>.
+
+Stores (all on bandit-lab, reached over Tailscale):
+  main / vino  https://memory.tail7facc9.ts.net/mcp        private notes, all devices
+  firma        https://memory-firma.tail7facc9.ts.net/mcp  company (Albert, staff)
+  albert       https://memory-albert.tail7facc9.ts.net/mcp Albert's own store
+
+Env: BM_URL (overrides --store), BM_PROJECT (default main).
+No MCP client, no Claude needed: plain python3 + tailnet.
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+STORES = {
+    "main": "https://memory.tail7facc9.ts.net/mcp",
+    "vino": "https://memory.tail7facc9.ts.net/mcp",
+    "firma": "https://memory-firma.tail7facc9.ts.net/mcp",
+    "albert": "https://memory-albert.tail7facc9.ts.net/mcp",
+}
+URL = os.environ.get("BM_URL") or STORES["main"]
+PROJECT = os.environ.get("BM_PROJECT", "main")
+_session = None
+
+
+def _post(payload):
+    data = json.dumps(payload).encode()
+    req = urllib.request.Request(URL, data=data, method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Accept", "application/json, text/event-stream")
+    if _session and payload.get("method") != "initialize":
+        req.add_header("mcp-session-id", _session)
+    with urllib.request.urlopen(req, timeout=60) as res:
+        sid = res.headers.get("mcp-session-id")
+        if sid:
+            globals()["_session"] = sid
+        body = res.read().decode()
+    return body
+
+
+def _parse(body):
+    if "\ndata: " in "\n" + body:
+        out = None
+        for line in body.splitlines():
+            if line.startswith("data: "):
+                try:
+                    out = json.loads(line[6:])
+                except ValueError:
+                    pass
+        return out
+    return json.loads(body) if body.strip() else None
+
+
+def _init():
+    global _session
+    _session = None
+    _post({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "dsh-bm", "version": "1"}},
+    })
+    try:
+        _post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    except urllib.error.HTTPError:
+        pass
+
+
+def rpc(method, params, rid=2):
+    payload = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}
+    try:
+        _init()
+        return _parse(_post(payload))
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            _init()
+            return _parse(_post(payload))
+        raise
+
+
+def call(tool, arguments):
+    if tool in ("bm_read", "bm_write", "bm_edit", "bm_search", "bm_list",
+                "bm_context", "bm_find", "bm_move", "bm_delete"):
+        arguments.setdefault("project", PROJECT)
+    res = rpc("tools/call", {"name": tool, "arguments": arguments})
+    if not res:
+        sys.exit("bm: empty answer")
+    if "error" in res:
+        sys.exit("bm: %s" % res["error"].get("message", res["error"]))
+    result = res.get("result", {})
+    text = "\n".join(c.get("text", "") for c in result.get("content", [])
+                     if c.get("type") == "text")
+    print(text if text else json.dumps(result, indent=2))
+    if result.get("isError"):
+        sys.exit(1)
+
+
+def take(argv, flag):
+    if flag in argv:
+        i = argv.index(flag)
+        if i + 1 >= len(argv):
+            sys.exit("bm: %s needs a value" % flag)
+        value = argv[i + 1]
+        del argv[i:i + 2]
+        return value
+    return None
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    flag_project = take(argv, "--project")
+    if flag_project:
+        globals()["PROJECT"] = flag_project
+    store = take(argv, "--store") or take(argv, "-s")
+    if store:
+        if store not in STORES:
+            sys.exit("bm: unknown store %r (main, firma, albert)" % store)
+        globals()["URL"] = os.environ.get("BM_URL") or STORES[store]
+    section = take(argv, "--section")
+    cmd = argv[0]
+    args_rest = argv[1:]
+
+    if cmd == "tools":
+        res = rpc("tools/list", {})
+        for t in res["result"]["tools"]:
+            print("%-12s %s" % (t["name"], (t.get("description") or "").split("\n")[0][:90]))
+    elif cmd == "call":
+        if len(args_rest) < 1:
+            sys.exit("bm: call needs a tool name")
+        arguments = json.loads(args_rest[1]) if len(args_rest) > 1 else {}
+        call(args_rest[0], arguments)
+    elif cmd == "read":
+        call("bm_read", {"identifier": args_rest[0]})
+    elif cmd == "write":
+        call("bm_write", {"identifier": args_rest[0], "content": sys.stdin.read()})
+    elif cmd == "edit":
+        command = args_rest[1]
+        if section and command == "append":
+            command = "insert_after_section"
+        arguments = {"identifier": args_rest[0], "command": command,
+                     "content": sys.stdin.read()}
+        if section:
+            arguments["section"] = section
+        call("bm_edit", arguments)
+    elif cmd == "search":
+        call("bm_search", {"query": " ".join(args_rest)})
+    elif cmd == "find":
+        call("bm_find", {"name": " ".join(args_rest)})
+    elif cmd == "list":
+        call("bm_list", {"path": args_rest[0] if args_rest else "/"})
+    elif cmd == "context":
+        call("bm_context", {"identifier": args_rest[0]})
+    elif cmd in ("projects", "project"):
+        call("bm_project", {"command": args_rest[0] if args_rest else "list"})
+    else:
+        sys.exit("bm: unknown command %r (try: bm help)" % cmd)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except urllib.error.URLError as err:
+        sys.exit("bm: cannot reach %s (%s)" % (URL, err.reason))
+    except KeyboardInterrupt:
+        sys.exit(130)
