@@ -115,6 +115,13 @@
       idle_inhibit = "focus";
     }
     {
+      # Owner 2026-12-11: every game opens on workspace 4 (Steam, its games, Factorio, other launchers).
+      name = "games";
+      match.class = "^(steam|steam_app_.*|gamescope|com.factorio.Factorio|factorio|heroic|lutris)$";
+      workspace = "4";
+      idle_inhibit = "focus";
+    }
+    {
       # Started in the background; must not steal focus.
       name = "comms";
       match.class = "^(thunderbird|vesktop)$";
