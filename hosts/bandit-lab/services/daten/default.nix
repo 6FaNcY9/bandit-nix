@@ -18,6 +18,10 @@ in {
       PORT = "8484";
       APP_HOME_URL = "https://daten.${tailnet}";
       GRIST_DEFAULT_EMAIL = "owner@bandit-lab";
+      # Grist 1.7 holds a fresh installation behind /boot (API answers 503
+      # "not yet configured") until an admin types the boot key. Access is
+      # already limited by the tailnet grant, so declare it in service.
+      GRIST_IN_SERVICE = "true";
     };
     environmentFiles = [config.sops.templates."grist.env".path];
   };
