@@ -72,4 +72,26 @@ in {
   ];
 
   environment.systemPackages = [musikImport musikBeet];
+
+  # Weekly: YouTube Music likes (/var/lib/musik/musik-likes.tsv, copied from the laptop) against the library.
+  # Writes /srv/music/_playlists/Likes.m3u (Navidrome auto-imports playlists in the music folder)
+  # and fehlt.tsv/fehlt.html with shop search links. Manual run: systemctl start musik-likes.
+  systemd.services.musik-likes = {
+    description = "Build the Likes playlist from the beets library";
+    unitConfig.ConditionPathExists = "${stateDir}/musik-likes.tsv";
+    path = [musikBeet];
+    serviceConfig = {
+      Type = "oneshot";
+      User = username;
+      Group = "users";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${./musik_likes.py} ${stateDir}/musik-likes.tsv ${musicDir}/_playlists";
+    };
+  };
+  systemd.timers.musik-likes = {
+    wantedBy = ["timers.target"];
+    timerConfig = {
+      OnCalendar = "Mon 04:00";
+      Persistent = true;
+    };
+  };
 }
