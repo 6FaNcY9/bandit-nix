@@ -20,5 +20,6 @@
     ./firmware.nix
     ./users.nix
     ./health-check.nix
+    ./local-ai.nix # offline freecode tier: Ollama on 127.0.0.1:11435
   ];
 }
