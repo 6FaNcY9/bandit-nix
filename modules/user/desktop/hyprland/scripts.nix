@@ -147,6 +147,30 @@ in {
           exec freecode
         '';
       };
+
+      # The werkbank's one-line strip: newest finding on the newest lage board, open liefern entries.
+      ".local/bin/lage-zeile" = {
+        executable = true;
+        text = ''
+          #!/usr/bin/env bash
+          line() {
+            local board fund n
+            board=$(ls -t "$HOME"/.local/state/lage/*.md 2>/dev/null | head -1)
+            fund=$([ -n "$board" ] && sed -n '/^## Funde/,/^## /{/^- /p}' "$board" | tail -1 | sed 's/^- [0-9-]* [0-9:]* //')
+            if command -v liefern >/dev/null; then
+              n="$(liefern -n 2>/dev/null | grep -c '^[0-9]*\. ') offen"
+            else
+              n="–"
+            fi
+            echo "LAGE │ Fund: ''${fund:-–} │ liefern: $n │ Taste: lage = groß"
+          }
+          if [ "''${1:-}" = --once ]; then line; exit 0; fi
+          while :; do
+            printf '\033[H\033[2J%s' "$(line)"
+            sleep 10
+          done
+        '';
+      };
     };
 
     packages = [
