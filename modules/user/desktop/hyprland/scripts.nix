@@ -134,6 +134,19 @@ in {
           fi
         '';
       };
+
+      # ─── Werkbank (Mod+W): the KI pane runs Claude; when it is missing or fails, freecode on offer ───
+      ".local/bin/ki" = {
+        executable = true;
+        text = ''
+          #!/usr/bin/env bash
+          command -v claude >/dev/null && claude "$@" && exit 0
+          echo "Claude geht gerade nicht. Enter = freecode (privat, gratis), n = Ende"
+          read -r answer || exit 0
+          [ "$answer" = n ] && exit 0
+          exec freecode
+        '';
+      };
     };
 
     packages = [
