@@ -9,7 +9,7 @@
   ...
 }: let
   # Where slayerpc's screen stands, seen from the laptop: left | right | top | bottom.
-  slayerSide = "left";
+  slayerSide = "right";
 
   seed = (pkgs.formats.toml {}).generate "lan-mouse.toml" {
     port = 4242;
