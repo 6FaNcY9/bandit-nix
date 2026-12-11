@@ -76,6 +76,7 @@ add)
     if ((rc != 0)); then
       printf '\nSTOPP bei Nr. %d: %s\n   %s (%s)\n' "$i" "$satz" "$s" "$why"
       echo "   Die Ausgabe steht darüber: zeig sie Claude. $((n - i + 1)) bleiben in der Schlange; danach wieder: liefern"
+      read -r -p "   Enter schließt das Fenster. " _ || true
       exit 1
     fi
     stamp=$(date +%F-%H%M)

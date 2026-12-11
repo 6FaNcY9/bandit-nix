@@ -117,7 +117,7 @@ HOME=$t/none PICK='in Ordner' pal; grep -qx 'notify-send Palette Keine Ordner' "
 
 
 # Bandit rows and the window at the mouse (monitor 2256x1504 at scale 1.5 = 1504x1002 logical)
-PICK='Liefern' pal; grep -qx 'kitty --hold liefern' "$t/log"
+PICK='Liefern' pal; grep -qx 'kitty liefern' "$t/log"
 PICK='Was wartet' pal; grep -qx 'kitty --hold liefern -n' "$t/log"
 PICK='Lab-Shell' pal; grep -qx 'kitty ssh bandit-lab' "$t/log"
 PICK='Datenbank' pal; grep -qx 'xdg-open https://daten.tail7facc9.ts.net' "$t/log"

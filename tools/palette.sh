@@ -58,7 +58,7 @@ n=${n:-0}
 if ((n > 0)); then row "lage bar --focus" KI "Claude wartet: $n" "" "<span color=\"$warn\">Claude wartet: $n</span>"; else row "lage bar --focus" KI "Claude: nichts offen"; fi
 row hypr-cockpit KI Cockpit Super+C
 row folder KI "Claude in Ordner …"
-row "kitty --hold liefern" Bandit Liefern
+row "kitty liefern" Bandit Liefern
 row "kitty --hold liefern -n" Bandit "Was wartet in liefern"
 row "kitty ssh bandit-lab" Bandit "Lab-Shell"
 row "xdg-open https://musik-app.$tn" Bandit Musik
