@@ -6,6 +6,18 @@
 }: let
   # Service names live under the tailnet suffix, not under the host name.
   tailnet = pkgs.lib.removePrefix "bandit-lab." repoConfig.lab.tailnetFqdn;
+  # Feishin web loads settings.js (absent upstream, so a 404): preset and lock our Navidrome,
+  # so nobody has to type the server URL (owner 2026-12-11).
+  musikApp = pkgs.runCommand "feishin-web-bandit" {} ''
+    cp -r ${pkgs.feishin.override {webVersion = true;}}/. $out
+    chmod u+w $out
+    cat > $out/settings.js <<'EOF'
+    window.SERVER_URL = "https://musik.${tailnet}";
+    window.SERVER_NAME = "Bandit Musik";
+    window.SERVER_TYPE = "navidrome";
+    window.SERVER_LOCK = true;
+    EOF
+  '';
   # Lab web UIs as named Tailscale Services: https://<name>.<tailnet>.ts.net.
   # Services show up in the admin console, the name needs no port, and the
   # tag-based host (bandit-lab carries tag:lab, services use tag:lab-svc) is
@@ -24,7 +36,7 @@
     memory-firma = "http://127.0.0.1:8770"; # services/memory: shared company store, same front
     bnet = "http://127.0.0.1:47810"; # services/bnet: device list + Ollama routing (bearer token on top of the policy grant)
     musik = "http://127.0.0.1:4534"; # services/musik: Navidrome (own login)
-    musik-app = "${pkgs.feishin.override {webVersion = true;}}"; # Feishin web player (static files), talks to svc:musik from the browser
+    musik-app = "${musikApp}"; # Feishin web player (static files), talks to svc:musik from the browser
     daten = "http://127.0.0.1:8484"; # services/daten: Grist (no login of its own: the policy grant is the access control)
     samples = "http://127.0.0.1:8001"; # services/samples: Datasette, read-only (no login of its own: the policy grant is the access control)
   };
