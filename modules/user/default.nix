@@ -20,6 +20,7 @@
     ./editor
     ./terminal
     ./node.nix
+    ./deepseek.nix
   ];
 
   home = {

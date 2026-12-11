@@ -40,6 +40,10 @@ in {
         owner = username;
         mode = "0400";
       };
+      "deepseek_api_key" = {
+        owner = username;
+        mode = "0400";
+      };
       "cloudflare-api-key" = {
         owner = username;
         mode = "0400";
