@@ -15,6 +15,9 @@ this is the plain-command equivalent for agents without an MCP client (DSH).
   bm list [path] [--project P]
   bm context <identifier> [--project P]
   bm projects [list|recent]
+  bm man [page]
+
+Without arguments bm prints the open tasks from lagebild: nothing to remember.
 
 Every command takes --store main|firma|albert (default main) and --project <name>.
 
@@ -125,9 +128,32 @@ def take(argv, flag):
     return None
 
 
+def overview():
+    """No arguments: the open tasks, so the owner needs no command."""
+    arguments = {"identifier": "lagebild", "project": PROJECT}
+    res = rpc("tools/call", {"name": "bm_read", "arguments": arguments})
+    text = "\n".join(c.get("text", "") for c in res.get("result", {}).get("content", [])
+                     if c.get("type") == "text")
+    lines = text.splitlines()
+    section = []
+    grab = False
+    for line in lines:
+        if line.startswith("## "):
+            grab = "waiting" in line.lower() or "wartet" in line.lower()
+        if grab:
+            section.append(line)
+    shown = section or lines[:22]
+    print("\n".join(shown[:26]).strip())
+    print()
+    print("Tipp: bm read projects/<name> · bm search \"<wort>\" · bm -h zeigt alles")
+
+
 def main():
     argv = sys.argv[1:]
-    if not argv or argv[0] in ("-h", "--help", "help"):
+    if not argv:
+        overview()
+        return
+    if argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return
     flag_project = take(argv, "--project")
@@ -137,7 +163,7 @@ def main():
     if store:
         if store not in STORES:
             sys.exit("bm: unknown store %r (main, firma, albert)" % store)
-        globals()["URL"] = os.environ.get("BM_URL") or STORES[store]
+        globals()["URL"] = STORES[store]
     section = take(argv, "--section")
     cmd = argv[0]
     args_rest = argv[1:]
@@ -172,8 +198,14 @@ def main():
         call("bm_list", {"path": args_rest[0] if args_rest else "/"})
     elif cmd == "context":
         call("bm_context", {"identifier": args_rest[0]})
+    elif cmd == "man":
+        call("bm_man", {"page": args_rest[0]} if args_rest else {})
     elif cmd in ("projects", "project"):
-        call("bm_project", {"command": args_rest[0] if args_rest else "list"})
+        command = args_rest[0] if args_rest else "list"
+        arguments = {"command": command}
+        if command == "recent":
+            arguments["project"] = PROJECT
+        call("bm_project", arguments)
     else:
         sys.exit("bm: unknown command %r (try: bm help)" % cmd)
 

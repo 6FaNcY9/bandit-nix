@@ -65,6 +65,8 @@
       skip = [];
     }
   ];
+  # bm: read and write the stores from a plain shell, for agents without an MCP client (same tool as on the laptop).
+  bm = pkgs.writers.writePython3Bin "bm" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/bm.py);
   indexScript = pkgs.writeShellScript "memory-index-one" (builtins.readFile ./index.sh);
   forStores = f: lib.listToAttrs (map f stores);
   # vino's front only. A plain string: alejandra would strip the leading tabs of a nested '' string.
@@ -249,4 +251,7 @@ in {
       OnUnitActiveSec = "10min";
     };
   };
+
+  # bm reads and writes the stores without an MCP client: plain python3 plus the tailnet MCP endpoint.
+  environment.systemPackages = [bm];
 }
