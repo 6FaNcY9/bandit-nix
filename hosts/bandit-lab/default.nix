@@ -16,6 +16,7 @@ in {
     ./services/traefik
     ./services/tailnet-https.nix
     ./services/comfyui
+    ./services/lab-audit
     ./services/mrija-archive
     ./services/mrija-watch
     ./services/monitoring
