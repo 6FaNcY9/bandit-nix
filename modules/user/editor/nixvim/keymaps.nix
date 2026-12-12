@@ -1,126 +1,132 @@
 _: {
   # ─── Keymaps ──────────────────────────────────────────
+  # Short German descriptions: which-key shows them as a menu.
   programs.nixvim.keymaps = [
-    # General
+    # Simple keys, like in other programs
     {
-      mode = "n";
-      key = "<leader>e";
-      action = "<cmd>Neotree toggle<CR>";
-      options.desc = "Toggle file tree";
-    }
-    {
-      mode = "n";
-      key = "<leader>w";
+      mode = ["n" "i"];
+      key = "<C-s>";
       action = "<cmd>w<CR>";
-      options.desc = "Save";
+      options.desc = "Speichern";
     }
     {
       mode = "n";
-      key = "<leader>q";
+      key = "<C-p>";
+      action = "<cmd>Telescope find_files<CR>";
+      options.desc = "Datei suchen";
+    }
+    {
+      mode = "n";
+      key = "<C-f>";
+      action = "<cmd>Telescope live_grep<CR>";
+      options.desc = "Text in Dateien suchen";
+    }
+    {
+      mode = "n";
+      key = "<C-e>";
+      action = "<cmd>Oil<CR>";
+      options.desc = "Ordner zeigen";
+    }
+    {
+      mode = "n";
+      key = "<C-q>";
       action = "<cmd>q<CR>";
-      options.desc = "Quit";
-    }
-    {
-      mode = "n";
-      key = "<Esc>";
-      action = "<cmd>nohlsearch<CR>";
-      options.desc = "Clear search highlight";
-    }
-
-    # Buffers (shown as tabs by bufferline)
-    {
-      mode = "n";
-      key = "<S-l>";
-      action = "<cmd>BufferLineCycleNext<CR>";
-      options.desc = "Next buffer tab";
+      options.desc = "Fenster schließen";
     }
     {
       mode = "n";
       key = "<S-h>";
       action = "<cmd>BufferLineCyclePrev<CR>";
-      options.desc = "Previous buffer tab";
+      options.desc = "Tab links";
     }
     {
       mode = "n";
-      key = "<leader>bp";
-      action = "<cmd>BufferLinePick<CR>";
-      options.desc = "Pick buffer tab";
+      key = "<S-l>";
+      action = "<cmd>BufferLineCycleNext<CR>";
+      options.desc = "Tab rechts";
     }
     {
       mode = "n";
-      key = "<leader>bd";
+      key = "<leader>x";
       action = "<cmd>bdelete<CR>";
-      options.desc = "Close buffer tab";
+      options.desc = "Tab schließen";
     }
 
-    # Trouble
+    # Leader menu (Space)
     {
       mode = "n";
-      key = "<leader>tt";
-      action.__raw = ''function() require("trouble").toggle({ mode = "diagnostics" }) end'';
-      options.desc = "Toggle Trouble";
+      key = "<leader>f";
+      action = "<cmd>Telescope find_files<CR>";
+      options.desc = "Datei suchen";
     }
-
-    # Oil
+    {
+      mode = "n";
+      key = "<leader>/";
+      action = "<cmd>Telescope live_grep<CR>";
+      options.desc = "Text suchen";
+    }
+    {
+      mode = "n";
+      key = "<leader>b";
+      action = "<cmd>Telescope buffers<CR>";
+      options.desc = "Offene Dateien";
+    }
+    {
+      mode = "n";
+      key = "<leader>?";
+      action = "<cmd>Telescope keymaps<CR>";
+      options.desc = "Alle Tasten";
+    }
     {
       mode = "n";
       key = "-";
       action = "<cmd>Oil<CR>";
-      options.desc = "Open parent directory";
+      options.desc = "Ordner zeigen";
     }
     {
       mode = "n";
-      key = "<leader>o";
-      action = "<cmd>Oil --float<CR>";
-      options.desc = "Open Oil float";
+      key = "<Esc>";
+      action = "<cmd>nohlsearch<CR>";
+      options.desc = "Suche ausblenden";
     }
 
-    # Flash
-    {
-      mode = ["n" "x" "o"];
-      key = "s";
-      action.__raw = "function() require('flash').jump() end";
-      options.desc = "Flash jump";
-    }
-    {
-      mode = ["n" "x" "o"];
-      key = "S";
-      action.__raw = "function() require('flash').treesitter() end";
-      options.desc = "Flash treesitter";
-    }
-    {
-      mode = "o";
-      key = "r";
-      action.__raw = "function() require('flash').remote() end";
-      options.desc = "Flash remote";
-    }
-
-    # cheatsheet-nvim
+    # Code (LSP)
     {
       mode = "n";
-      key = "<leader>?";
-      action = "<cmd>Cheatsheet<CR>";
-      options.desc = "Open cheatsheet";
+      key = "gd";
+      action.__raw = "vim.lsp.buf.definition";
+      options.desc = "Zur Definition";
     }
-
-    # Lazygit
     {
       mode = "n";
-      key = "<leader>gg";
-      action = "<cmd>LazyGit<CR>";
-      options.desc = "Open Lazygit";
+      key = "<leader>r";
+      action.__raw = "vim.lsp.buf.rename";
+      options.desc = "Umbenennen";
+    }
+    {
+      mode = "n";
+      key = "<leader>a";
+      action.__raw = "vim.lsp.buf.code_action";
+      options.desc = "Code-Aktion";
     }
 
-    # Conform — manual format
+    # Reverse engineering: hex view through xxd, toggled back on the second press
     {
-      mode = ["n" "v"];
-      key = "<leader>cf";
+      mode = "n";
+      key = "<leader>h";
       action.__raw = ''
         function()
-          require("conform").format({ async = true, lsp_format = "fallback" })
+          if vim.b.hex then
+            vim.cmd("%!xxd -r")
+            vim.b.hex = false
+          else
+            vim.bo.binary = true
+            vim.cmd("%!xxd")
+            vim.b.hex = true
+          end
         end
       '';
-      options.desc = "Format buffer";
+      options.desc = "Hex-Ansicht an/aus";
     }
   ];
 }

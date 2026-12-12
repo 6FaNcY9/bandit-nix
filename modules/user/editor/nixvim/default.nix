@@ -6,11 +6,8 @@
   ...
 }: {
   imports = [
-    ./completion.nix
-    ./dap.nix
     ./keymaps.nix
     ./lsp.nix
-    ./lualine.nix
     ./plugins.nix
   ];
 
@@ -34,7 +31,9 @@
 
     opts = {
       number = true;
-      relativenumber = true;
+      relativenumber = false;
+      mouse = "a";
+      completeopt = "menuone,noselect,popup";
       signcolumn = "yes";
       cursorline = true;
       termguicolors = true;
@@ -60,15 +59,12 @@
       providers.wl-copy.enable = true;
     };
 
-    # ─── Custom Plugin Cheatsheet ──────────────────────────────────────────
-    extraPlugins = [
-      pkgs.vimPlugins.nvim-gdb
-      pkgs.vimPlugins.cheatsheet-nvim
-    ];
     extraConfigLua = ''
-      require('cheatsheet').setup({
-        bundled_cheatsheets = true,
-        bundled_plugin_cheatsheets = true,
+      -- Built-in LSP completion (Neovim 0.11+), no completion plugin.
+      vim.api.nvim_create_autocmd("LspAttach", {
+        callback = function(args)
+          vim.lsp.completion.enable(true, args.data.client_id, args.buf, { autotrigger = true })
+        end,
       })
 
       vim.api.nvim_create_autocmd({ "BufRead", "BufNewFile" }, {
@@ -92,13 +88,13 @@
     '';
 
     extraPackages = [
-      pkgs.bashdb
       # Formatters for conform-nvim
       pkgs.ruff
       pkgs.shfmt
       pkgs.stylua
-      pkgs.prettier
       pkgs.prettierd
+      # <leader>h hex view
+      pkgs.xxd
     ];
   };
 }
