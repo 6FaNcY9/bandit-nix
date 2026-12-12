@@ -9,7 +9,43 @@
   timeout = "${pkgs.coreutils}/bin/timeout";
   colors = config.lib.stylix.colors.withHashtag;
   inherit (config.look) focus text;
+  # Static rows for tmux, the browser and IntelliJ (their defaults or tools.nix), as [group keys desc].
+  staticRows = [
+    ["tmux" "Alt+T" "Neues Fenster"]
+    ["tmux" "Alt+W" "Fenster schließen"]
+    ["tmux" "Alt+← / Alt+→" "Fenster wechseln"]
+    ["tmux" "Alt+Enter" "Teilen rechts"]
+    ["tmux" "Alt+D" "Teilen unten"]
+    ["tmux" "Alt+O" "Nächster Teil"]
+    ["tmux" "Alt+↑ / Alt+↓" "Teil oben/unten"]
+    ["tmux" "Shift+Bild↑" "Zurückscrollen"]
+    ["tmux" "Strg+B dann [" "Scrollen (alt)"]
+    ["tmux" "Mausrad" "Scrollen"]
+    ["Browser" "Strg+T" "Neuer Tab"]
+    ["Browser" "Strg+W" "Tab zu"]
+    ["Browser" "Strg+Bild↑ / Bild↓" "Tab wechseln"]
+    ["Browser" "Strg+Shift+T" "Tab zurückholen"]
+    ["Browser" "Strg+L" "Adresszeile"]
+    ["Browser" "Strg+F" "Suchen"]
+    ["Browser" "Alt+←" "Zurück"]
+    ["Browser" "Strg+R" "Neu laden"]
+    ["Browser" "Strg+Plus / Minus / 0" "Zoom"]
+    ["IntelliJ" "Strg+Shift+A" "Aktion suchen"]
+    ["IntelliJ" "Shift Shift" "Überall suchen"]
+    ["IntelliJ" "Strg+E" "Zuletzt geöffnet"]
+    ["IntelliJ" "Alt+← / Alt+→" "Tab wechseln"]
+    ["IntelliJ" "Strg+F4" "Tab zu"]
+    ["IntelliJ" "Strg+S" "Speichern"]
+    ["IntelliJ" "Strg+/" "Kommentar an/aus"]
+    ["IntelliJ" "Alt+Enter" "Schnellhilfe"]
+    ["IntelliJ" "Strg+Alt+L" "Formatieren"]
+    ["IntelliJ" "Shift+F10" "Starten"]
+    ["IntelliJ" "F2" "Nächster Fehler"]
+  ];
 in {
+  home.file.".local/share/keybinds-menu/static.tsv".text =
+    pkgs.lib.concatMapStrings (r: pkgs.lib.concatStringsSep "\t" r + "\n") staticRows;
+
   # Searchable keybinding browser: Hyprland binds (generated from bindings.nix)
   # kitty keymap (live) and Neovim keymaps (headless nvim dump, cached) into one
   # rofi menu. Selecting an entry copies the key combo. Bound to SUPER+H, F1 and F2
@@ -143,8 +179,11 @@ in {
           | sed 's/kitty_mod+//' || true
       }
 
-      # ── Merge (Hyprland in group order, then Kitty, Neovim), show in rofi ──
-      mapfile -t rows < <({ hyprland_tsv; kitty_tsv; nvim_tsv; })
+      # tmux, browser, IntelliJ: static rows from keybinds-menu.nix.
+      static_tsv() { cat "$HOME/.local/share/keybinds-menu/static.tsv"; }
+
+      # ── Merge (Hyprland in group order, then Kitty, Neovim, static), show in rofi ──
+      mapfile -t rows < <({ hyprland_tsv; kitty_tsv; nvim_tsv; static_tsv; })
       if ((''${#rows[@]} == 0)); then
         ${notifySend} -a keybinds-menu "No keybindings found"
         exit 1

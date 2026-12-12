@@ -30,7 +30,25 @@ in {
     eza.enable = true;
     bat.enable = true;
     # claude-everywhere step 1: sessions that survive SSH drops (laptop only; the phone has Termux's).
-    tmux.enable = desktop;
+    tmux = {
+      enable = desktop;
+      mouse = true;
+      escapeTime = 10;
+      historyLimit = 10000;
+      # Same letters as kitty (Strg+Shift+…), here with Alt and no prefix. Prefix stays Strg+B.
+      extraConfig = ''
+        bind -n M-t new-window -c "#{pane_current_path}"
+        bind -n M-w confirm-before -p "Fenster schließen? (y/n)" kill-window
+        bind -n M-Left previous-window
+        bind -n M-Right next-window
+        bind -n M-Enter split-window -h -c "#{pane_current_path}"
+        bind -n M-d split-window -v -c "#{pane_current_path}"
+        bind -n M-o select-pane -t :.+
+        bind -n M-Up select-pane -U
+        bind -n M-Down select-pane -D
+        bind -n S-PageUp copy-mode -u
+      '';
+    };
 
     btop = {
       enable = true;

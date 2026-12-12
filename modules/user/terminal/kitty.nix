@@ -97,14 +97,16 @@ in {
       "ctrl+shift+left" = "previous_tab";
       "ctrl+shift+l" = "next_tab";
       "ctrl+shift+j" = "previous_tab";
+      # Like a browser
+      "ctrl+page_up" = "previous_tab";
+      "ctrl+page_down" = "next_tab";
 
       # Windows
       "ctrl+shift+enter" = "launch --location=vsplit --cwd=current";
-      # Austrian layout: \ [ ] need AltGr, so letters (d = down, o = other part).
+      # Austrian layout: \ [ ] need AltGr, so letters (d = down, o = other part, i = back).
       "ctrl+shift+d" = "launch --location=hsplit --cwd=current";
       "ctrl+shift+o" = "next_window";
-      "ctrl+shift+]" = "next_window";
-      "ctrl+shift+[" = "previous_window";
+      "ctrl+shift+i" = "previous_window";
 
       # Hints — open URLs / copy paths without mouse
       "ctrl+shift+e" = "open_url_with_hints";

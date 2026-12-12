@@ -45,6 +45,26 @@ _: {
       action = "<cmd>BufferLineCycleNext<CR>";
       options.desc = "Tab rechts";
     }
+    # Like kitty and the browser
+    {
+      mode = "n";
+      key = "<C-PageUp>";
+      action = "<cmd>BufferLineCyclePrev<CR>";
+      options.desc = "Tab links";
+    }
+    {
+      mode = "n";
+      key = "<C-PageDown>";
+      action = "<cmd>BufferLineCycleNext<CR>";
+      options.desc = "Tab rechts";
+    }
+    # Overrides the vim window prefix (Strg+W …) on purpose: browser habit wins.
+    {
+      mode = "n";
+      key = "<C-w>";
+      action = "<cmd>bdelete<CR>";
+      options.desc = "Tab schließen";
+    }
     {
       mode = "n";
       key = "<leader>x";
