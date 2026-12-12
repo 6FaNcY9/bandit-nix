@@ -12,6 +12,10 @@ mkdir -p "$v/projects" "$f/projects"
 # vino: a canary that must never reach firma's lagebild, plus a mirrored note.
 printf -- '---\ntitle: secret\nstatus: active\nrepo: ~/src/secret main\n---\n- [ ] CANARY-7f3 do the private thing (owner)\n' > "$v/projects/secret.md"
 printf -- '- [ ] mirrored step (owner)\n' > "$v/projects/bandit-craft.md"
+# Sensitive notes: only a neutral row; archiv/ is never read.
+printf -- '---\nstatus: active\nsensitive: "True"\nrepo: ~/src/SENS-REPO\n---\n## Stand\nSENS-BODY\n- [ ] SENS-TASK (owner, 2000-01-01)\n- [ ] SENS-CLAUDE (claude)\n' > "$v/projects/heikel.md"
+mkdir -p "$v/archiv"
+printf -- '- [ ] ARCHIV-TASK (owner, 2000-01-01)\n' > "$v/archiv/old.md"
 # firma: late human step, doing before open, claude steps, a long cell with | and [[links]].
 printf -- '---\ntitle: aiia\nrepo: "~/src/aiia-create main"\n---\n## Tasks\n- [ ] Draft reply (claude)\n- [ ] Answer the 5 delete questions (vino, Albert, 2000-01-02)\n- [/] Claude-side check (Claude Code, 2000-01-01)\n- [x] old done (owner, 2000-01-01)\n- [/] Ship the [[form]] | fix %s (owner)\n' "$(printf 'x%.0s' {1..100})" > "$f/projects/aiia.md"
 printf -- '---\nstatus: done\n---\n- [ ] DONE-HIDDEN (owner)\n' > "$f/projects/finished.md"
@@ -44,6 +48,8 @@ grep -q '^> Project notes: one `## Stand`' "$v/lagebild.md" || fail "format rule
 [[ $out != *DONE-HIDDEN* && $out != *"| finished |"* ]] || fail "done project shown"
 grep -q '^| resting | firma | paused | 1 | 0 | 0 | PAUSED-STEP |' "$v/lagebild.md" || fail "paused row"
 [[ $(sed -n '/^## Waiting/,/^## Projects/p' "$v/lagebild.md") != *PAUSED-STEP* ]] || fail "paused project waits for a human"
+grep -qx '| heikel | vino | active | - | - | - | (sensibel) | (sensibel) | - | [0-9-]* |' "$v/lagebild.md" || fail "sensitive row"
+[[ $(cat "$v/lagebild.md" "$v/.wartet.md") != *SENS-* && $(cat "$v/lagebild.md" "$v/.wartet.md") != *ARCHIV* ]] || fail "sensitive or archiv content listed"
 
 row=$(grep '^| aiia |' "$v/lagebild.md")
 IFS='|' read -r _ p s st o d l h c r ch _ <<< "$row"

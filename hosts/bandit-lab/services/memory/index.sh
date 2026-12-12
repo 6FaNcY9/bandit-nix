@@ -3,7 +3,8 @@
 # MEMORY_INDEX_SOURCES: space-separated name=/path pairs; the first must be DST
 # itself, so a store's lagebild only ever holds rows of stores listed for it.
 # MEMORY_INDEX_SKIP: note paths not read from the other sources (mirrored copies).
-# Reads only projects/*.md; the body has no timestamp, so an unchanged state
+# Reads only projects/*.md (never archiv/); a note with `sensitive: true` in its
+# front matter gets a neutral row, none of its tasks or repo. The body has no timestamp, so an unchanged state
 # rewrites nothing (temp file + cmp + mv, as mirror.sh).
 set -euo pipefail
 export LC_ALL=C.UTF-8 # cut cells by characters, not bytes
@@ -45,6 +46,7 @@ if ! gawk -v today="$(date +%F)" -v full="$tmp2" '
     k = sprintf("%06d\t%s\t%s\t%s", 999999 - late, 99999999 - gensub(/-/, "", "g", chg), proj, sto)
     w = htitle[1] != "" ? 1 : htitle[2] != "" ? 2 : 0
     c = ctitle[1] != "" ? 1 : ctitle[2] != "" ? 2 : 0
+    if (sens) { row[k] = "| " proj " | " sto " | " st " | - | - | - | (sensibel) | (sensibel) | - | " chg " |"; return }
     row[k] = "| " proj " | " sto " | " st " | " open " | " doing " | " late " | " \
       (w ? clean(htitle[w], 80) : "-") " | " (c ? clean(ctitle[c], 80) : "-") " | " clean(repo, 80) " | " chg " |"
     # Late first, then by due date (undated last), so a dated step is not cut by the top 10.
@@ -60,7 +62,7 @@ if ! gawk -v today="$(date +%F)" -v full="$tmp2" '
   BEGINFILE {
     flush()
     np = FILENAME != "/dev/null"; proj = FILENAME; sub(/.*\//, "", proj); sub(/\.md$/, "", proj)
-    sto = store; chg = changed; st = "active"; repo = "-"; fm = 0; open = doing = late = 0
+    sto = store; chg = changed; st = "active"; repo = "-"; fm = sens = 0; open = doing = late = 0
     split("", htitle); split("", ctitle); split("", hwho); split("", hdue); split("", hlate)
   }
   { sub(/\r$/, "") }
@@ -68,7 +70,9 @@ if ! gawk -v today="$(date +%F)" -v full="$tmp2" '
   fm && $0 == "---" { fm = 0; next }
   fm && /^status:/ { v = $0; sub(/^status:[ \t]*/, "", v); gsub(/["\047 \t\r]/, "", v); if (v ~ /^(active|paused|done)$/) st = v; next }
   fm && /^repo:/ { v = $0; sub(/^repo:[ \t]*/, "", v); gsub(/^["\047]|["\047\r]$/, "", v); if (v != "") repo = v; next }
+  fm && /^sensitive:/ { v = $0; sub(/^sensitive:[ \t]*/, "", v); gsub(/["\047 \t\r]/, "", v); if (tolower(v) == "true") sens = 1; next }
   fm { next }
+  sens { next }
   /^[ \t]*[-*] \[[ \/]\] ./ {
     box = substr($0, index($0, "[") + 1, 1); text = substr($0, index($0, "]") + 2)
     pri = box == "/" ? 1 : 2
