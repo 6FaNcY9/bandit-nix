@@ -190,6 +190,23 @@
       --print-out-paths \
       "$candidate#nixosConfigurations.bandit-lab.config.system.build.toplevel")"
 
+    # A new kernel or new kernel modules (NVIDIA userspace must match the loaded module) cannot be
+    # test-switched: its units fail, the run rolls back and marks the commit (2026-12-12). Select it
+    # for the next boot instead; the owner reboots (no automatic reboot, players may be online).
+    booted_system="$(readlink -f /run/booted-system)"
+    if [[ "$(readlink -f "$booted_system/kernel")" != "$(readlink -f "$candidate_system/kernel")" \
+      || "$(readlink -f "$booted_system/kernel-modules")" != "$(readlink -f "$candidate_system/kernel-modules")" ]]; then
+      # Already selected by an earlier run: do nothing until the reboot, so the hourly timer does not loop.
+      if [[ "$candidate_system" != "$previous_profile" ]]; then
+        rollback_needed=1
+        ${pkgs.nix}/bin/nix-env --profile /nix/var/nix/profiles/system --set "$candidate_system"
+        "$candidate_system/bin/switch-to-configuration" boot
+        rollback_needed=0
+      fi
+      echo "reboot needed to activate $after: new kernel or kernel modules, selected for the next boot (not activated now)"
+      exit 0
+    fi
+
     if [[ "$candidate_system" == "$current_system" && "$candidate_system" == "$previous_profile" ]]; then
       echo "Candidate is already running and selected for boot"
       "$candidate_system/sw/bin/bandit-lab-health"

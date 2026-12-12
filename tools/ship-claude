@@ -35,14 +35,17 @@ trap '((ok)) || git -C "$repo" worktree remove --force "$wt" 2>/dev/null' EXIT
 
 sign=(-S)
 ((dry)) && sign=()
-git -C "$wt" cherry-pick "${sign[@]}" "$@" >/dev/null
+# --empty=drop: a commit already on main (shipped before, re-signed) is skipped instead of failing
+git -C "$wt" cherry-pick --empty=drop "${sign[@]}" "$@" >/dev/null
+n=$(git -C "$wt" rev-list --count "$remote/main..HEAD")
+((n)) || { echo "already on main: nothing to ship"; exit 0; }
 
 if ((dry)); then
   echo "dry run: skipped signing, signature check and build"
 else
-  sig=$(git -C "$wt" log --show-signature -"$#" | grep -E "^commit|Good signature|BAD" || true)
+  sig=$(git -C "$wt" log --show-signature -"$n" | grep -E "^commit|Good signature|BAD" || true)
   echo "$sig"
-  [[ $(grep -c "Good signature" <<<"$sig") -eq $# ]] || { echo "every commit needs a good signature" >&2; exit 1; }
+  [[ $(grep -c "Good signature" <<<"$sig") -eq "$n" ]] || { echo "every commit needs a good signature" >&2; exit 1; }
   rev=$(git -C "$wt" rev-parse HEAD)
   # ref: the worktree is detached, and without one Nix warns that it cannot read HEAD; rev decides what is built
   nix build "git+file://$wt?rev=$rev&ref=main#nixosConfigurations.bandit-lab.config.system.build.toplevel" --no-link --no-update-lock-file
