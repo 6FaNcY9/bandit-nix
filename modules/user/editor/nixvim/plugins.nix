@@ -17,7 +17,13 @@ _: {
     # Bufferline — open files as clickable tabs at the top
     bufferline = {
       enable = true;
-      settings.options.diagnostics = "nvim_lsp";
+      settings.options = {
+        diagnostics = "nvim_lsp";
+        separator_style = "thin";
+        show_buffer_close_icons = false;
+        show_close_icon = false;
+        show_buffer_icons = false;
+      };
     };
 
     # Which-key — shows keybindings as you type
@@ -30,7 +36,15 @@ _: {
     };
 
     # Telescope — fuzzy finder
-    telescope.enable = true;
+    telescope = {
+      enable = true;
+      settings.defaults = {
+        layout_strategy = "horizontal";
+        layout_config.prompt_position = "top";
+        sorting_strategy = "ascending";
+        borderchars = ["─" "│" "─" "│" "╭" "╮" "╯" "╰"];
+      };
+    };
 
     # Oil — edit filesystem as a buffer
     oil = {

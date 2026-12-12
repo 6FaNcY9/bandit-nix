@@ -47,11 +47,16 @@
       updatetime = 250;
       timeoutlen = 300;
       undofile = true;
-      scrolloff = 8;
+      scrolloff = 5;
       splitright = true;
       splitbelow = true;
       autoread = true;
-      statusline = "%f %m%=Zeile %l/%L ";
+      winborder = "rounded";
+      fillchars = "eob: ";
+      smoothscroll = true;
+      laststatus = 3;
+      showmode = false; # the statusline shows the mode
+      statusline = "%!v:lua.Statusline()";
     };
 
     # ─── Clipboard Manager ──────────────────────────────────────────
@@ -140,6 +145,19 @@
         callback = function(args)
           if vim.b[args.buf].bigfile then vim.opt_local.foldmethod = "manual" end
         end,
+      })
+
+      -- Statusline: mode, file, [+], line. Theme colours only (PmenuSel as accent).
+      local modes = { n = "NORMAL", i = "EINFÜGEN", v = "MARKIEREN", V = "MARKIEREN", ["\22"] = "MARKIEREN", c = "BEFEHL" }
+      function Statusline()
+        local m = vim.api.nvim_get_mode().mode:sub(1, 1)
+        return "%#PmenuSel# " .. (modes[m] or m:upper()) .. " %#StatusLine# %f %m%=Zeile %l/%L "
+      end
+
+      vim.diagnostic.config({
+        virtual_text = { prefix = "●" },
+        float = { border = "rounded" },
+        severity_sort = true,
       })
     '';
 
