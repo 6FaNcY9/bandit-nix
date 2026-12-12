@@ -34,7 +34,8 @@ def executable(path, body):
 
 
 def scenario(source, failure="", already_active=False, history="fresh",
-             args=("apply",), expect="ok", env=None, failed_before=False):
+             args=("apply",), expect="ok", env=None, failed_before=False,
+             new_kernel=False, boot_selected=False):
     """history: how the deployed checkout relates to the remote tip.
     fresh      no checkout yet (the updater clones)
     ff         remote is one commit ahead of the checkout
@@ -43,6 +44,8 @@ def scenario(source, failure="", already_active=False, history="fresh",
     tagshadow  a tag named origin/main points at an off-main commit
     expect: ok | refused | usage | check-warns | manual-only | blocked
     failed_before: the remote tip is marked as a rolled-back candidate
+    new_kernel: the candidate has other kernel modules than the booted system
+    boot_selected: the candidate is already the boot profile (not running)
     """
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -79,14 +82,19 @@ def scenario(source, failure="", already_active=False, history="fresh",
         for system in (old, candidate):
             executable(system / "bin/switch-to-configuration", f'''
 echo "{system.name}:$1" >> "$FIXTURE/actions"
-ln -sfn {shlex.quote(str(system))} "$FIXTURE/current"
+[[ "$1" == boot ]] || ln -sfn {shlex.quote(str(system))} "$FIXTURE/current"
 if [[ "$FAILURE" == switch && "{system.name}:$1" == candidate:switch ]]; then exit 1; fi
 ''')
             executable(system / "sw/bin/bandit-lab-health", '''
 [[ "$FAILURE" != health ]]
 ''')
+            (system / "kernel").symlink_to(root / "kernel")
+            modules = "modules-new" if new_kernel and system == candidate else "modules"
+            (system / "kernel-modules").symlink_to(root / modules)
         current.symlink_to(candidate if already_active else old)
-        profile.symlink_to(candidate if already_active else old)
+        profile.symlink_to(candidate if already_active or boot_selected else old)
+        booted = root / "booted"
+        booted.symlink_to(candidate if already_active else old)
         commands = root / "commands"
         executable(commands / "git", f'''
 for arg in "$@"; do
@@ -109,6 +117,7 @@ ln -sfn "$4" "$2"
             "https://github.com/6FaNcY9/bandit-nix.git": str(remote),
             "/run/lab-update.lock": str(root / "lock"),
             "/run/current-system": str(current),
+            "/run/booted-system": str(booted),
             "/nix/var/nix/profiles/system": str(profile),
             "/var/lib/lab-update": str(root / "state"),
         }.items():
@@ -148,6 +157,16 @@ ln -sfn "$4" "$2"
             assert result.returncode != 0 and "rolled back (marker" in output, detail
             assert "build" not in actions and "switch" not in actions, detail
             assert marker.exists(), detail
+        elif expect == "reboot":
+            # Selected for the next boot only: no test switch, the running system and
+            # the mirror stay, and no marker (the hourly timer must not block it).
+            assert result.returncode == 0 and "reboot needed to activate" in output, detail
+            assert "candidate:test" not in actions and "candidate:switch" not in actions, detail
+            assert ("candidate:boot" in actions) != boot_selected, detail
+            assert current.resolve() == old and profile.resolve() == candidate, detail
+            if deployed:
+                assert git("rev-parse", "HEAD", repo=checkout) == deployed, detail
+            assert not marker.exists(), detail
         elif expect == "refused":
             assert result.returncode != 0 and f"Refusing {history} update" in output, detail
             # Refused before any signature check, build or activation, and the
@@ -215,3 +234,7 @@ scenario(source, history="tagshadow")
 # A rolled-back candidate is not tried again (the timer would restart the units hourly);
 # a new commit clears the block, and a successful run removes the marker.
 scenario(source, history="ff", failed_before=True, expect="blocked")
+# New kernel modules (NVIDIA, 2026-12-12) are selected for the next boot instead of a test switch
+# that would fail and roll back; a later run with the boot already selected does nothing.
+scenario(source, history="ff", new_kernel=True, expect="reboot")
+scenario(source, history="ff", new_kernel=True, boot_selected=True, expect="reboot")

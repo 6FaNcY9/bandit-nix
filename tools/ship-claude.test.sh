@@ -29,6 +29,13 @@ grep -q "^pushed: " <<<"$out"
 [[ $(git -C "$t/work" worktree list | wc -l) -eq 1 ]]   # and no worktree is left
 [[ $(cat "$t/work/f") == dirty ]]                       # work tree untouched
 
+# already on main (the shipped copy has another sha): success, nothing pushed, no worktree left
+before=$(git -C "$t/origin.git" rev-parse main)
+out=$("$here/ship-claude" --dry-run --deploy --repo "$t/work" "$sha")
+grep -q "^already on main" <<<"$out"
+[[ $(git -C "$t/origin.git" rev-parse main) == "$before" ]]
+[[ $(git -C "$t/work" worktree list | wc -l) -eq 1 ]]
+
 # bad sha: fails and leaves no worktree behind
 if "$here/ship-claude" --dry-run --repo "$t/work" deadbeef 2>/dev/null; then echo "bad sha accepted" >&2; exit 1; fi
 [[ $(git -C "$t/work" worktree list | wc -l) -eq 1 ]]
