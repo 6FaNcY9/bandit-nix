@@ -48,6 +48,11 @@ in {
         owner = username;
         mode = "0400";
       };
+      # Venice API (DeepSeek), read by ~/.local/bin/venice via VENICE_API_KEY.
+      "venice_api_key" = {
+        owner = username;
+        mode = "0400";
+      };
       # Bearer token for `nix run .#mcbots-worker` (same value as the lab's).
       "mcbots-worker-token" = {
         owner = username;

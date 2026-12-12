@@ -186,6 +186,11 @@ in {
           export CLOUDFLARE_API_TOKEN="$(< /run/secrets/cloudflare-api-key)"
         fi
 
+        # ── Venice API key from sops (venice CLI) ──
+        if [[ -r /run/secrets/venice_api_key ]]; then
+          export VENICE_API_KEY="$(< /run/secrets/venice_api_key)"
+        fi
+
         # ── Kimi Code — TokenRouter secondary model ───────────────
         export KIMI_CODE_EXPERIMENTAL_SECONDARY_MODEL=1
 
