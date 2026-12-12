@@ -87,6 +87,14 @@ in {
   # NixOS' NVIDIA module keys off this option even with no X server running; keep X disabled in server.nix.
   services.xserver.videoDrivers = ["nvidia"];
 
+  # Only the internal NVMe: the SanDisk Extreme's ASMedia bridge hangs ~60 s on smartd's NVMe
+  # passthrough (UAS abort + USB reset), smartd misses its start timeout and every switch fails.
+  # USB disks come and go, and a listed device that is missing would also stop smartd.
+  services.smartd = {
+    autodetect = false;
+    devices = [{device = "/dev/disk/by-id/nvme-Corsair_MP600_PRO_A5KUB337003WDU";}];
+  };
+
   # Use the current runtime path and avoid systemd's legacy /var/run warning.
   systemd.services.nvidia-persistenced.serviceConfig.PIDFile = lib.mkForce "/run/nvidia-persistenced/nvidia-persistenced.pid";
 
