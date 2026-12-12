@@ -55,7 +55,7 @@ _: {
     # Leader menu (Space)
     {
       mode = "n";
-      key = "<leader>f";
+      key = "<leader><leader>";
       action = "<cmd>Telescope find_files<CR>";
       options.desc = "Datei suchen";
     }
