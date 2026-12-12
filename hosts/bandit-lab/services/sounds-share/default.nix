@@ -7,7 +7,7 @@
 #   Sounds-Import /srv/sounds/roh       writable, only `sounds-import` (raw copies pushed by robocopy)
 #   Daten         /srv/daten            writable, user `sounds` (general lab drive L:, 2026-12-10;
 #                                       one user per server name, Windows refuses a second one: error 1219)
-# lan.nix opens SMB to Slayer and Albert on the home LAN (by MAC) and names the lab bandit-lab.local.
+# lan.nix opens SMB to Slayer and Albert on the home LAN by MAC, as bandit-lab.heim (services/dns).
 # Passwords are not in Nix: the owner's liefern script generates them on the lab into
 # /var/lib/sounds-share/<user>.pw (root 0600) and runs `smbpasswd -a`.
 # Undo: remove the import in hosts/bandit-lab/default.nix; data in /srv/sounds stays.

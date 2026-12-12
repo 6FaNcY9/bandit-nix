@@ -42,8 +42,8 @@ in
         && lib.hasInfix "iptables -A nixos-fw -s 10.250.77.0/29 -p tcp --dport 2586 -j nixos-fw-accept" fw.extraCommands
         && lib.length (lib.splitString "--dport 2586" fw.extraCommands) == 2))
   ) "ntfy must listen on loopback, or on all addresses with the firewall admitting port 2586 only from the mcbots subnet, and keep deny-all access";
-  # mrija-watch reuses the same two users on its own topic (services/ntfy, fb5b81a); no new users.
-  assert lib.assertMsg (lab.services.ntfy-sh.settings.auth-access == ["mcbots:mcbots:wo" "phone:mcbots:ro" "mcbots:mrija:wo" "phone:mrija:ro"]) "ntfy must grant only topic-scoped publisher and reader access";
+  # mrija-watch and handy-finden reuse the same two users on their own topics (services/ntfy); no new users.
+  assert lib.assertMsg (lab.services.ntfy-sh.settings.auth-access == ["mcbots:mcbots:wo" "phone:mcbots:ro" "mcbots:mrija:wo" "phone:mrija:ro" "mcbots:handy:wo" "phone:handy:ro"]) "ntfy must grant only topic-scoped publisher and reader access";
   assert lib.assertMsg (!lab.services.openssh.openFirewall) "sshd must not open the firewall globally; port 22 is allowed on tailscale0 only";
   # NixOS hands out automatic subuid ranges from 100000 without seeing pinned ones: only vino may
   # have one, so it cannot run into aiia-deploy's pinned range.
@@ -87,13 +87,14 @@ in
   assert lib.assertMsg (badPublished == []) "Container-published ports must bind 127.0.0.1 or ${tailnetIp}, never all interfaces: ${toString (map (x: "${x.name} ${x.p}") badPublished)}";
   assert lib.assertMsg (!(lib.any (lib.hasPrefix "ssh://") tunnelTargets)) "the public Cloudflare tunnel must not publish SSH (Tailscale is the admin path)";
   assert lib.assertMsg (fw.enable && !lab.networking.nftables.enable && fw.trustedInterfaces == ["lo"]) "the iptables firewall must be on, with no trusted interface besides lo (a trusted tailscale0 would open every port)";
-  # Lab drives over the home LAN (2026-12-10): the firewall admits SMB and mDNS from two PCs by MAC only
+  # Lab drives over the home LAN (2026-12-10): the firewall admits SMB from two PCs by MAC only
   # (slayer, albert; sounds-share/lan.nix); the /24 in `hosts allow` is defense in depth behind that gate.
   assert lib.assertMsg (sambaAllow == "127.0.0.1 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48 192.168.0.0/24" && lab.services.samba.settings.global."hosts deny" == "ALL") "Samba 'hosts allow' must be exactly loopback, the tailnet and the home /24 (gated by MAC in the firewall), and 'hosts deny' must be ALL";
-  assert lib.assertMsg (lib.all (p: lib.length (lanRules p) == 4 && lib.all (l: lib.any (m: lib.hasInfix "-m mac --mac-source ${m} " l) ["bc:fc:e7:06:32:55" "60:cf:84:cc:7d:2a"]) (lanRules p)) ["tcp --dport 445" "udp --dport 5353"]) "SMB 445 and mDNS 5353 may open beyond tailscale0 only for the MACs of slayer and albert (on enp44s0 and wlo1), never by address";
+  assert lib.assertMsg (lib.all (p: lib.length (lanRules p) == 4 && lib.all (l: lib.any (m: lib.hasInfix "-m mac --mac-source ${m} " l) ["bc:fc:e7:06:32:55" "60:cf:84:cc:7d:2a"]) (lanRules p)) ["tcp --dport 445"]) "SMB 445 may open beyond tailscale0 only for the MACs of slayer and albert (on enp44s0 and wlo1), never by address";
   assert lib.assertMsg (lab.services.samba.settings.Daten."valid users" == "sounds" && lab.services.samba.settings.Daten."guest ok" == "no") "share Daten must be for user sounds only, never guest";
   assert lib.assertMsg (lab.services.samba.settings.global."server smb encrypt" == "desired") "Samba must offer encryption (server smb encrypt = desired) now that SMB runs over the LAN";
-  assert lib.assertMsg (lab.services.avahi.settings.server.allow-interfaces == ["enp44s0"] && !lab.services.avahi.openFirewall && !lab.services.avahi.settings.server.use-ipv6) "avahi may announce bandit-lab.local on the cable (enp44s0) only, IPv4 only, without opening 5353 for everyone";
+  # The PCs reach the lab as bandit-lab.heim (blocky); mDNS .local never resolved there.
+  assert lib.assertMsg (!lab.services.avahi.enable) "avahi must stay off: the PCs use bandit-lab.heim, not .local";
   assert lib.assertMsg (lab.services.resolved.settings.Resolve.LLMNR == "false" && lab.services.resolved.settings.Resolve.MulticastDNS == "false") "LLMNR and mDNS must stay off on the server";
     pkgs.runCommand "lab-surface" {nativeBuildInputs = [pkgs.gnugrep pkgs.yq-go pkgs.python3 pkgs.bash pkgs.gnused lab.services.ntfy-sh.package];} ''
       python3 ${./ntfy-test.py} ${pkgs.writeText "ntfy-seed.sh" lab.systemd.services.ntfy-seed.script} ${lab.environment.etc."ntfy/server.yml".source}
