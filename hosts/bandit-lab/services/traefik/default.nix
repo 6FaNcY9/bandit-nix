@@ -53,7 +53,7 @@
     dynamicConfigOptions.http = {
       routers = {
         grafana = {
-          rule = "Host(`grafana.bandit-lab.mrija.org`)";
+          rule = "Host(`grafana.bandit-lab.mrija.org`) || Host(`grafana.atmosphaere.at`)";
           entryPoints = ["web"];
           service = "grafana";
         };
