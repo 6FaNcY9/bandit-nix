@@ -114,19 +114,28 @@ _: {
     {
       mode = "n";
       key = "<leader>h";
-      action.__raw = ''
-        function()
-          if vim.b.hex then
-            vim.cmd("%!xxd -r")
-            vim.b.hex = false
-          else
-            vim.bo.binary = true
-            vim.cmd("%!xxd")
-            vim.b.hex = true
-          end
-        end
-      '';
+      action.__raw = "function() HexToggle() end";
       options.desc = "Hex-Ansicht an/aus";
+    }
+
+    # Simple keys for everyone
+    {
+      mode = ["n" "i"];
+      key = "<C-z>";
+      action = "<cmd>undo<CR>";
+      options.desc = "Rückgängig";
+    }
+    {
+      mode = "n";
+      key = "<C-a>";
+      action = "ggVG";
+      options.desc = "Alles markieren";
+    }
+    {
+      mode = "x";
+      key = "<C-c>";
+      action = "y";
+      options.desc = "Kopieren";
     }
   ];
 }

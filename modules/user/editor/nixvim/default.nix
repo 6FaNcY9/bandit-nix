@@ -51,6 +51,7 @@
       splitright = true;
       splitbelow = true;
       autoread = true;
+      statusline = "%f %m%=Zeile %l/%L ";
     };
 
     # ─── Clipboard Manager ──────────────────────────────────────────
@@ -85,6 +86,61 @@
       end
       vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "CursorHold" }, { callback = checktime })
       vim.uv.new_timer():start(1000, 1000, vim.schedule_wrap(checktime))
+
+      -- Hex view through xxd (<leader>h); saving writes the real bytes back.
+      function HexToggle()
+        if vim.b.hex then
+          vim.cmd("silent %!xxd -r")
+          vim.b.hex = false
+        else
+          vim.bo.binary = true
+          vim.cmd("silent %!xxd")
+          vim.b.hex = true
+        end
+      end
+      vim.api.nvim_create_autocmd("BufWritePre", {
+        callback = function() if vim.b.hex then vim.cmd("silent %!xxd -r") end end,
+      })
+      vim.api.nvim_create_autocmd("BufWritePost", {
+        callback = function()
+          if vim.b.hex then
+            vim.cmd("silent %!xxd")
+            vim.bo.modified = false
+          end
+        end,
+      })
+
+      -- Binary files (NUL byte in the first 8 KB) open as hex. PDFs stay with pdfreader.
+      vim.api.nvim_create_autocmd("BufReadPost", {
+        callback = function(args)
+          vim.b.hex = false -- a (re)read always loads raw bytes
+          if args.file:lower():match("%.pdf$") then return end
+          local f = io.open(args.file, "rb")
+          if not f then return end
+          local head = f:read(8192) or ""
+          f:close()
+          if head:find("\0", 1, true) and head:sub(1, 4) ~= "%PDF" then
+            HexToggle()
+            vim.bo.modified = false
+          end
+        end,
+      })
+
+      -- Big files (decompiled code) stay fast: no treesitter (see plugins.nix), no folds, no swap.
+      -- shortcut: only file size counts, not very long lines; add a line-length check if those still lag.
+      vim.api.nvim_create_autocmd("BufReadPre", {
+        callback = function(args)
+          if vim.fn.getfsize(args.file) > 1024 * 1024 then
+            vim.b[args.buf].bigfile = true
+            vim.opt_local.swapfile = false
+          end
+        end,
+      })
+      vim.api.nvim_create_autocmd("BufReadPost", {
+        callback = function(args)
+          if vim.b[args.buf].bigfile then vim.opt_local.foldmethod = "manual" end
+        end,
+      })
     '';
 
     extraPackages = [

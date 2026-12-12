@@ -10,6 +10,8 @@ _: {
         highlight.enable = true;
         indent.enable = true;
       };
+      # Big files (set in default.nix) skip treesitter so they open fast.
+      highlight.disable.__raw = "function(_, buf) return vim.b[buf].bigfile end";
     };
 
     # Bufferline — open files as clickable tabs at the top
