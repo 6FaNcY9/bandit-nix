@@ -26,8 +26,9 @@
 
   # Masking a unit makes switch-to-configuration stop it; switching back unmasks
   # and starts it again through its target.
+  mc = config.bandit-lab.minecraft.enable;
   stopServices =
-    [
+    lib.optionals mc [
       # Minecraft, its bridges and the guild bot
       "minecraft-server-paper"
       "minecraft-server-velocity"
@@ -37,6 +38,8 @@
       "mc-bridge-rcon"
       "mc-bridge-rcon-sandbox"
       "discord-admin"
+    ]
+    ++ [
       # AI on the lab's GPU; albert-tunnel and slayer-tunnel stay, so albert's RTX 5080
       # and slayer's RTX 5070 can serve models in this mode (vino, 2026-11-24)
       "docker-ollama"
@@ -49,8 +52,8 @@
     # the bot hub and however many workers bandit-craft defines
     ++ lib.filter (lib.hasPrefix "docker-mcbots") (lib.attrNames config.systemd.services);
   # nix-minecraft's console sockets would start the servers again on any write
-  stopSockets = ["minecraft-server-paper" "minecraft-server-velocity"];
-  stopTimers = ["minecraft-backup" "werbung-bump" "werbung-members" "lab-update-apply"];
+  stopSockets = lib.optionals mc ["minecraft-server-paper" "minecraft-server-velocity"];
+  stopTimers = lib.optional mc "minecraft-backup" ++ ["werbung-bump" "werbung-members" "lab-update-apply"];
 
   mask = _: {enable = lib.mkForce false;};
 

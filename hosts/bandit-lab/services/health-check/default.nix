@@ -1,5 +1,6 @@
 {
   config,
+  lib,
   pkgs,
   ...
 }: let
@@ -89,9 +90,11 @@
       # The Minecraft map answers on loopback (warn only: a map problem must not
       # roll back an unrelated deployment; the game server itself is gated by its
       # systemd unit and Docker health state). Administration is the bots dashboard.
-      if ! curl --fail --silent --output /dev/null --connect-timeout 2 --max-time 5 "http://127.0.0.1:8100/"; then
-        echo "Warning: Minecraft map is not answering on 127.0.0.1:8100" >&2
-      fi
+      ${lib.optionalString config.bandit-lab.minecraft.enable ''
+        if ! curl --fail --silent --output /dev/null --connect-timeout 2 --max-time 5 "http://127.0.0.1:8100/"; then
+          echo "Warning: Minecraft map is not answering on 127.0.0.1:8100" >&2
+        fi
+      ''}
       container_healthy vaultwarden
       ready pg_isready -q -h /run/postgresql -t 3
       ready curl --fail --silent --show-error --output /dev/null --connect-timeout 2 --max-time 5 \

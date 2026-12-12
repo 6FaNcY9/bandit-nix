@@ -72,7 +72,7 @@ in {
       after = ["ntfy-seed.service"];
       serviceConfig.StateDirectoryMode = "0700";
     };
-    mcbots-seed = lib.mkIf config.bandit-lab.mcbots.enable {
+    mcbots-seed = lib.mkIf (config.bandit-lab.minecraft.enable && config.bandit-lab.mcbots.enable) {
       requires = ["ntfy-seed.service"];
       after = ["ntfy-seed.service"];
     };
@@ -104,7 +104,7 @@ in {
   # The Docker hub publishes to the gateway: host loopback is not its loopback, and the
   # tailnet address is firewalled off from the bridge (nothing reached the phone before).
   # Worker containers receive neither the ntfy token nor this environment file.
-  virtualisation.oci-containers.containers.mcbots = lib.mkIf config.bandit-lab.mcbots.enable {
+  virtualisation.oci-containers.containers.mcbots = lib.mkIf (config.bandit-lab.minecraft.enable && config.bandit-lab.mcbots.enable) {
     environment = {
       NTFY_URL = "http://${botsGateway}:${toString port}";
       NTFY_TOPIC = "mcbots";

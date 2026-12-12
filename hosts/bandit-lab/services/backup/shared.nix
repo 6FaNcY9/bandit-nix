@@ -4,6 +4,7 @@
 {
   pkgs,
   inputs,
+  mcEnabled, # config.bandit-lab.minecraft.enable: without the stack there is nothing to snapshot
 }: let
   podman = "${pkgs.podman}/bin/podman";
   sqlite = "${pkgs.sqlite}/bin/sqlite3";
@@ -16,7 +17,7 @@
   };
 in {
   # Run after the containers whose databases are dumped.
-  after = ["aiia-mysql.service" "aiia-create-redis.service" "vaultwarden.service" minecraft.unit];
+  after = ["aiia-mysql.service" "aiia-create-redis.service" "vaultwarden.service"] ++ pkgs.lib.optional mcEnabled minecraft.unit;
 
   paths = staging: [
     staging
@@ -86,6 +87,6 @@ in {
     # Minecraft: saves flushed and frozen while rsync copies the data
     # directory, then re-enabled (a plain copy of a live world is torn).
     # Runs last so a flush timeout cannot cancel the other dumps; it still fails the run instead of uploading an inconsistent world.
-    ${minecraft.env}${minecraftSnapshot} ${staging}/minecraft
+    ${pkgs.lib.optionalString mcEnabled "${minecraft.env}${minecraftSnapshot} ${staging}/minecraft"}
   '';
 }

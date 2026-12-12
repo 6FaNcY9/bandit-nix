@@ -87,7 +87,11 @@ mysql_image=mysql:8.4@sha256:b3b90af2a6552ae30c266fdb7d5dd55f3afb72404bb78d37fe8
 pg_image=${PG_IMAGE:?set PG_IMAGE to a locally loaded postgres:16 image pinned by digest}
 [[ "$pg_image" =~ ^postgres:16@sha256:[a-f0-9]{64}$ ]] || fail 'PG_IMAGE must be postgres:16 pinned by digest'
 mc_image=itzg/minecraft-server@sha256:769a826c340586e9d483a0eb6437b8e2c3611aea6a115ff072a2fe372d43e2be
-for image in "$mysql_image" "$pg_image" "$mc_image"; do docker image inspect "$image" >/dev/null 2>&1 || fail 'required drill image not loaded'; done
+world=$stage/minecraft
+# The backup snapshots the world only while the Minecraft stack is on (hosts/bandit-lab/default.nix minecraft).
+images=("$mysql_image" "$pg_image")
+[[ -d "$world" ]] && images+=("$mc_image")
+for image in "${images[@]}"; do docker image inspect "$image" >/dev/null 2>&1 || fail 'required drill image not loaded'; done
 mysql=$prefix-mysql
 pg=$prefix-postgres
 pg_admin=$prefix-admin
@@ -127,7 +131,10 @@ databases=$(docker exec "$pg" psql -U "$pg_admin" -d postgres -Atc "SELECT count
 # The lab instance holds no application database today (verified 2026-10-21); the clean import is the check.
 echo "PASS PostgreSQL import application databases=$databases"
 
-world=$stage/minecraft
+if [[ ! -d "$world" ]]; then
+  echo "PASS lab snapshot=$id SQLite, MySQL, PostgreSQL; SKIP Minecraft (not in this snapshot, stack switched off)"
+  exit
+fi
 test -f "$world/server.properties" || fail 'Minecraft snapshot missing'
 test -n "$(find "$world/world" -name '*.mca' -type f -print -quit)" || fail 'Minecraft region files missing'
 shopt -s nullglob

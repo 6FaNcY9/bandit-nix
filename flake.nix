@@ -175,7 +175,16 @@
         ];
       };
 
-    checks.${system} = {
+    checks.${system} = let
+      # The Minecraft contracts always evaluate the lab with the stack on, so they stay valid while
+      # hosts/bandit-lab/default.nix has it switched off (minecraft = false).
+      labWithMinecraft = let
+        lab = self.nixosConfigurations.bandit-lab;
+      in
+        if lab.config.bandit-lab.minecraft.enable
+        then lab.config
+        else (lab.extendModules {modules = [./hosts/bandit-lab/minecraft.nix];}).config;
+    in {
       security-lab-atomic = securityLab.config.system.build.atomicCheck;
       security-lab = let
         inherit (nixpkgs) lib;
@@ -255,7 +264,11 @@
       sops-isolation = import ./ci/sops-isolation.nix {
         inherit pkgs;
         inherit (nixpkgs) lib;
-        hosts = {inherit (self.nixosConfigurations) bandit bandit-lab;};
+        # With the stack on: its four lab.yaml keys stay in the file while Minecraft is switched off.
+        hosts = {
+          inherit (self.nixosConfigurations) bandit;
+          bandit-lab.config = labWithMinecraft;
+        };
       };
 
       lab-backup = import ./ci/lab-backup.nix {
@@ -304,13 +317,13 @@
         inherit pkgs repoConfig;
         craft = inputs.bandit-craft;
         inherit (nixpkgs) lib;
-        lab = self.nixosConfigurations.bandit-lab.config;
+        lab = labWithMinecraft;
       };
 
       lab-mcbots = import ./ci/lab-mcbots.nix {
         inherit pkgs repoConfig;
         inherit (nixpkgs) lib;
-        lab = self.nixosConfigurations.bandit-lab.config;
+        lab = labWithMinecraft;
       };
 
       lab-containers = import ./ci/lab-containers.nix {

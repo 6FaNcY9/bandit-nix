@@ -1,4 +1,9 @@
-{pkgs, ...}: let
+{
+  config,
+  pkgs,
+  ...
+}: let
+  mc = config.bandit-lab.minecraft.enable;
   # One instant query plus a threshold. noData is "Alerting" for series that must
   # exist (a missing unit metric must not sit green), "OK" where absence is healthy.
   rule = {
@@ -49,7 +54,7 @@
               conditions:
                 - evaluator: {type: ${op}, params: [${toString threshold}]}
     '');
-  backupUnits = suffix: builtins.concatStringsSep "|" (map (u: u + suffix) (import ./backup-units.nix));
+  backupUnits = suffix: builtins.concatStringsSep "|" (map (u: u + suffix) (import ./backup-units.nix mc));
   # Datasource + dashboard provider + alert rules, file-provisioned so the
   # stack is reproducible from a fresh volume. NOTE: the result must contain
   # real files (cp -L), not symlinkJoin/linkFarm links — Docker bind-mounts
@@ -300,7 +305,7 @@
         noData = "Alerting";
         window = 600;
       }}
-      ${rule {
+      ${pkgs.lib.optionalString mc (rule {
         uid = "bandit-lab-minecraft-down";
         title = "Minecraft or bot hub not active";
         for = "5m";
@@ -311,8 +316,8 @@
         op = "lt";
         threshold = 1;
         noData = "Alerting";
-      }}
-      ${rule {
+      })}
+      ${pkgs.lib.optionalString mc (rule {
         uid = "bandit-lab-minecraft-port-down";
         title = "Minecraft port probe failing";
         for = "3m";
@@ -322,7 +327,7 @@
         op = "lt";
         threshold = 1;
         noData = "Alerting";
-      }}
+      })}
       ${rule {
         uid = "bandit-lab-gpu-metrics-absent";
         title = "GPU metrics missing";

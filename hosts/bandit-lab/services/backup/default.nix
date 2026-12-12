@@ -16,7 +16,10 @@
 }: let
   cfg = config.bandit-lab.backups;
   staging = "/var/backup/restic-staging";
-  shared = import ./shared.nix {inherit pkgs inputs;};
+  shared = import ./shared.nix {
+    inherit pkgs inputs;
+    mcEnabled = config.bandit-lab.minecraft.enable;
+  };
   repositoryFile = config.sops.secrets."restic-repository".path;
   passwordFile = config.sops.secrets."restic-password".path;
   environmentFile = config.sops.templates."restic-s3.env".path;

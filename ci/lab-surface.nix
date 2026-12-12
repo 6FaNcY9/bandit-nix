@@ -67,7 +67,12 @@ in
     [(toString u.uid) "${toString (lib.head u.subUidRanges).startUid}-${toString ((lib.head u.subUidRanges).startUid + (lib.head u.subUidRanges).count - 1)}"]) "aiia-deploy must have one key bound to Albert's address, the gate and restrict, no groups, no sudo rule, and its uid and subuids must go through the aiia-deploy-out filter";
   assert lib.assertMsg (lib.all (p: lib.elem p fw.interfaces.tailscale0.allowedTCPPorts) [22 139 445]) "tailscale0 must allow SSH (22) and SMB (139, 445)";
   # Minecraft (phase 5.5): Velocity's game port and voice chat, on tailscale0 only; Paper and RCON stay off every list.
-  assert lib.assertMsg (lib.elem 25565 fw.interfaces.tailscale0.allowedTCPPorts && lib.elem 24454 fw.interfaces.tailscale0.allowedUDPPorts) "tailscale0 must allow Velocity (25565/tcp) and voice chat (24454/udp)";
+  # While the stack is switched off (hosts/bandit-lab/default.nix) both ports must be closed everywhere.
+  assert lib.assertMsg (
+    if lab.bandit-lab.minecraft.enable
+    then lib.elem 25565 fw.interfaces.tailscale0.allowedTCPPorts && lib.elem 24454 fw.interfaces.tailscale0.allowedUDPPorts
+    else !(lib.elem 25565 (fw.allowedTCPPorts ++ fw.interfaces.tailscale0.allowedTCPPorts) || lib.elem 24454 (fw.allowedUDPPorts ++ fw.interfaces.tailscale0.allowedUDPPorts) || lib.hasInfix "25565" fw.extraCommands)
+  ) "tailscale0 must allow Velocity (25565/tcp) and voice chat (24454/udp) while Minecraft is on, and nothing may open them while it is off";
   # Tailnet DNS (services/dns): Blocky answers on the tailnet address only, and port 53 opens on tailscale0 only.
   assert lib.assertMsg (lab.services.blocky.settings.ports.dns == "${tailnetIp}:53" && lib.elem 53 fw.interfaces.tailscale0.allowedUDPPorts && lib.elem 53 fw.interfaces.tailscale0.allowedTCPPorts) "Blocky must listen on ${tailnetIp}:53 only, with port 53 open on tailscale0";
   # Blocky's query log (owner request 2026-11-16): Postgres over the Unix socket, 7 days, no TCP listener.

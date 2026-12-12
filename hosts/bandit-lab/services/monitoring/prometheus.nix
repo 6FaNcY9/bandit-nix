@@ -68,13 +68,17 @@
         static_configs:
           - targets: ["localhost:9115"]
 
-      # Velocity on the host gateway of the proxy network (firewall rule in notify.nix).
+      # Velocity on the host gateway of the proxy network (firewall rule in notify.nix); no target while Minecraft is off.
       - job_name: blackbox-minecraft
         metrics_path: /probe
         params:
           module: [tcp_connect]
         static_configs:
-          - targets: ["${proxyGateway}:25565"]
+          - targets: ${
+      if config.bandit-lab.minecraft.enable
+      then ''["${proxyGateway}:25565"]''
+      else "[]"
+    }
         relabel_configs:
           - source_labels: [__address__]
             target_label: __param_target

@@ -9,7 +9,10 @@
   inputs,
   ...
 }: let
-  shared = import ./shared.nix {inherit pkgs inputs;};
+  shared = import ./shared.nix {
+    inherit pkgs inputs;
+    mcEnabled = config.bandit-lab.minecraft.enable;
+  };
   staging = "/var/backup/restic-staging-peer";
   secret = name: config.sops.secrets.${name}.path;
 in {

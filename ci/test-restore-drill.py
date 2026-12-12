@@ -32,8 +32,9 @@ if command == 'restic-peer':
             for p in [stage/'aiia/mysql.sql.gz',root/'var/backup/postgresql/all.sql.gz']:
                 p.parent.mkdir(parents=True,exist_ok=True)
                 with gzip.open(p,'wt') as f: f.write('CREATE TABLE fixture(x INT);')
-            w=stage/'minecraft'; (w/'world/region').mkdir(parents=True); (w/'plugins').mkdir()
-            for p in [w/'server.properties',w/'paper-fixture.jar',w/'world/region/r.0.0.mca']: p.write_text('fixture')
+            if mode!='no-minecraft':
+                w=stage/'minecraft'; (w/'world/region').mkdir(parents=True); (w/'plugins').mkdir()
+                for p in [w/'server.properties',w/'paper-fixture.jar',w/'world/region/r.0.0.mca']: p.write_text('fixture')
             if mode=='symlink': (stage/'escape').symlink_to('/srv/live')
             if mode in ['mrija-links','mrija-escape']:
                 box=stage/'mrija/mailboxes/admin'; box.mkdir(parents=True)
@@ -91,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='drill-fixture-') as temp:
         ('lab','mrija-links',True), ('lab','mrija-escape',False), ('lab','mrija-parent-escape',False),
         ('lab','import-failure',False), ('lab','empty-db',False), ('lab','pg-empty',True),
         ('lab','mc-timeout',False), ('lab','mc-error',False), ('lab','cleanup-failure',False),
-        ('lab','mc-exit',False), ('lab','signal',False), ('lab','no-memory',False),
+        ('lab','mc-exit',False), ('lab','signal',False), ('lab','no-memory',False), ('lab','no-minecraft',True),
     ]:
         root = base / f'{role}-{mode}'
         root.mkdir()
@@ -104,6 +105,8 @@ with tempfile.TemporaryDirectory(prefix='drill-fixture-') as temp:
             'PG_IMAGE':'postgres:16@sha256:'+'b'*64}
         result = subprocess.run(['bash',str(script),role],env=env,capture_output=True,text=True,timeout=30)
         assert (result.returncode == 0) == ok, (role,mode,result.stdout,result.stderr)
+        if mode == 'no-minecraft':
+            assert 'SKIP Minecraft' in result.stdout and 'minecraft' not in (state/'calls.jsonl').read_text(), result.stdout
         if mode == 'pg-empty':
             assert 'PASS PostgreSQL import application databases=0' in result.stdout, result.stdout
         if mode == 'cleanup-failure':
@@ -115,4 +118,4 @@ with tempfile.TemporaryDirectory(prefix='drill-fixture-') as temp:
             assert (state/'live-mrija/mailboxes/admin/maildir').is_symlink(), 'drill deleted through a symlinked parent'
         if role == 'laptop' or mode in ['wrong-host','restore-failure','symlink','mrija-escape','mrija-parent-escape','no-memory']:
             assert not (state/'calls.jsonl').exists(), 'Docker used before input checks'
-print('ok: 17 fixture cases; scratch/container cleanup, isolation, SIGTERM and failure propagation')
+print('ok: 18 fixture cases; scratch/container cleanup, isolation, SIGTERM and failure propagation')

@@ -7,60 +7,61 @@
   # Game and AI services from the bandit-craft input (github:6FaNcY9/bandit-craft), kept at their old
   # place in this list so the module order (and the system) did not change with the split.
   craft = "${inputs.bandit-craft}/hosts/bandit-lab/services";
+  # Minecraft stack (Paper, Velocity, sandbox, bots, Discord admin bot) off since 2026-12-12, data packed by
+  # tools/mc-archive.sh. Back on: restore the archive first (see that script's header), then set true.
+  minecraft = false;
 in {
-  imports = [
-    ./hardware.nix
-    ./services/cockpit-theme
-    ./wan.nix
-    ./services/webhost
-    ./services/traefik
-    ./services/tailnet-https.nix
-    ./services/comfyui
-    ./services/lab-audit
-    ./services/mrija-archive
-    ./services/mrija-watch
-    ./services/monitoring
-    ./services/beszel
-    ./services/vaultwarden
-    ./services/memory
-    ./services/musik
-    ./services/musik-suche
-    ./services/lagebericht
-    ./services/labdash
-    ./services/platz
-    ./services/daten
-    ./services/samples
-    ./services/sounds-share
-    ./services/dns
-    ./services/bnet
-    "${craft}/minecraft"
-    "${craft}/minecraft/sandbox.nix"
-    "${craft}/minecraft/nix-minecraft.nix"
-    "${craft}/mcbots"
-    ./services/artex
-    ./services/ntfy
-    ./services/guest-box
-    ./services/werbung-watch
-    ./services/angie-watch
-    ./services/wohnung
-    ./services/mail-archiv
-    "${craft}/ollama"
-    "${craft}/llamacpp"
-    inputs.bandit-cluster.nixosModules.master
-    "${craft}/discord-admin"
-    ./power.nix
-    ./services/aiia
-    ./services/aiia-create
-    ./services/auto-rebuild
-    ./lab-admin.nix
-    ./services/crowdsec
-    ./services/health-check
-    ./services/backup
-    ./services/remote-desktop
-    ./services/bugbounty
-    # Sideloading is on hold (cable/hardware issues) — services/anisette stays
-    # in the repo but is not imported, so the service is not installed.
-  ];
+  imports =
+    [
+      ./hardware.nix
+      ./services/cockpit-theme
+      ./wan.nix
+      ./services/webhost
+      ./services/traefik
+      ./services/tailnet-https.nix
+      ./services/comfyui
+      ./services/lab-audit
+      ./services/mrija-archive
+      ./services/mrija-watch
+      ./services/monitoring
+      ./services/beszel
+      ./services/vaultwarden
+      ./services/memory
+      ./services/musik
+      ./services/musik-suche
+      ./services/lagebericht
+      ./services/labdash
+      ./services/platz
+      ./services/daten
+      ./services/samples
+      ./services/sounds-share
+      ./services/dns
+      ./services/bnet
+      ./services/artex
+      ./services/ntfy
+      ./services/guest-box
+      ./services/werbung-watch
+      ./services/angie-watch
+      ./services/wohnung
+      ./services/mail-archiv
+      "${craft}/ollama"
+      "${craft}/llamacpp"
+      inputs.bandit-cluster.nixosModules.master
+      ./power.nix
+      ./services/aiia
+      ./services/aiia-create
+      ./services/auto-rebuild
+      ./lab-admin.nix
+      ./services/crowdsec
+      ./services/health-check
+      ./services/backup
+      ./services/remote-desktop
+      ./services/bugbounty
+      # Sideloading is on hold (cable/hardware issues) — services/anisette stays
+      # in the repo but is not imported, so the service is not installed.
+      {options.bandit-lab.minecraft.enable = lib.mkEnableOption "the Minecraft stack (set by ./minecraft.nix)";}
+    ]
+    ++ lib.optional minecraft ./minecraft.nix;
 
   networking.hostName = "bandit-lab";
 
