@@ -6,10 +6,11 @@
 #   wt sweep [--apply] [--base REF]   remove every done branch and its worktree; without --apply only say what would go
 #   wt restore NAME                   bring a swept branch back from the newest refs/archive/<date>/NAME
 # BASE and REF default to origin/main, else origin/HEAD, else the main checkout's HEAD.
-# States: done = nothing of its own left (ancestor of the base, or every commit patch-equal on it: git cherry);
+# States: done = nothing of its own left (ancestor of the base, every commit patch-equal on it: git cherry, or
+# merging it into the base changes nothing: git merge-tree, which also catches squash merges);
 # open N = N commits the base does not have; new = never got a commit (kept, so a worktree somebody just made is
 # not swept under them); dirty = its worktree has uncommitted or untracked files.
-# sweep never forces. The tip of every removed branch stays as refs/archive/<date>/<branch> (a detached worktree:
+# sweep lists the open branches (to merge or drop by hand) and never forces. The tip of every removed branch stays as refs/archive/<date>/<branch> (a detached worktree:
 # .../detached/<dirname>), the worktree goes with a plain "git worktree remove" (ignored files in it go too).
 # Kept: the base branch, the main checkout, dirty or locked worktrees, worktrees a running process stands in,
 # detached worktrees with own commits.
@@ -58,7 +59,10 @@ state() {
     return
   fi
   own=$(git cherry "$base" "$1" | grep -c '^+' || true)
-  if ((own)); then echo "open $own"; else echo "done"; fi
+  # git cherry misses squash merges: a merge whose tree is the base's own tree brings nothing new
+  if ((own)) && [[ $(git merge-tree --write-tree "$base" "$1" 2>/dev/null) != "$(git rev-parse "$base^{tree}")" ]]; then
+    echo "open $own"
+  else echo "done"; fi
 }
 
 declare -A WT=() LOCKED=() # branch -> worktree path; path -> 1
@@ -171,7 +175,10 @@ sweep)
       case $(state "refs/heads/$b" "$b") in
       "done") remove "$b" "$(git rev-parse "refs/heads/$b")" "refs/archive/$day/$b" "$wt" "$b" ;;
       new) new=$((new + 1)) ;;
-      *) open=$((open + 1)) ;;
+      open*)
+        echo "open  $b  $wt"
+        open=$((open + 1))
+        ;;
       esac
     fi
   done < <(branches)
