@@ -17,8 +17,9 @@ _: {
       freeMemKillThreshold = 8;
       freeSwapKillThreshold = 8;
       # Kill the actual runaway process, not a smaller process with a higher
-      # kernel OOM score.
-      extraArgs = ["--sort-by-rss"];
+      # kernel OOM score. --avoid ranks the Minecraft JVM 3 GiB smaller, so a
+      # big browser tab dies before the game; java is still killable last.
+      extraArgs = ["--sort-by-rss" "--avoid" "^java"];
     };
     power-profiles-daemon.enable = true;
     fstrim.enable = true;
