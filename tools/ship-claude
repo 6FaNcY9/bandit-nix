@@ -5,8 +5,10 @@
 # (re-signed with your GPG key), checks the signature, builds the committed
 # bandit-lab revision, then PRINTS the push line and stops: a push to main
 # deploys to the lab within the hour. With --deploy (you ask for the deploy by
-# typing it) it pushes itself once all that passed, removes the worktree and
-# runs lab-apply (finger); a refused push keeps the worktree. The dirty tree in
+# typing it) it pushes itself once all that passed, removes the worktree, sweeps
+# the branches that are now on main together with their clean worktrees
+# (tools/wt sweep --apply; back with: wt restore NAME) and runs lab-apply
+# (finger); a refused push keeps the worktree. The dirty tree in
 # --repo cannot leak in because nothing is read from it but the object database.
 # --dry-run skips signing, the signature check, the build and lab-apply (for tests).
 set -euo pipefail
@@ -57,6 +59,10 @@ if ((deploy)); then
   git -C "$wt" push "$remote" HEAD:main
   echo "pushed: $(git -C "$wt" rev-parse --short HEAD) to $remote/main"
   git -C "$repo" worktree remove "$wt"
+  # Shipped branches and their clean worktrees go by default. A worktree somebody stands in (often --repo itself)
+  # is skipped and goes with the next sweep. A failed sweep never fails the ship.
+  (cd "$repo" && exec "$(dirname "$(realpath "$0")")/wt" sweep --apply --base "$remote/main") ||
+    echo "warning: wt sweep failed; the ship is done, run it by hand: wt sweep" >&2
   ((dry)) && exit 0
   command -v lab-apply >/dev/null || { echo "no lab-apply here: the hourly timer deploys it" >&2; exit 0; }
   # The finger prompt comes after the build, a minute or more after the start, and timed out three times while the
