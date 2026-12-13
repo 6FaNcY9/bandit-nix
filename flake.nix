@@ -400,6 +400,14 @@
         touch "$out"
       '';
 
+      # tools/wt against throw-away repos (new, list, sweep, restore); the test looks for wt next to itself.
+      wt = pkgs.runCommand "wt-test" {nativeBuildInputs = [pkgs.git];} ''
+        cp ${./tools/wt} wt
+        cp ${./tools/wt.test.sh} wt.test.sh
+        bash wt.test.sh
+        touch "$out"
+      '';
+
       dotdir-tools = import ./ci/dotdir-tools.nix {
         inherit pkgs;
         inherit (nixpkgs) lib;
