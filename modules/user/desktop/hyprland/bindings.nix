@@ -119,7 +119,7 @@
   # ─── System ────────────────────────────────────────────
   systemBindings = [
     (execBinding "${mod} + SHIFT + c" "hyprctl reload" "reload Hyprland config")
-    (execBinding "${mod} + c" "~/.local/bin/hypr-cockpit" "cockpit: master + log on/off")
+    (execBinding "${mod} + c" "~/.local/bin/cockpit" "cockpit: one tmux window, Claude + lage + zeig shell")
     (execBinding "${mod} + w" "~/.local/bin/werkbank" "werkbank: dev window for a project")
     (execBinding "${mod} + SHIFT + b" "~/.local/bin/cockpit-browser" "cockpit browser (own profile, DevTools :9222)")
     (bind "${mod} + r" ''hl.dsp.submap("resize")'' "enter resize mode")

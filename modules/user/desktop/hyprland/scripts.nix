@@ -62,6 +62,35 @@ in {
         '';
       };
 
+      # ─── Cockpit (Mod+C): one kitty, one tmux window like Claude Desktop: Claude large, lage narrow at the right,
+      # below the full-width shell of zeig (session "sicht", window "zeig"; zeig types into its {bottom} pane) ───
+      ".local/bin/cockpit" = {
+        executable = true;
+        text = ''
+          #!/usr/bin/env bash
+          set -euo pipefail
+          tmux=${pkgs.tmux}/bin/tmux
+          addr=$(hyprctl clients -j | ${pkgs.jq}/bin/jq -r 'first(.[] | select(.class == "cockpit") | .address) // empty')
+          if [ -n "$addr" ]; then
+            hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null
+            exit 0
+          fi
+          s=sicht
+          $tmux has-session -t $s 2>/dev/null || $tmux new-session -d -s $s -x 200 -y 50
+          $tmux list-windows -t $s -F "#W" | grep -qx zeig || $tmux new-window -d -t $s -n zeig
+          # shortcut: only a one-pane zeig window gets Claude and lage; with one of them closed, close the other too.
+          if [ "$($tmux display -p -t $s:zeig '#{window_panes}')" = 1 ]; then
+            shell=$($tmux display -p -t $s:zeig '#{pane_id}')
+            # The tmux server may have been started from a Claude session (zeig): its CLAUDECODE must not reach this Claude.
+            claude=$($tmux split-window -d -b -v -l 75% -c "$HOME" -t "$shell" -P -F '#{pane_id}' "env -u CLAUDECODE $HOME/.local/bin/ki")
+            $tmux split-window -d -h -l 30% -t "$claude" ${lage}/bin/lage
+            $tmux select-pane -t "$claude"
+          fi
+          $tmux select-window -t $s:zeig
+          setsid -f ${pkgs.kitty}/bin/kitty --class cockpit $tmux attach -t $s >/dev/null 2>&1
+        '';
+      };
+
       ".local/bin/lage".source = "${lage}/bin/lage";
       # The owner's deploy queue (tools/liefern). force: a hand-placed copy from before the rebuild is replaced.
       ".local/bin/liefern" = {
