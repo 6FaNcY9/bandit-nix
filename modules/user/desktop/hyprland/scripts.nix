@@ -9,6 +9,11 @@
     runtimeInputs = [pkgs.coreutils pkgs.gnused];
     text = builtins.readFile ../../../../tools/liefern;
   };
+  wt = pkgs.writeShellApplication {
+    name = "wt";
+    runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnugrep];
+    text = builtins.readFile ../../../../tools/wt;
+  };
   # The Cockpit pane: lage on top, below it the shared tmux session "sicht" (also zeig's) for deploys, sudo,
   # the finger and code Claude shows (kitty splits).
   cockpitSession = pkgs.writeText "cockpit-session" ''
@@ -63,6 +68,8 @@ in {
         source = "${liefern}/bin/liefern";
         force = true;
       };
+      # Branch worktrees under <repo>/.worktrees and the sweep of shipped branches (tools/wt), for every repo.
+      ".local/bin/wt".source = "${wt}/bin/wt";
 
       # ─── Cockpit (Mod+C): master layout with a log pane, per workspace ───
       ".local/bin/hypr-cockpit" = {
