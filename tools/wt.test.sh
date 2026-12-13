@@ -66,6 +66,14 @@ git cherry-pick picked >/dev/null
 git push -q origin main
 [[ $(git rev-parse origin/main) != "$picked" ]]
 no git merge-base --is-ancestor picked origin/main
+# squashed: two commits, on origin/main only as one squash commit (git cherry sees neither)
+d=$(wt new squashed 2>/dev/null)
+commit "$d" sq1
+commit "$d" sq2
+git merge -q --squash squashed >/dev/null
+git commit -qm squash
+git push -q origin main
+[[ $(git cherry origin/main squashed | grep -c '^+') == 2 ]]
 git worktree add -q --detach "$t/det" origin/main
 git worktree add -q --detach "$t/detopen" origin/main
 commit "$t/detopen" detopen
@@ -76,33 +84,37 @@ has "^open 1 +[0-9-]{10}  feat/one +$w/.worktrees/feat-one$"
 has "^new +[0-9-]{10}  two +$w/.worktrees/two$"
 has "^done +[0-9-]{10}  merged +$w/.worktrees/merged$"
 has "^done +[0-9-]{10}  picked +$w/.worktrees/picked$"
+has "^done +[0-9-]{10}  squashed +$w/.worktrees/squashed$"
 has "^done dirty +[0-9-]{10}  dirty +$w/.worktrees/dirty$"
 has "^base +[0-9-]{10}  main +$w$"
 has "^done +[0-9-]{10}  \(detached\) +$t/det$"
 has "^open 1 +[0-9-]{10}  \(detached\) +$t/detopen$"
-[[ $(wc -l <<<"$out") == 9 ]]
+[[ $(wc -l <<<"$out") == 10 ]]
 
 # sweep without --apply: says what would go and why the rest stays, changes nothing
 refs=$(git for-each-ref)
 out=$(wt sweep)
 has "^would remove  merged  $w/.worktrees/merged$"
 has "^would remove  picked  $w/.worktrees/picked$"
+has "^would remove  squashed  $w/.worktrees/squashed$"
 has "^would remove  detached/det  $t/det$"
+has "^open  feat/one  $p$"
 has "^skip \(dirty\)  dirty  "
 has "^skip \(in use\)  inuse  "
 has "^skip \(own commits\)  detached/detopen  "
 has "^keep \(base branch\)  main$"
-[[ $(tail -n 1 <<<"$out") == "== work: would remove 3, skipped 3, open 1, new 1" ]]
-[[ $(git for-each-ref) == "$refs" && $(git worktree list | wc -l) == 9 && -d $t/det ]]
+[[ $(tail -n 1 <<<"$out") == "== work: would remove 4, skipped 3, open 1, new 1" ]]
+[[ $(git for-each-ref) == "$refs" && $(git worktree list | wc -l) == 10 && -d $t/det ]]
 
 # sweep --apply: done branches and their clean worktrees go, each tip stays as an archive ref
 out=$(wt sweep --apply --base origin/main)
-[[ $(tail -n 1 <<<"$out") == "== work: removed 3, skipped 3, open 1, new 1" ]]
+[[ $(tail -n 1 <<<"$out") == "== work: removed 4, skipped 3, open 1, new 1" ]]
 has "^removed  picked  "
 no branch merged
 no branch picked
+no branch squashed
 [[ ! -e $w/.worktrees/merged && ! -e $w/.worktrees/picked && ! -e $t/det ]]
-[[ $(archived picked) == "$picked" && -n $(archived merged) && -n $(archived detached/det) ]]
+[[ $(archived picked) == "$picked" && -n $(archived merged) && -n $(archived squashed) && -n $(archived detached/det) ]]
 # kept: dirty (with its file), in use, open, new, the detached one with a commit, the main checkout
 for b in dirty inuse feat/one two main; do branch "$b"; done
 [[ $(<"$w/.worktrees/dirty/untracked") == x && -d $w/.worktrees/inuse && -d $p && -d $p2 && -d $t/detopen ]]
