@@ -55,6 +55,14 @@
         IdentityFile = "~/.ssh/id_claude_lab";
         IdentitiesOnly = true;
       };
+      # Owner station slayerpc (Windows, account vino), reached by its MagicDNS name. Only this
+      # key: with the agent's many keys Windows sshd stops at "Too many authentication failures".
+      "slayerpc slayerpc-1" = {
+        Hostname = "slayerpc-1";
+        User = "vino";
+        IdentityFile = "~/.ssh/id_slayerpc";
+        IdentitiesOnly = true;
+      };
     };
   };
 }
