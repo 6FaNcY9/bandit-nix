@@ -154,6 +154,12 @@
         modules = labModules;
       };
 
+      # Headless Raspberry Pi 3/4, aarch64 (hosts/bandit-pi); its SD image is packages.bandit-pi-sd.
+      bandit-pi = nixpkgs.lib.nixosSystem {
+        specialArgs = sharedArgs;
+        modules = [./hosts/bandit-pi];
+      };
+
       # Bandit Linux: the laptop desktop on the portable SSD, without any secret (hosts/bandit-linux).
       bandit-linux = nixpkgs.lib.nixosSystem {
         specialArgs = sharedArgs;
@@ -486,6 +492,8 @@
       };
       security-lab = securityLab.config.system.build.vm;
       security-lab-online = securityLabOnline.config.system.build.vm;
+      # aarch64 image; builds only where aarch64 is emulated (bandit-lab's boot.binfmt).
+      bandit-pi-sd = self.nixosConfigurations.bandit-pi.config.system.build.sdImage;
     };
   };
 }

@@ -69,6 +69,9 @@ in {
   # unprivileged eBPF; disable it. bpf_jit_harden stays off pending testing.
   boot.kernel.sysctl."kernel.unprivileged_bpf_disabled" = 1;
 
+  # Lets the lab build aarch64 closures, e.g. the bandit-pi SD image (packages.bandit-pi-sd).
+  boot.binfmt.emulatedSystems = ["aarch64-linux"];
+
   # The kernel OOM killer acted too late (2026-12-04 01:01-01:23: swap full, box hung, reboot).
   # earlyoom kills first: only when free RAM <= 5 % and free swap <= 10 %, hand-started
   # inference before anything else, never the game, database or remote-access processes.
@@ -154,15 +157,7 @@ in {
   # The same stick on albert: llama-server for the bnet router (services/bnet, /v1); quiet while albert runs Windows.
   bandit-lab.inferenceHosts.albert-live.enable = true;
 
-  users.users.${repoConfig.workstation.username}.openssh.authorizedKeys.keys = [
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOfT8hlUovvRJtHh5YKJzBhHZSK05WLGERQIq0H7GDt vino@bandit-homelab"
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICJrs3e5pVxii8m//+jkERrWMM02MdfCisnPE+BLZvUx phone@bandit-lab"
-    # Owner phone (Termux); the same key opens the laptop (modules/desktop/phone-link.nix).
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBtD+QBx9uxrRUIc03jxejS62Mdhl2kgz4mRbkPyeq8S phone@pong"
-    # Owner station slayerpc, Windows account vino; the same key opens the laptop (phone-link.nix), bound to its tailnet IPs
-    # (.99 = node slayerpc-1 after a re-login, 2026-12-11).
-    ''from="100.76.40.98,100.76.40.99" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJW6a1Ku+KiolefVmYbJPYYin0wQBul7waOi6rxnf9HW vino@SlayerPC''
-  ];
+  users.users.${repoConfig.workstation.username}.openssh.authorizedKeys.keys = import ./authorized-keys.nix;
 
   system.stateVersion = "25.11";
 }
