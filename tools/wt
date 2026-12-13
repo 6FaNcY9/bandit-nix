@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# wt: one place for branch worktrees, and a sweep that removes the finished ones. Works in any git repo,
+# called from the main checkout or from any of its worktrees.
+#   wt new NAME [BASE]                new branch NAME from BASE in <repo>/.worktrees/<NAME, / as ->; last line = path
+#   wt list                           state, last commit date, branch and worktree of every branch and worktree
+#   wt sweep [--apply] [--base REF]   remove every done branch and its worktree; without --apply only say what would go
+#   wt restore NAME                   bring a swept branch back from the newest refs/archive/<date>/NAME
+# BASE and REF default to origin/main, else origin/HEAD, else the main checkout's HEAD.
+# States: done = nothing of its own left (ancestor of the base, or every commit patch-equal on it: git cherry);
+# open N = N commits the base does not have; new = never got a commit (kept, so a worktree somebody just made is
+# not swept under them); dirty = its worktree has uncommitted or untracked files.
+# sweep never forces. The tip of every removed branch stays as refs/archive/<date>/<branch> (a detached worktree:
+# .../detached/<dirname>), the worktree goes with a plain "git worktree remove" (ignored files in it go too).
+# Kept: the base branch, the main checkout, dirty or locked worktrees, worktrees a running process stands in,
+# detached worktrees with own commits.
+set -euo pipefail
+
+usage() {
+  echo "usage: wt new NAME [BASE] | wt list | wt sweep [--apply] [--base REF] | wt restore NAME" >&2
+  exit 2
+}
+die() {
+  echo "wt: $*" >&2
+  exit 1
+}
+
+# Always the absolute git dir: a relative one once wrote the ignore rule into the wrong place.
+gitdir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "not in a git repository"
+[[ $gitdir == */.git ]] || die "no main checkout around $gitdir (bare repository or submodule)"
+main=${gitdir%/.git}
+cd "$main"
+
+default_base() {
+  local r
+  for r in origin/main origin/HEAD; do
+    if git rev-parse -q --verify "refs/remotes/$r" >/dev/null; then
+      echo "$r"
+      return
+    fi
+  done
+  echo HEAD
+}
+
+# use_base REF: sets base and base_branch (the local branch the base stands for; never swept)
+use_base() {
+  base=$1
+  git rev-parse -q --verify "$base^{commit}" >/dev/null || die "no such base: $base"
+  base_branch=$base
+  if git rev-parse -q --verify "refs/remotes/$base" >/dev/null; then base_branch=${base#*/}; fi
+}
+
+# state REV [BRANCH]: done | new | open N, against $base
+state() {
+  local own
+  if (($(git rev-list --count "$base..$1") == 0)); then
+    # one reflog entry = created and never committed to
+    if [[ -n ${2:-} && $(git reflog show "refs/heads/$2" | wc -l) == 1 ]]; then echo new; else echo "done"; fi
+    return
+  fi
+  own=$(git cherry "$base" "$1" | grep -c '^+' || true)
+  if ((own)); then echo "open $own"; else echo "done"; fi
+}
+
+declare -A WT=() LOCKED=() # branch -> worktree path; path -> 1
+DET=()                     # paths of detached worktrees
+load_worktrees() {
+  local k v cur=
+  while read -r k v; do
+    case $k in
+    worktree) cur=$v ;;
+    branch) WT[${v#refs/heads/}]=$cur ;;
+    detached) DET+=("$cur") ;;
+    locked) LOCKED[$cur]=1 ;;
+    esac
+  done < <(git worktree list --porcelain)
+}
+branches() { git for-each-ref refs/heads --format='%(refname)' | while read -r r; do echo "${r#refs/heads/}"; done; }
+# no optional locks: looking must not get in the way of a git command running in that worktree
+is_dirty() { [[ -n $(GIT_OPTIONAL_LOCKS=0 git -C "$1" status --porcelain) ]]; }
+
+# blocked WORKTREE: why it must stay; nothing = it can go
+blocked() {
+  local c
+  if [[ -n ${LOCKED[$1]:-} ]]; then echo locked; elif is_dirty "$1"; then echo dirty; else
+    while IFS= read -r c; do
+      if [[ $c == "$1" || $c == "$1"/* ]]; then
+        echo "in use"
+        return
+      fi
+    done <<<"$inuse"
+  fi
+}
+
+# remove NAME REV ARCHIVE-REF WORKTREE BRANCH (the last two may be empty)
+remove() {
+  local name=$1 rev=$2 ref=$3 wt=$4 b=$5 why=
+  [[ -z $wt ]] || why=$(blocked "$wt")
+  if [[ -n $why ]]; then
+    echo "skip ($why)  $name  $wt"
+    skipped=$((skipped + 1))
+    return
+  fi
+  if ((apply)); then
+    # the archive ref comes first: without it nothing is removed
+    if ! { git update-ref "$ref" "$rev" && { [[ -z $wt ]] || git worktree remove "$wt"; } && { [[ -z $b ]] || git branch -q -D "$b"; }; }; then
+      echo "FAILED  $name  $wt"
+      failed=$((failed + 1))
+      return
+    fi
+  fi
+  echo "$verb  $name  $wt"
+  n=$((n + 1))
+}
+
+case "${1:-}" in
+new)
+  (($# == 2 || $# == 3)) || usage
+  name=$2 base=${3:-$(default_base)}
+  dir=$main/.worktrees/${name//\//-}
+  mkdir -p "$main/.worktrees" "$gitdir/info"
+  git check-ignore -q .worktrees || echo ".worktrees/" >>"$gitdir/info/exclude"
+  git worktree add -b "$name" "$dir" "$base" >&2
+  echo "$dir"
+  ;;
+list)
+  (($# == 1)) || usage
+  use_base "$(default_base)"
+  load_worktrees
+  while read -r b; do
+    wt=${WT[$b]:-}
+    if [[ $b == "$base_branch" ]]; then st=base; else st=$(state "refs/heads/$b" "$b"); fi
+    if [[ -d $wt ]] && is_dirty "$wt"; then st+=" dirty"; fi
+    printf '%-13s %s  %-30s %s\n' "$st" "$(git log -1 --format=%cs "refs/heads/$b")" "$b" "$wt"
+  done < <(branches)
+  for wt in "${DET[@]}"; do
+    [[ -d $wt ]] || continue
+    st=$(state "$(git -C "$wt" rev-parse HEAD)")
+    if is_dirty "$wt"; then st+=" dirty"; fi
+    printf '%-13s %s  %-30s %s\n' "$st" "$(git -C "$wt" log -1 --format=%cs)" "(detached)" "$wt"
+  done
+  ;;
+sweep)
+  shift
+  apply=0 verb="would remove" ref=
+  while (($#)); do
+    case $1 in
+    --apply) apply=1 verb=removed ;;
+    --base)
+      ref=${2:?--base REF}
+      shift
+      ;;
+    *) usage ;;
+    esac
+    shift
+  done
+  use_base "${ref:-$(default_base)}"
+  # entries of worktrees whose directory is gone would block deleting their branch
+  if ((apply)); then git worktree prune; fi
+  load_worktrees
+  inuse=$(for p in /proc/[0-9]*/cwd; do readlink "$p" 2>/dev/null || true; done | sort -u)
+  day=$(date +%F)
+  n=0 skipped=0 failed=0 open=0 new=0
+  while read -r b; do
+    wt=${WT[$b]:-}
+    if [[ $b == "$base_branch" ]]; then
+      echo "keep (base branch)  $b"
+    elif [[ $wt == "$main" ]]; then
+      echo "keep (main checkout)  $b"
+    else
+      [[ -d $wt ]] || wt=
+      case $(state "refs/heads/$b" "$b") in
+      "done") remove "$b" "$(git rev-parse "refs/heads/$b")" "refs/archive/$day/$b" "$wt" "$b" ;;
+      new) new=$((new + 1)) ;;
+      *) open=$((open + 1)) ;;
+      esac
+    fi
+  done < <(branches)
+  for wt in "${DET[@]}"; do
+    [[ $wt != "$main" && -d $wt ]] || continue
+    name=detached/$(basename "$wt")
+    rev=$(git -C "$wt" rev-parse HEAD)
+    if [[ $(state "$rev") == "done" ]]; then
+      remove "$name" "$rev" "refs/archive/$day/$name" "$wt" ""
+    else
+      echo "skip (own commits)  $name  $wt"
+      skipped=$((skipped + 1))
+    fi
+  done
+  if ((apply)); then git worktree prune; fi
+  echo "== $(basename "$main"): $verb $n, skipped $skipped, open $open, new $new$( ((failed)) && echo ", FAILED $failed")"
+  ((failed == 0))
+  ;;
+restore)
+  (($# == 2)) || usage
+  ref=$(git for-each-ref --count=1 --sort=-refname --format='%(refname)' "refs/archive/*/$2")
+  [[ -n $ref ]] || die "no archived branch $2 (see: git for-each-ref refs/archive)"
+  git branch "$2" "$ref"
+  echo "restored $2 from $ref; for a worktree: git worktree add $main/.worktrees/${2//\//-} $2"
+  ;;
+*) usage ;;
+esac
