@@ -10,6 +10,14 @@ NixOS flake for `bandit` (Framework 13 AMD laptop) and `bandit-lab` (headless se
 - Make routine, reversible implementation decisions autonomously. Respect the user's inspection-only, propose-first, no-restart, or no-deploy boundaries. Ask only for missing information or authority that materially blocks the next action.
 - Finish with a concise summary of changes, checks and their outcomes, and any remaining blocker. Distinguish evaluated, built, activated, and runtime-verified results.
 
+## Branches and worktrees
+
+- Start every branch with `wt new <name>` (`tools/wt`, on the laptop's PATH as `wt`; it works in any repo). It creates the branch from `origin/main` in `<repo>/.worktrees/<name>` and prints the path. Work there and leave the main checkout alone.
+- Worktrees live only under `.worktrees/` (gitignored; `wt new` adds the rule to `.git/info/exclude` where a repo lacks it), never next to the repo in `~/src`: one directory per repo.
+- Shipped branches are swept automatically: `tools/ship-claude --deploy` runs `wt sweep --apply` after the push. A branch goes with its worktree once nothing of its own is left (ancestor of `origin/main`, or every commit patch-equal on it). Kept: branches with own commits, branches that never got a commit, worktrees with uncommitted or untracked files, and worktrees a running process stands in. Ignored files in a removed worktree go with it.
+- By hand: `wt list` shows every branch with its state, `wt sweep` what would go, `wt sweep --apply` removes it.
+- The tip of every removed branch stays as the local ref `refs/archive/<date>/<branch>`; `wt restore <name>` brings the branch back.
+
 ## Agent routing
 
 - Routing is automatic: the main agent picks the cheapest capable route without the user naming a role. Follow the role definitions configured for the tool in use (Codex: `codex-usage-routes`; Claude Code: subagents). Consult them once when routing is needed; do not assume model names, prices, or capabilities from this file.
