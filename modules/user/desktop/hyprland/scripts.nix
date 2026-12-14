@@ -68,26 +68,51 @@ in {
         executable = true;
         text = ''
           #!/usr/bin/env bash
+          # cockpit [DIR | --pick]: one tmux window per project in session "sicht": Claude (ki) large, lage narrow at the
+          # right, a shell below, all in DIR. No DIR: window "zeig" in $HOME (also zeig's shell). --pick asks with rofi.
           set -euo pipefail
-          tmux=${pkgs.tmux}/bin/tmux
+          tmux=''${COCKPIT_TMUX:-${pkgs.tmux}/bin/tmux}
+          kitty=''${COCKPIT_KITTY:-${pkgs.kitty}/bin/kitty}
+          rofi=''${COCKPIT_ROFI:-rofi}
+          lage=''${COCKPIT_LAGE:-${lage}/bin/lage}
+          src=''${COCKPIT_SRC:-$HOME/src}
+          s=sicht
           addr=$(hyprctl clients -j | ${pkgs.jq}/bin/jq -r 'first(.[] | select(.class == "cockpit") | .address) // empty')
-          if [ -n "$addr" ]; then
+          if [ $# -eq 0 ] && [ -n "$addr" ]; then
             hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null
             exit 0
           fi
-          s=sicht
+          if [ "''${1:-}" = --pick ]; then
+            # main checkouts in ~/src (a worktree's .git is a file) and the lab folders in ~/src/sec/{re,ctf,live}
+            name=$(
+              for d in "$src"/*/; do if [ -d "$d.git" ]; then basename "$d"; fi; done
+              for d in "$src"/sec/re/*/ "$src"/sec/ctf/*/ "$src"/sec/live/*/; do if [ -d "$d" ]; then d=''${d%/}; echo "''${d#"$src"/}"; fi; done
+            )
+            name=$(printf '%s\n' "$name" | "$rofi" -dmenu -p Cockpit) || exit 0
+            [ -n "$name" ] || exit 0
+            set -- "$src/$name"
+          fi
+          dir=$HOME w=zeig
+          if [ $# -gt 0 ]; then
+            dir=$(realpath "$1")
+            w=$(basename "$dir" | tr '.:' '__') # tmux reads . and : in a target as pane and window separators
+          fi
           $tmux has-session -t $s 2>/dev/null || $tmux new-session -d -s $s -x 200 -y 50
-          $tmux list-windows -t $s -F "#W" | grep -qx zeig || $tmux new-window -d -t $s -n zeig
-          # shortcut: only a one-pane zeig window gets Claude and lage; with one of them closed, close the other too.
-          if [ "$($tmux display -p -t $s:zeig '#{window_panes}')" = 1 ]; then
-            shell=$($tmux display -p -t $s:zeig '#{pane_id}')
+          $tmux list-windows -t $s -F "#W" | grep -qxF "$w" || $tmux new-window -d -t $s -n "$w" -c "$dir"
+          # shortcut: only a one-pane window gets Claude and lage; with one of them closed, close the other too.
+          if [ "$($tmux display -p -t "$s:$w" '#{window_panes}')" = 1 ]; then
+            shell=$($tmux display -p -t "$s:$w" '#{pane_id}')
             # The tmux server may have been started from a Claude session (zeig): its CLAUDECODE must not reach this Claude.
-            claude=$($tmux split-window -d -b -v -l 75% -c "$HOME" -t "$shell" -P -F '#{pane_id}' "env -u CLAUDECODE $HOME/.local/bin/ki")
-            $tmux split-window -d -h -l 30% -t "$claude" ${lage}/bin/lage
+            claude=$($tmux split-window -d -b -v -l 75% -c "$dir" -t "$shell" -P -F '#{pane_id}' "env -u CLAUDECODE $HOME/.local/bin/ki")
+            $tmux split-window -d -h -l 30% -c "$dir" -t "$claude" "$lage"
             $tmux select-pane -t "$claude"
           fi
-          $tmux select-window -t $s:zeig
-          setsid -f ${pkgs.kitty}/bin/kitty --class cockpit $tmux attach -t $s >/dev/null 2>&1
+          $tmux select-window -t "$s:$w"
+          if [ -n "$addr" ]; then
+            hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null
+          else
+            setsid -f "$kitty" --class cockpit $tmux attach -t $s >/dev/null 2>&1
+          fi
         '';
       };
 

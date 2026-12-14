@@ -449,6 +449,7 @@
         (import ./ci/script-tests.nix {
           inherit pkgs;
           hyprCockpit = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/hypr-cockpit".source;
+          cockpit = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/cockpit".source;
         })
         test-ship-claude
         test-memory-save
@@ -459,6 +460,7 @@
         test-waybar
         test-bnet
         test-hypr-cockpit
+        test-cockpit
         test-netwatch
         test-aiia-stats
         test-aiia-deploy-gate

@@ -5,6 +5,7 @@
 {
   pkgs,
   hyprCockpit,
+  cockpit,
 }: let
   env = "${pkgs.coreutils}/bin/env";
   tools = with pkgs; [bash coreutils findutils gnugrep gnused gawk diffutils procps util-linux jq git python3];
@@ -38,6 +39,13 @@ in {
     sed -i 's|/usr/bin/env|${env}|' hypr-cockpit
     bash hypr-cockpit.test.sh hypr-cockpit
   '' [];
+  # cockpit too; a real tmux on a private socket dir, stubs for the rest.
+  test-cockpit = scriptTest "cockpit" ../tools ''
+    cp ${cockpit} cockpit
+    chmod u+w cockpit
+    sed -i 's|/usr/bin/env|${env}|' cockpit
+    bash cockpit.test.sh cockpit
+  '' [pkgs.tmux];
   test-netwatch = scriptTest "netwatch" (services + "/monitoring") "bash netwatch.test.sh" [];
   test-aiia-stats = scriptTest "aiia-stats" (services + "/aiia-create") "bash stats.test.sh" [pkgs.redis pkgs.curl];
   test-aiia-deploy-gate = scriptTest "aiia-deploy-gate" (services + "/aiia-create") "bash deploy-gate.test.sh" [];

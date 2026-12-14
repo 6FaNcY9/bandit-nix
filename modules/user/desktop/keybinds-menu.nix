@@ -9,6 +9,19 @@
   timeout = "${pkgs.coreutils}/bin/timeout";
   colors = config.lib.stylix.colors.withHashtag;
   inherit (config.look) focus text;
+  # The keys to know first; shown at the top of the menu, before every other group.
+  importantRows = [
+    ["Wichtig" "Super+H / F1" "Alle Tasten (dieses Menü)"]
+    ["Wichtig" "Super+Return" "Terminal"]
+    ["Wichtig" "Super+C" "Cockpit: Claude, lage, Shell"]
+    ["Wichtig" "Super+Strg+C" "Cockpit für ein Projekt wählen"]
+    ["Wichtig" "cockpit ORDNER" "Cockpit im Ordner (im Terminal tippen)"]
+    ["Wichtig" "Super+W" "Werkbank für ein Projekt"]
+    ["Wichtig" "Alt+H / J / K / L" "tmux: Teil wechseln (wie vim)"]
+    ["Wichtig" "Alt+← / Alt+→" "tmux: Fenster/Projekt wechseln"]
+    ["Wichtig" "Alt+T" "tmux: neues Fenster"]
+    ["Wichtig" "i (in lage)" "Idee an Claude schicken"]
+  ];
   # Static rows for tmux, the browser and IntelliJ (their defaults or tools.nix), as [group keys desc].
   staticRows = [
     ["tmux" "Alt+T" "Neues Fenster"]
@@ -46,6 +59,8 @@
 in {
   home.file.".local/share/keybinds-menu/static.tsv".text =
     pkgs.lib.concatMapStrings (r: pkgs.lib.concatStringsSep "\t" r + "\n") staticRows;
+  home.file.".local/share/keybinds-menu/important.tsv".text =
+    pkgs.lib.concatMapStrings (r: pkgs.lib.concatStringsSep "\t" r + "\n") importantRows;
 
   # Searchable keybinding browser: Hyprland binds (generated from bindings.nix)
   # kitty keymap (live) and Neovim keymaps (headless nvim dump, cached) into one
@@ -182,9 +197,10 @@ in {
 
       # tmux, browser, IntelliJ: static rows from keybinds-menu.nix.
       static_tsv() { cat "$HOME/.local/share/keybinds-menu/static.tsv"; }
+      important_tsv() { cat "$HOME/.local/share/keybinds-menu/important.tsv"; }
 
-      # ── Merge (Hyprland in group order, then Kitty, Neovim, static), show in rofi ──
-      mapfile -t rows < <({ hyprland_tsv; kitty_tsv; nvim_tsv; static_tsv; })
+      # ── Merge (Wichtig first, then Hyprland in group order, Kitty, Neovim, static), show in rofi ──
+      mapfile -t rows < <({ important_tsv; hyprland_tsv; kitty_tsv; nvim_tsv; static_tsv; })
       if ((''${#rows[@]} == 0)); then
         ${notifySend} -a keybinds-menu "No keybindings found"
         exit 1
