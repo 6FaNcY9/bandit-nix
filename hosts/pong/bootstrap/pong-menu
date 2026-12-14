@@ -1,0 +1,59 @@
+#!/bin/sh
+# Start menu for a new Termux session: pick a connection, it runs in the pong Nix
+# chroot (plain Termux if that fails), then the menu comes back.
+# Connections: ~/.pong-menu, one "Name|command" per line, empty command = shell.
+# Exit 0: close the session. Exit 1: stay in a plain Termux shell.
+here=$(cd "$(dirname "$0")" && pwd)
+conf=${PONG_MENU_CONF:-$HOME/.pong-menu}
+enter=${PONG_NIX_ENTER:-$here/pong-nix-enter}
+
+[ -s "$conf" ] || cat >"$conf" <<'EOF'
+Claude am Handy|claude
+Laptop (SSH)|ssh vino@100.102.247.30
+bandit-lab (SSH)|ssh bandit-lab
+Shell (Nix)|
+EOF
+
+run() {
+  if [ -z "$1" ]; then "$enter"; else "$enter" /home/vino/.nix-profile/bin/zsh -lc "$1"; fi
+  [ $? -ne 2 ] && return
+  echo "Nix geht nicht, starte in Termux."
+  if [ -z "$1" ]; then ${SHELL:-sh} -l; else sh -c "$1"; fi
+}
+
+settings() {
+  while :; do
+    printf '\n== Einstellungen ==\n1) Verbindung dazu\n2) Verbindung weg\n3) Menü beim Start aus\nz) zurück\n> '
+    read -r s || return
+    case $s in
+      1)
+        printf 'Name: '; read -r n
+        printf 'Befehl (leer = Shell): '; read -r c
+        case $n in '' | *'|'*) echo "Name leer oder mit |, nichts gespeichert." ;; *) echo "$n|$c" >>"$conf" ;; esac
+        ;;
+      2)
+        printf 'Nummer: '; read -r d
+        case $d in '' | *[!0-9]*) echo "Keine Nummer." ;; *) sed -i "${d}d" "$conf" ;; esac
+        ;;
+      3) touch "$HOME/.no-pong-menu"; echo "Aus. Wieder an: rm ~/.no-pong-menu" ;;
+      z | '') return ;;
+    esac
+  done
+}
+
+while :; do
+  printf '\n== pong ==\n'
+  awk -F'|' '{ printf "%d) %s\n", NR, $1 }' "$conf"
+  printf 'e) Einstellungen\nt) Termux-Shell\nx) Beenden\n> '
+  read -r p || exit 0
+  case $p in
+    e) settings ;;
+    t) exit 1 ;;
+    x) exit 0 ;;
+    '' | *[!0-9]*) ;;
+    *)
+      line=$(sed -n "${p}p" "$conf")
+      [ -n "$line" ] && run "${line#*|}"
+      ;;
+  esac
+done

@@ -64,5 +64,16 @@ rc=$?
 out=$(zsh -c "source '$here/termux-hook.zsh'; echo still-here" 2>&1)
 [ "$out" = "still-here" ] && ok hook_noninteractive || no hook_noninteractive "$out"
 
+# menu: writes the default connections, runs a picked one through enter, x closes
+printf '#!/bin/sh\necho "ENTER:$*" >>"%s/log"\n' "$tmp" > "$tmp/fakeenter"; chmod +x "$tmp/fakeenter"
+printf '1\n4\nx\n' | PONG_MENU_CONF="$tmp/menu" PONG_NIX_ENTER="$tmp/fakeenter" sh "$here/pong-menu" >/dev/null 2>&1
+rc=$?
+[ $rc -eq 0 ] && grep -q "ENTER:.*-lc claude" "$tmp/log" && grep -qx "ENTER:" "$tmp/log" && ok menu_run || no menu_run "rc=$rc $(cat "$tmp/log" 2>&1)"
+
+# menu: settings add and delete edit the file; t stays in Termux (exit 1)
+printf 'e\n1\nTest\necho hi\n2\n1\nz\nt\n' | PONG_MENU_CONF="$tmp/menu" PONG_NIX_ENTER="$tmp/fakeenter" sh "$here/pong-menu" >/dev/null 2>&1
+rc=$?
+[ $rc -eq 1 ] && grep -qx "Test|echo hi" "$tmp/menu" && ! grep -q "^Claude am Handy" "$tmp/menu" && ok menu_settings || no menu_settings "rc=$rc $(cat "$tmp/menu")"
+
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]
