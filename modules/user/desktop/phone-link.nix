@@ -4,13 +4,34 @@
   bandit,
   ...
 }: let
-  phone = "${bandit.workstation.phoneTailscaleIp}:5555";
+  ip = bandit.workstation.phoneTailscaleIp;
+  phone = "${ip}:5555";
   hyprctl = "/run/current-system/sw/bin/hyprctl";
 
-  # `handy`: the phone's screen as a window, over the tailnet.
+  # `handy`: the phone's screen as a window, over the tailnet (LAN fallback).
+  # handy2 greps the adb and scrcpy store paths out of this script: keep both literal.
   handy = pkgs.writeShellScriptBin "handy" ''
-    ${pkgs.android-tools}/bin/adb connect ${phone} >/dev/null
-    exec ${pkgs.scrcpy}/bin/scrcpy -s ${phone} --stay-awake --window-title Handy "$@"
+    adb=${pkgs.android-tools}/bin/adb
+    # adb connect exits 0 even on failure: trust only get-state
+    up() { out=$(timeout 5 $adb connect "$1" 2>&1); st=$(timeout 5 $adb -s "$1" get-state 2>&1); [ "$st" = device ]; }
+    s=${phone}
+    if ! up $s; then
+      lan=$(${pkgs.tailscale}/bin/tailscale status | awk '$1=="${ip}" { for (i = 1; i < NF; i++) if ($i == "direct") { split($(i+1), x, ":"); print x[1] } }')
+      if [ -n "$lan" ] && up $lan:5555; then s=$lan:5555
+      elif [[ $st == *unauthorized* ]]; then echo 'Am Handy "USB-Debugging erlauben" antippen.' >&2; exit 1
+      elif [[ $out == *refused* ]]; then echo 'ADB am Handy ist aus. Einmal per USB anstecken: adb tcpip 5555' >&2; exit 1
+      else echo 'Handy nicht erreichbar. Ist es an und im WLAN?' >&2; exit 1
+      fi
+    fi
+    # HANDY_DPI: smaller phone scaling only while the window is open, old value back on close
+    if [ -n "''${HANDY_DPI:-}" ]; then
+      old=$($adb -s $s shell wm density | awk '/Override/ { print $3 }')
+      $adb -s $s shell wm density "$HANDY_DPI"
+      trap '$adb -s $s shell wm density ''${old:-reset}' EXIT
+      ${pkgs.scrcpy}/bin/scrcpy -s $s --stay-awake --window-title Handy "$@"
+      exit
+    fi
+    exec ${pkgs.scrcpy}/bin/scrcpy -s $s --stay-awake --window-title Handy "$@"
   '';
 
   # `handy-finden`: ring the lost phone. At home adb starts a 1 s timer that rings and
