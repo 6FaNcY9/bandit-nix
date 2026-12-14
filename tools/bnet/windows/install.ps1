@@ -37,7 +37,14 @@ if (-not $ollama) {
     winget install --id Ollama.Ollama --scope machine --silent --accept-package-agreements --accept-source-agreements
     $ollama = (Get-Command ollama).Source
 }
-$target = (Get-Item $ollama).LinkTarget; if ($target) { $ollama = $target }   # WinGet link -> real exe, as in BnetJobs.psm1
+$target = (Get-Item $ollama).LinkTarget; if ($target) { $ollama = $target }   # WinGet link -> real file
+# winget's machine-scope Ollama can land as the raw release zip named ollama.exe (albert, 2026-12-14):
+# unpack it next to the code; BnetJobs.psm1 prefers that copy.
+$bytes = [IO.File]::ReadAllBytes($ollama)[0..1]
+if ($bytes[0] -eq 0x50 -and $bytes[1] -eq 0x4B -and -not (Test-Path "$Code\ollama\ollama.exe")) {
+    [IO.Compression.ZipFile]::ExtractToDirectory($ollama, "$Code\ollama", $true)
+}
+if (Test-Path "$Code\ollama\ollama.exe") { $ollama = "$Code\ollama\ollama.exe" }
 $serve = "set OLLAMA_HOST=127.0.0.1:11435&& set OLLAMA_MODELS=$Data\models&& `"$ollama`" serve"
 $sys = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 $keep = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries
