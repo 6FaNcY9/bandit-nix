@@ -21,6 +21,24 @@ in {
       };
       # json is what the skill reads; html stays for a look in the browser over an ssh tunnel.
       search.formats = ["html" "json"];
+      # Tested from the lab on 2026-12-14 (engines=<name>, one query each): only google cse
+      # and yandex return usable web hits. brave answers with relative /go/v1 links and then
+      # rate-limits, wikidata gives 403. duckduckgo stays: SearXNG suspends it on CAPTCHA itself.
+      # gmx, bing, seznam, mojeek: CAPTCHA after 3 queries, off-topic, or Czech shops only.
+      engines = [
+        {
+          name = "yandex";
+          disabled = false;
+        }
+        {
+          name = "brave";
+          disabled = true;
+        }
+        {
+          name = "wikidata";
+          disabled = true;
+        }
+      ];
     };
   };
 
