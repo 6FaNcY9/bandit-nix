@@ -2,7 +2,9 @@
 # Image (built on bandit-lab, which emulates aarch64): nix build .#bandit-pi-sd
 # Later it takes over DNS (blocky), Samba and restic-rest-server from bandit-lab.
 {
+  lib,
   modulesPath,
+  pkgs,
   repoConfig,
   ...
 }: let
@@ -10,6 +12,8 @@
 in {
   # The generic aarch64 image boots both the Pi 3 and the Pi 4.
   imports = ["${modulesPath}/installer/sd-card/sd-image-aarch64.nix"];
+  # Its installer-tools profile (vim, testdisk, zfs and other filesystems) does not fit the card.
+  disabledModules = ["profiles/base.nix"];
 
   nixpkgs.hostPlatform = "aarch64-linux";
   sdImage.compressImage = false;
@@ -56,6 +60,18 @@ in {
 
   # Small card: no docs, deduplicated store, weekly GC.
   documentation.enable = false;
+  # No perl/rsync/strace by default, no nixpkgs source copy for the registry and NIX_PATH.
+  environment.defaultPackages = [];
+  # nixos-rebuild & co. (python3 + perl); the lab deploys with --target-host, which needs none of them here.
+  system.disableInstallerTools = true;
+  nixpkgs.flake = {
+    setNixPath = false;
+    setFlakeRegistry = false;
+  };
+  # all-hardware.nix pulls in the full linux-firmware; the Pi only needs its Broadcom wifi/bt
+  # blobs (wired ethernet needs none, the boot firmware lives on the FAT partition).
+  hardware.enableRedistributableFirmware = lib.mkForce false;
+  hardware.firmware = [pkgs.raspberrypiWirelessFirmware];
   nix = {
     settings = {
       experimental-features = ["nix-command" "flakes"];
