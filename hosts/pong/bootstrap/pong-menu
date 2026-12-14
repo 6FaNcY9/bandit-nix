@@ -11,6 +11,7 @@ enter=${PONG_NIX_ENTER:-$here/pong-nix-enter}
 Claude am Handy|claude
 Laptop (SSH)|ssh vino@100.102.247.30
 bandit-lab (SSH)|ssh bandit-lab
+Kali (NetHunter)|sh ~/src/bandit-nix/hosts/pong/bootstrap/pong-kali
 Shell (Nix)|
 EOF
 

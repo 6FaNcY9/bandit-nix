@@ -1,0 +1,20 @@
+#!/bin/sh
+# Run a command in the NetHunter Kali chroot from the pong Nix shell (Claude or by hand).
+# No args: interactive Kali shell. Every call goes to ~/.local/state/pong-kali.log.
+# Claude's own hooks (scope and irreversible guards) still see the full command line.
+mnt=${PONG_KALI_ROOT:-/data/local/nhsystem/kalifs}
+init=${PONG_KALI_INIT:-/data/data/com.offsec.nethunter/scripts/bootkali_init}
+su=${PONG_SU:-su}
+log=${PONG_KALI_LOG:-$HOME/.local/state/pong-kali.log}
+
+mkdir -p "$(dirname "$log")"
+printf '%s %s\n' "$(date '+%F %T')" "${*:-<shell>}" >>"$log"
+
+q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
+env="/usr/bin/env -i HOME=/root TERM=${TERM:-xterm-256color} LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# Mount proc/dev/sdcard like the NetHunter app does, only if not up yet.
+pre="mountpoint -q $mnt/proc || $init >/dev/null 2>&1; [ -x $mnt/bin/bash ] || { echo 'pong-kali: no Kali chroot at $mnt' >&2; exit 2; };"
+if [ $# -eq 0 ]; then
+  exec $su -c "$pre exec chroot $mnt $env /bin/bash -l"
+fi
+exec $su -c "$pre exec chroot $mnt $env /bin/bash -lc $(q "$*")"

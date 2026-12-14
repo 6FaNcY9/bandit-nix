@@ -66,7 +66,7 @@ out=$(zsh -c "source '$here/termux-hook.zsh'; echo still-here" 2>&1)
 
 # menu: writes the default connections, runs a picked one through enter, x closes
 printf '#!/bin/sh\necho "ENTER:$*" >>"%s/log"\n' "$tmp" > "$tmp/fakeenter"; chmod +x "$tmp/fakeenter"
-printf '1\n4\nx\n' | PONG_MENU_CONF="$tmp/menu" PONG_NIX_ENTER="$tmp/fakeenter" sh "$here/pong-menu" >/dev/null 2>&1
+printf '1\n5\nx\n' | PONG_MENU_CONF="$tmp/menu" PONG_NIX_ENTER="$tmp/fakeenter" sh "$here/pong-menu" >/dev/null 2>&1
 rc=$?
 [ $rc -eq 0 ] && grep -q "ENTER:.*-lc claude" "$tmp/log" && grep -qx "ENTER:" "$tmp/log" && ok menu_run || no menu_run "rc=$rc $(cat "$tmp/log" 2>&1)"
 
