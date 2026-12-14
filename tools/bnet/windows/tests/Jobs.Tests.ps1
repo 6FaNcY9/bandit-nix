@@ -136,6 +136,12 @@ Describe 'Get-BnetModels' {
         New-Item -ItemType File -Force (Join-Path $m 'registry.ollama.ai/library/qwen3/32b'), (Join-Path $m 'registry.ollama.ai/library/llama3/latest'), (Join-Path $m 'registry.ollama.ai/someone/tool/v1') | Out-Null
         Get-BnetModels (Join-Path $TestDrive 'models') | Should -Be @('llama3:latest', 'qwen3:32b', 'someone/tool:v1')
     }
+    It 'also reads the manifests-v2 tree of newer Ollama' {
+        $m = Join-Path $TestDrive 'v2/manifests-v2'
+        New-Item -ItemType File -Force (Join-Path $m 'ollama.com/library/qwen35-64k/latest') | Out-Null
+        New-Item -ItemType File -Force (Join-Path $TestDrive 'v2/manifests/registry.ollama.ai/library/qwen3.5/35b') | Out-Null
+        Get-BnetModels (Join-Path $TestDrive 'v2') | Should -Be @('qwen3.5:35b', 'qwen35-64k:latest')
+    }
     It 'an empty or missing store is an empty list' {
         @(Get-BnetModels (Join-Path $TestDrive 'nothing')).Count | Should -Be 0
     }

@@ -112,14 +112,16 @@ function Get-BnetUserLoad {
 function Get-BnetModels {
     # Model names in the lab store, read from Ollama's manifest tree so it works while Ollama is stopped:
     # manifests/<registry>/library/<name>/<tag> -> name:tag, manifests/<registry>/<ns>/<name>/<tag> -> ns/name:tag.
+    # Ollama 0.40 writes manifests-v2/ollama.com/... next to the old tree; same layout, so read both.
     param([Parameter(Mandatory, Position = 0)][string]$ModelsDir)
-    $root = Join-Path $ModelsDir 'manifests'
-    if (-not (Test-Path $root)) { return @() }
-    $names = foreach ($f in Get-ChildItem $root -Recurse -File) {
+    $names = foreach ($root in (Join-Path $ModelsDir 'manifests'), (Join-Path $ModelsDir 'manifests-v2')) {
+      if (-not (Test-Path $root)) { continue }
+      foreach ($f in Get-ChildItem $root -Recurse -File) {
         $p = [IO.Path]::GetRelativePath($root, $f.FullName) -split '[\\/]'
         if ($p.Count -lt 4) { continue }
         $repo = if ($p[1] -eq 'library') { $p[2..($p.Count - 2)] -join '/' } else { $p[1..($p.Count - 2)] -join '/' }
         "${repo}:$($p[-1])"
+      }
     }
     @($names | Sort-Object -Unique)
 }
