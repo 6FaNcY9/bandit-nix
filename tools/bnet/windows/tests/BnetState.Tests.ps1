@@ -24,9 +24,30 @@ BeforeAll {
 }
 
 Describe 'Get-BnetState' {
-    It 'no session or locked is unavailable' {
-        (Get-BnetState (S @{ SessionActive = $false }) @() $t).State | Should -Be 'unavailable'
-        (Get-BnetState (S @{ Locked = $true }) @() $t).State | Should -Be 'unavailable'
+    It 'no session or locked is idle: nobody uses the PC' {
+        (Get-BnetState (S @{ SessionActive = $false }) @() $t).State | Should -Be 'idle'
+        (Get-BnetState (S @{ Locked = $true }) @() $t).State | Should -Be 'idle'
+    }
+    It 'locked ignores media and fullscreen but not load' {
+        (Get-BnetState (S @{ Locked = $true; MediaPlaying = $true; DisplayRequired = $true }) @() $t).State | Should -Be 'idle'
+        (Get-BnetState (S @{ Locked = $true; GpuPct = 85 }) (Hist 20 85) $t).State | Should -Be 'heavy'
+    }
+    It 'locked for 60 s allows a job' {
+        (Get-BnetState (S @{ Locked = $true }) (Prev 'idle' $t.AddSeconds(-61)) $t).JobAllowed | Should -BeTrue
+    }
+    It 'a short mouse bump keeps idle, sustained input ends it' {
+        $bump = @(@{ CpuPct = 5; GpuPct = 5; Time = $t.AddSeconds(-5); SessionActive = $true; InputIdleSec = 700
+                     Result = [pscustomobject]@{ State = 'idle'; JobAllowed = $true; Since = $t.AddSeconds(-900) } })
+        $r = Get-BnetState (S @{ InputIdleSec = 1 }) $bump $t
+        $r.State | Should -Be 'idle'
+        $r.JobAllowed | Should -BeTrue
+        $busy = @(foreach ($i in 1..3) {
+            @{ CpuPct = 5; GpuPct = 5; Time = $t.AddSeconds(-5 * $i); SessionActive = $true; InputIdleSec = 2
+               Result = [pscustomobject]@{ State = 'idle'; JobAllowed = $true; Since = $t.AddSeconds(-900) } } })
+        (Get-BnetState (S @{ InputIdleSec = 1 }) $busy $t).State | Should -Be 'light'
+    }
+    It 'unlocked media still stops' {
+        (Get-BnetState (S @{ MediaPlaying = $true }) (Prev 'idle' $t.AddSeconds(-900)) $t).State | Should -Be 'media'
     }
     It 'fullscreen with no input for 30 min is media' {
         (Get-BnetState (S @{ InputIdleSec = 1800; Fullscreen = $true }) @() $t).State | Should -Be 'media'

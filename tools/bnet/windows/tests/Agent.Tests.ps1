@@ -77,6 +77,13 @@ Describe 'Read-BnetSession' {
            Fullscreen = $false; MediaPlaying = $false } | ConvertTo-Json | Set-Content $p
         (Read-BnetSession $p $script:now).SessionActive | Should -BeFalse
     }
+    It 'no sensor while the PC is locked is nobody there' {
+        (Read-BnetSession (Join-Path $TestDrive 'none.json') $script:now -UserPresent $true -LogonScreen $true).SessionActive |
+            Should -BeFalse
+    }
+    It 'no sensor next to an unlocked user is an error (agent stops the job)' {
+        { Read-BnetSession (Join-Path $TestDrive 'none.json') $script:now -UserPresent $true } | Should -Throw
+    }
     It 'a fresh sensor file is passed through' {
         $p = Join-Path $TestDrive 's.json'
         @{ Time = $script:now.AddSeconds(-4).ToString('o'); SessionActive = $true; Locked = $false; InputIdleSec = 700

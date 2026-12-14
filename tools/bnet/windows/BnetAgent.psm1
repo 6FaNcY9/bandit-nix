@@ -44,12 +44,18 @@ function Invoke-BnetRequest {
 }
 
 function Read-BnetSession {
-    # The sensor runs in the user's session and rewrites this file every 5 s; stale or missing = nobody there.
-    param([Parameter(Mandatory, Position = 0)][string]$Path, [Parameter(Position = 1)][datetime]$Now = (Get-Date))
+    # The sensor runs in the user's session and rewrites this file every 5 s. Stale or missing means nobody
+    # there only if the agent itself sees no logged-on user or the lock/logon screen (-UserPresent, -LogonScreen);
+    # a silent sensor next to an unlocked user is an error, so the agent stops any job.
+    param([Parameter(Mandatory, Position = 0)][string]$Path, [Parameter(Position = 1)][datetime]$Now = (Get-Date),
+          [bool]$UserPresent = $false, [bool]$LogonScreen = $false)
     $none = @{ SessionActive = $false; Locked = $false; InputIdleSec = 0; Fullscreen = $false; MediaPlaying = $false }
-    if (-not (Test-Path $Path)) { return $none }
-    try { $j = Get-Content $Path -Raw | ConvertFrom-Json -AsHashtable } catch { return $none }
-    if (-not $j.Time -or ($Now - [datetime]$j.Time).TotalSeconds -gt $SensorMaxAgeSec) { return $none }
+    $j = $null
+    if (Test-Path $Path) { try { $j = Get-Content $Path -Raw | ConvertFrom-Json -AsHashtable } catch {} }
+    if (-not $j -or -not $j.Time -or ($Now - [datetime]$j.Time).TotalSeconds -gt $SensorMaxAgeSec) {
+        if (-not $UserPresent -or $LogonScreen) { return $none }
+        throw 'bnet sensor silent while a user is logged on and unlocked'
+    }
     @{ SessionActive = [bool]$j.SessionActive; Locked = [bool]$j.Locked; InputIdleSec = [int]$j.InputIdleSec
        Fullscreen = [bool]$j.Fullscreen; MediaPlaying = [bool]$j.MediaPlaying }
 }

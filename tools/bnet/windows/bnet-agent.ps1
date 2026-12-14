@@ -80,7 +80,10 @@ $cores = [Environment]::ProcessorCount
 while ($true) {
     $now = Get-Date
     try {
-        $s = Read-BnetSession "$Dir\session\session.json" $now
+        # Seen as SYSTEM, so it holds when the sensor is not running: console user and the lock/logon screen.
+        $user = [bool](Get-CimInstance Win32_ComputerSystem).UserName
+        $logon = [bool](Get-Process LogonUI -ErrorAction SilentlyContinue)
+        $s = Read-BnetSession "$Dir\session\session.json" $now -UserPresent $user -LogonScreen $logon
         $p = Get-BnetPowerRequests ((powercfg /requests) -join "`n")
         $s.MediaPlaying = $s.MediaPlaying -or $p.MediaPlaying
         $s.DisplayRequired = $p.DisplayRequired
