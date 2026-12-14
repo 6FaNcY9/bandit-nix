@@ -161,10 +161,10 @@ in {
         "x-systemd.device-timeout=10s"
       ];
     };
-    # Owner's old Seagate Backup Plus USB HDD (NTFS, important data, used until it dies).
+    # Owner's Seagate Backup Plus USB HDD, reformatted exFAT 2026-12-14 (low-prio storage).
     "/srv/seagate" = {
-      device = "/dev/disk/by-uuid/9EE883DBE883AFD7";
-      fsType = "ntfs3";
+      device = "/dev/disk/by-uuid/7F5F-F690";
+      fsType = "exfat";
       noCheck = true; # no automatic fsck repair on the owner's data
       options = [
         "uid=1000"
