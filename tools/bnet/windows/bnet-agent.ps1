@@ -93,14 +93,15 @@ while ($true) {
         $s.DisplayRequired = $p.DisplayRequired
         # CIM perf classes are locale-independent (counter paths are translated on German Windows).
         $cpu = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
-        $own = (Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name LIKE 'ollama%'" |
+        # Ollama 0.40 computes in llama-server.exe; missing it made the model load read as the user's load.
+        $own = (Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name LIKE 'ollama%' OR Name LIKE 'llama-server%'" |
                 Measure-Object PercentProcessorTime -Sum).Sum / $cores
         $g = & nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>$null
         $gpu = if ($LASTEXITCODE -eq 0) { [double]($g | Select-Object -First 1) } else { 0 }
         # Ollama's own GPU share from the per-process engine counters (names contain pid_<n>_..._engtype_<x>).
         $gpuOwn = 0
         if ($Cfg.Job) {
-            $pids = @(Get-Process -Name 'ollama*' -ErrorAction SilentlyContinue).Id
+            $pids = @(Get-Process -Name 'ollama*', 'llama-server*' -ErrorAction SilentlyContinue).Id
             $gpuOwn = (Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction SilentlyContinue |
                 Where-Object { $_.Name -match '^pid_(\d+)_.*engtype_(\w+)' -and [int]$Matches[1] -in $pids } |
                 Group-Object { ($_.Name -split 'engtype_')[1] } |

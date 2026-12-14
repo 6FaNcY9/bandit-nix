@@ -24,7 +24,7 @@ function Start-BnetService([string]$Name) { Start-ScheduledTask -TaskName "bnet-
 function Stop-BnetService([string]$Name) {
     Stop-ScheduledTask -TaskName "bnet-$Name" -ErrorAction SilentlyContinue
     # Only the lab instance runs as SYSTEM; a user's own Ollama app (and its runners) runs as that user.
-    Get-CimInstance Win32_Process -Filter "Name LIKE 'ollama%'" |
+    Get-CimInstance Win32_Process -Filter "Name LIKE 'ollama%' OR Name LIKE 'llama-server%'" |
         Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User -eq 'SYSTEM' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
