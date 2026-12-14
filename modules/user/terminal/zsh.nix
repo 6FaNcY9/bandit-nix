@@ -65,6 +65,8 @@ in {
 
       # fzf-tab must be loaded after compinit — hook into completionInit
       completionInit = ''
+        # grok completions (installed outside nix under ~/.grok)
+        fpath=(${config.home.homeDirectory}/.grok/completions/zsh $fpath)
         mkdir -p ${config.xdg.cacheHome}/zsh
         autoload -U compinit && compinit -i -d ${config.xdg.cacheHome}/zsh/zcompdump
         source ${pkgs.zsh-fzf-tab}/share/fzf-tab/fzf-tab.plugin.zsh
