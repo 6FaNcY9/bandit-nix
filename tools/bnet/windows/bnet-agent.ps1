@@ -123,8 +123,10 @@ while ($true) {
         if ($hist.Count -gt 40) { $hist.RemoveAt($hist.Count - 1) }
     } catch {
         # A sensor failure must never leave lab work running unobserved.
-        Add-Content (Join-Path $Cfg.StatusDir 'agent.log') "$(Get-Date -Format o) tick error (job=$($Cfg.Job)): $($_.Exception.Message)"
-        if ($Cfg.Job) { Stop-BnetJob $Cfg }
+        if ($Cfg.Job) {   # log only when it stops a job: a sensor that stays broken would add a line every 5 s
+            Add-Content (Join-Path $Cfg.StatusDir 'agent.log') "$(Get-Date -Format o) tick error, job stopped: $($_.Exception.Message)"
+            Stop-BnetJob $Cfg
+        }
         $Cfg.State = [pscustomobject]@{ State = 'unavailable'; JobAllowed = $false; Since = $now; CpuPct = 0; GpuPct = 0 }
     }
     Start-Sleep -Seconds 5
