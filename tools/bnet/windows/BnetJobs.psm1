@@ -8,7 +8,10 @@ function Invoke-BnetNvidia([string[]]$Arguments) { $o = & nvidia-smi @Arguments 
 function Invoke-BnetOllama([string[]]$Arguments) {
     # Own process with redirected output: pwsh's `& ollama 2>&1` throws "StandardOutputEncoding is only supported
     # when standard output is redirected" for the WinGet-installed ollama.exe, which killed the agent at start.
-    $si = [Diagnostics.ProcessStartInfo]::new((Get-Command ollama).Source)
+    $exe = (Get-Command ollama).Source
+    # WinGet installs ollama.exe as a symlink, which Process.Start rejects ("not a valid application"): use its target.
+    $target = (Get-Item $exe).LinkTarget; if ($target) { $exe = $target }
+    $si = [Diagnostics.ProcessStartInfo]::new($exe)
     foreach ($a in $Arguments) { $si.ArgumentList.Add($a) }
     $si.RedirectStandardOutput = $true; $si.RedirectStandardError = $true; $si.UseShellExecute = $false
     $si.Environment['OLLAMA_HOST'] = '127.0.0.1:11435'   # the lab's own instance, see install.ps1

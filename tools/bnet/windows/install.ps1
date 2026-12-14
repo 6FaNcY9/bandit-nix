@@ -37,6 +37,7 @@ if (-not $ollama) {
     winget install --id Ollama.Ollama --scope machine --silent --accept-package-agreements --accept-source-agreements
     $ollama = (Get-Command ollama).Source
 }
+$target = (Get-Item $ollama).LinkTarget; if ($target) { $ollama = $target }   # WinGet link -> real exe, as in BnetJobs.psm1
 $serve = "set OLLAMA_HOST=127.0.0.1:11435&& set OLLAMA_MODELS=$Data\models&& `"$ollama`" serve"
 $sys = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 $keep = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries
