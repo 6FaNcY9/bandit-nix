@@ -8,6 +8,7 @@ $LoadLimitPct   = 50    # any sample at or above this in CPU or GPU = heavy
 $SettleSec      = 60    # state must hold this long before a job may (re)start
 $ActiveWindowSec = 60   # idle ends only on sustained input: input in this many 5-s ticks within this window
 $ActiveTicks    = 3
+$WatchingSec    = 120   # a display request counts only with input this recent (someone is watching)
 
 function Get-BnetState {
     param(
@@ -19,8 +20,10 @@ function Get-BnetState {
     $prev = @($History | Where-Object { $_ -and $_.Result }) | Select-Object -First 1
     # Locked screen or nobody logged on: nobody uses the PC, so media/fullscreen/input do not count; load still does.
     $nobody = -not $Sample.SessionActive -or $Sample.Locked
+    # Audio alone (a background YouTube tab) never blocks; we only decide for our job, never touch the user's apps.
+    $watching = $Sample.Fullscreen -or ($Sample.DisplayRequired -and $Sample.InputIdleSec -lt $WatchingSec)
     $state =
-        if (-not $nobody -and ($Sample.MediaPlaying -or $Sample.DisplayRequired -or $Sample.Fullscreen)) { 'media' }
+        if (-not $nobody -and $watching) { 'media' }
         else {
             # Load is checked before idle: a gamepad game or a long render has no mouse/keyboard input.
             $window = @($History | Where-Object { $_ -and ($Now - $_.Time).TotalSeconds -le $WindowSec }) + $Sample

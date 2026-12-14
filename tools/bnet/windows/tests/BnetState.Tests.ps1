@@ -46,15 +46,24 @@ Describe 'Get-BnetState' {
                Result = [pscustomobject]@{ State = 'idle'; JobAllowed = $true; Since = $t.AddSeconds(-900) } } })
         (Get-BnetState (S @{ InputIdleSec = 1 }) $busy $t).State | Should -Be 'light'
     }
-    It 'unlocked media still stops' {
-        (Get-BnetState (S @{ MediaPlaying = $true }) (Prev 'idle' $t.AddSeconds(-900)) $t).State | Should -Be 'media'
+    It 'fullscreen video while unlocked stops' {
+        $r = Get-BnetState (S @{ Fullscreen = $true; MediaPlaying = $true; InputIdleSec = 900 }) (Prev 'idle' $t.AddSeconds(-900)) $t
+        $r.State | Should -Be 'media'
+        $r.JobAllowed | Should -BeFalse
     }
     It 'fullscreen with no input for 30 min is media' {
         (Get-BnetState (S @{ InputIdleSec = 1800; Fullscreen = $true }) @() $t).State | Should -Be 'media'
     }
-    It 'media or display-required is media' {
-        (Get-BnetState (S @{ MediaPlaying = $true }) @() $t).State | Should -Be 'media'
-        (Get-BnetState (S @{ DisplayRequired = $true }) @() $t).State | Should -Be 'media'
+    It 'display-required with recent input is media' {
+        (Get-BnetState (S @{ DisplayRequired = $true; InputIdleSec = 30 }) @() $t).State | Should -Be 'media'
+    }
+    It 'background media playing with the user away allows the job' {
+        $r = Get-BnetState (S @{ MediaPlaying = $true; DisplayRequired = $true; InputIdleSec = 900 }) (Prev 'idle' $t.AddSeconds(-900)) $t
+        $r.State | Should -Be 'idle'
+        $r.JobAllowed | Should -BeTrue
+    }
+    It 'audio alone never blocks' {
+        (Get-BnetState (S @{ MediaPlaying = $true; InputIdleSec = 5 }) @() $t).State | Should -Be 'light'
     }
     It '10 min no input is idle, 9 min under load is heavy' {
         (Get-BnetState (S @{ InputIdleSec = 600 }) @() $t).State | Should -Be 'idle'
