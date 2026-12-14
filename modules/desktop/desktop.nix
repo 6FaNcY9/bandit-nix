@@ -1,6 +1,7 @@
 {
   lib,
   pkgs,
+  inputs,
   ...
 }: {
   services = {
@@ -42,6 +43,7 @@
     # System-wide so polkit finds its action (fingerprint unlock of the
     # browser extension); the app writes its own Firefox native-messaging manifest.
     pkgs.bitwarden-desktop
+    inputs.claude-desktop.packages.${pkgs.stdenv.hostPlatform.system}.default
   ];
 
   # Brave reads the same policy dir Stylix's chromium target feeds
