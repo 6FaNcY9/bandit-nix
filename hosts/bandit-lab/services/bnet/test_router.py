@@ -119,6 +119,43 @@ def test_pick_worker_prefers_order_and_skips_disallowed_and_stale():
     assert router.pick_worker({"albert": {**fresh(True), "models": ["x"]}, "slayer": fresh(True)}, order, now, model="m") == "slayer"
 
 
+
+def test_pick_worker_spreads_by_inflight_and_caps_the_lab():
+    now = 1000.0
+    order = ["albert", "slayer"]
+    fresh = {"job_allowed": True, "fetched": now - 3, "models": ["m"]}
+    both = {"albert": fresh, "slayer": fresh}
+    pick = lambda inflight, states=both: router.pick_worker(states, order, now, model="m", inflight=inflight)
+    assert pick({}) == "albert"
+    assert pick({"albert": 1}) == "slayer"  # fewest in flight
+    assert pick({"albert": 1, "slayer": 1}) is None  # lab has fewer: lab
+    assert pick({"albert": 1, "slayer": 1, "bandit-lab": 1}) == "albert"  # tie: a PC, not the lab
+    assert pick({"albert": 3, "slayer": 3, "bandit-lab": 1}) == "albert"  # lab capped while a PC can take it
+    assert pick({"albert": 2}, {"albert": fresh}) is None  # one PC busy, the lab takes one
+    assert pick({"albert": 2, "bandit-lab": 1}, {"albert": fresh}) == "albert"
+
+
+def test_parallel_requests_spread_and_inflight_is_released(lab):
+    (s1, u1), _ = fake_agent("albert")
+    (s2, u2), _ = fake_agent("slayer")
+    devs = [{"host": "albert", "kind": "pc", "agent": u1}, {"host": "slayer", "kind": "pc", "agent": u2}]
+    r, base = make_router(devs, lab)
+    r.poll_once()
+    r.inflight["albert"] = 1  # a request still runs on albert
+    assert call(base + "/api/chat", "POST", body={"model": "m"})[1]["served_by"] == "slayer"
+    r.inflight["slayer"] = 1
+    assert call(base + "/api/chat", "POST", body={"model": "m"})[1]["served_by"] == "bandit-lab"
+    assert r.inflight == {"albert": 1, "slayer": 1, "bandit-lab": 0}  # finished requests are released
+
+
+def test_failed_worker_releases_its_slot(lab):
+    (srv, url), _ = fake_agent("albert", ollama_status=502)
+    r, base = make_router([{"host": "albert", "kind": "pc", "agent": url}], lab)
+    r.poll_once()
+    assert call(base + "/api/generate", "POST", body={"model": "m"})[1]["served_by"] == "bandit-lab"
+    assert r.inflight == {"albert": 0, "bandit-lab": 0}
+
+
 def test_request_goes_to_allowed_worker(lab):
     (srv, url), calls = fake_agent("albert")
     r, base = make_router([{"host": "albert", "kind": "pc", "agent": url}], lab)
