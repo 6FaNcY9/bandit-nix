@@ -7,6 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d); sl=(); trap 'rm -rf "$t"; ((${#sl[@]})) && kill -- "${sl[@]}" 2>/dev/null || true' EXIT
 export XDG_RUNTIME_DIR=$t/run; mkdir -p "$XDG_RUNTIME_DIR"
 export TZ=UTC COLUMNS=46 LINES=27 LAGE_NOW=2026-11-15T14:12:20Z PYTHONDONTWRITEBYTECODE=1
+unset TMUX TMUX_PANE  # the test may itself run inside tmux
 s1=aaaaaaaa-1
 n=0
 fresh() { # a new empty HOME for the next test
@@ -896,6 +897,7 @@ printf '#!/bin/sh\nprintf "%%s\\n" "$CLIENTS"\n' >"$t/bin/hyprctl"     # hyprctl
 cat >"$t/bin/tmux" <<'FAKE'
 #!/bin/sh
 [ "$1" = list-clients ] && { printf '%s\n' "$TMUX_CLIENTS"; exit 0; }
+[ "$1" = list-panes ] && [ "$3" = "$TMUX_PANE" ] && { printf '%s\n' "$TMUX_PANES"; exit 0; }
 sleep 60
 FAKE
 chmod +x "$t"/bin/*
@@ -1001,6 +1003,13 @@ TMUX_CLIENTS="$tm $pid" probe $w1; [[ $rc -eq 1 ]]                       # a pan
 TMUX_CLIENTS="$((tm + 1)) $cc" probe $w1; [[ $rc -eq 1 ]]                # only the client below this window counts
 clients "$(cl $$ cockpit-log 3 1700 0)" "$(cl $w1 kitty 3 0 0)"
 [[ $(TMUX_CLIENTS="$tm $cc" lage --once) == "LAGE  w"* ]]
+
+# test_tmux_cockpit: lage in a pane of the Cockpit's tmux window finds the claude in another pane of that window, no Hyprland
+fresh; window "$t/bin/claude"; session $child $s1 src-a "$HOME/w"; cc=$child; live
+export CLIENTS='Hyprland is not running'
+[[ $(TMUX=/s,1,0 TMUX_PANE=%1 TMUX_PANES="$pid"$'\n'"$cc" lage --once) == "LAGE  w"* ]]
+out=$(TMUX=/s,1,0 TMUX_PANE=%1 TMUX_PANES="$pid" lage --once); [[ $(sed -n 2p <<<"$out") == "kein Claude im Hauptfenster" ]]  # no claude next to it
+out=$(TMUX_PANE=%1 TMUX_PANES="$cc" lage --once); [[ $(sed -n 2p <<<"$out") == "kein Claude im Hauptfenster" ]]                 # not in tmux
 # no tmux on PATH: the client's own binary answers, but lage runs it only when it is a tmux from the Nix store.
 # Here it is a copy of bash named tmux outside the store (it would run ./list-clients): never run, so no pane is found.
 cp "$(readlink -f "$(command -v bash)")" "$t/exe/tmux"; printf 'touch ran\nprintf "%%s\\n" "$TMUX_CLIENTS"\n' >"$t/exe/list-clients"

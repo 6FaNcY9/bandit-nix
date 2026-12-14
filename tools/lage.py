@@ -211,11 +211,24 @@ def claude_session_under(pid):
     return found
 
 
+def tmux_neighbour_session():
+    """In a tmux pane (the Cockpit's one tmux window: Claude, lage, shell): the session in a pane of the same window."""
+    pane, exe = os.environ.get("TMUX_PANE"), shutil.which("tmux")
+    if not (os.environ.get("TMUX") and pane and exe):
+        return None
+    for pid in re.findall(r"^(\d+)$", run(exe, "list-panes", "-t", pane, "-F", "#{pane_pid}"), re.M | re.A):
+        if (found := claude_session_under(int(pid))) is not None:
+            return found
+    return None
+
+
 def master_session(previous):
     """(session, ended) for the master window: the session in it; else (None, False), or, when the previous session is
-    gone (its file or its process), (previous, True). A master window that shows something else ends nothing."""
-    pid = master_pid()
-    session = claude_session_under(pid) if pid is not None else None
+    gone (its file or its process), (previous, True). A master window that shows something else ends nothing.
+    Inside tmux the Claude next to lage in the same tmux window counts first; walking up from a pane never reaches a window."""
+    session = tmux_neighbour_session()
+    if session is None and (pid := master_pid()) is not None:
+        session = claude_session_under(pid)
     if session or previous is None:
         return session, False
     gone = not any(s["sessionId"] == previous["sessionId"] and s["alive"] for s in sessions())
