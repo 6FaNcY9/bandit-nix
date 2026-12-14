@@ -68,7 +68,11 @@ $null = Start-ThreadJob -Name bnet-listener -ArgumentList $listener, $Cfg, $Here
                     $rs.StatusCode = $r.Status; $rs.ContentType = 'application/json'
                     $b = [Text.Encoding]::UTF8.GetBytes($r.Body); $rs.OutputStream.Write($b, 0, $b.Length)
                 }
-            } catch { try { $rs.StatusCode = 502 } catch {} }
+            } catch {
+                $e = $_   # a failed relay is otherwise invisible: the router just falls back to the lab
+                Add-Content (Join-Path $Cfg.StatusDir 'agent.log') "$(Get-Date -Format o) proxy $($rq.Url.AbsolutePath): $($e.Exception.Message)"
+                try { $rs.StatusCode = 502 } catch {}
+            }
             finally { if ($client) { $client.Dispose() }; $rs.Close() }
         }
     }
@@ -118,6 +122,7 @@ while ($true) {
         if ($hist.Count -gt 40) { $hist.RemoveAt($hist.Count - 1) }
     } catch {
         # A sensor failure must never leave lab work running unobserved.
+        Add-Content (Join-Path $Cfg.StatusDir 'agent.log') "$(Get-Date -Format o) tick error (job=$($Cfg.Job)): $($_.Exception.Message)"
         if ($Cfg.Job) { Stop-BnetJob $Cfg }
         $Cfg.State = [pscustomobject]@{ State = 'unavailable'; JobAllowed = $false; Since = $now; CpuPct = 0; GpuPct = 0 }
     }

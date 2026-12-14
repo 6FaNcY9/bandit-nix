@@ -99,7 +99,10 @@ function Stop-BnetJob {
 function Update-BnetJob {
     # Called on every 5-s tick: the job must not outlive the permission to run.
     param([Parameter(Mandatory, Position = 0)]$Result, [Parameter(Mandatory, Position = 1)][hashtable]$Cfg)
-    if ($Cfg.Job -and -not $Result.JobAllowed) { Stop-BnetJob $Cfg }
+    if ($Cfg.Job -and -not $Result.JobAllowed) {
+        Add-Content (Join-Path $Cfg.StatusDir 'agent.log') "$(Get-Date -Format o) job stopped: state=$($Result.State)"
+        Stop-BnetJob $Cfg
+    }
 }
 
 function Get-BnetJobAllowed {
