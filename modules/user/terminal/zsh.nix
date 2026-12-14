@@ -76,6 +76,8 @@ in {
         sharedAliases
         // {
           # zsh-only helpers
+          # Claude Code straight to Anthropic, without the ccr/LiteLLM router env
+          ccraw = "env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_MODEL -u ANTHROPIC_DEFAULT_HAIKU_MODEL -u ANTHROPIC_DEFAULT_SONNET_MODEL -u ANTHROPIC_DEFAULT_OPUS_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_SUBAGENT_MODEL -u CLAUDE_CONFIG_DIR -u ANTHROPIC_API_KEY claude --model opus --dangerously-skip-permissions";
           nrs = "sudo nixos-rebuild switch --flake .#bandit";
           nrt = "sudo nixos-rebuild test --flake .#bandit";
           nfc = "nix flake check --no-update-lock-file";
