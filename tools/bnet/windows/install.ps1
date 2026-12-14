@@ -21,9 +21,12 @@ Copy-Item "$PSScriptRoot\*.psm1", "$PSScriptRoot\bnet-agent.ps1", "$PSScriptRoot
 # session\: the sensor (a normal user) writes, the agent only reads. status\: SYSTEM writes, users read.
 # Never the other way round: a user-writable folder that SYSTEM writes into can be redirected.
 New-Item -ItemType Directory -Force $Data, "$Data\session", "$Data\status", "$Data\models" | Out-Null
-icacls $Data /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
-icacls "$Data\session" /grant 'Users:(OI)(CI)M' | Out-Null
-icacls "$Data\status" /grant 'Users:(OI)(CI)RX' | Out-Null
+# Well-known SIDs, not names: names are localized (German Windows: Administratoren, Benutzer) and fail there.
+icacls $Data /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE) { throw "icacls failed on ${Data}: the token would stay readable for users" }
+icacls "$Data\session" /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+icacls "$Data\status" /grant '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+if ($LASTEXITCODE) { throw 'icacls failed on session/status' }
 Copy-Item $Config "$Data\config.json" -Force
 if ($TokenFile) { Set-Content "$Data\token" (Get-Content $TokenFile -Raw).Trim() -NoNewline }
 if (-not (Test-Path "$Data\token")) { throw 'No token: pass -TokenFile on the first install.' }
@@ -45,7 +48,7 @@ Register-ScheduledTask bnet-ollama -Force -Principal $sys -Settings $idle `
 Register-ScheduledTask bnet-agent -Force -Principal $sys -Settings $keep -Trigger (New-ScheduledTaskTrigger -AtStartup) `
     -Action (New-ScheduledTaskAction -Execute $pwsh -Argument "-NoProfile -NonInteractive -File `"$Code\bnet-agent.ps1`"") | Out-Null
 
-$users = New-ScheduledTaskPrincipal -GroupId 'BUILTIN\Users' -RunLevel Limited
+$users = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited
 Register-ScheduledTask bnet-sensor -Force -Principal $users -Settings $keep -Trigger (New-ScheduledTaskTrigger -AtLogOn) `
     -Action (New-ScheduledTaskAction -Execute $pwsh -Argument "-NoProfile -WindowStyle Hidden -File `"$Code\bnet-sensor.ps1`"") | Out-Null
 
