@@ -55,4 +55,10 @@ PICK= "$script" --pick
 # test_plain_with_window: no argument and the cockpit open: focus it, keep the current tmux window
 "$script"; [[ $(current) == box1 ]]
 
+# test_socket_dir: without TMUX_TMPDIR (Hyprland's env) the server lives in XDG_RUNTIME_DIR, as for the shells
+tmux kill-server; : >"$LOG"; unset CLIENTS
+mkdir -p "$t/run"; (unset TMUX_TMPDIR; XDG_RUNTIME_DIR=$t/run "$script")
+[[ -S $t/run/tmux-$(id -u)/default ]] || die "no server in XDG_RUNTIME_DIR"
+TMUX_TMPDIR=$t/run tmux kill-server
+
 echo ok

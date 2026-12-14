@@ -71,6 +71,7 @@ in {
           # cockpit [DIR | --pick]: one tmux window per project in session "sicht": Claude (ki) large, lage narrow at the
           # right, a shell below, all in DIR. No DIR: window "zeig" in $HOME (also zeig's shell). --pick asks with rofi.
           set -euo pipefail
+          export TMUX_TMPDIR=''${TMUX_TMPDIR:-''${XDG_RUNTIME_DIR:-/tmp}} # as in the shells (programs.tmux.secureSocket); Hyprland's env lacks it: else a second tmux server
           tmux=''${COCKPIT_TMUX:-${pkgs.tmux}/bin/tmux}
           kitty=''${COCKPIT_KITTY:-${pkgs.kitty}/bin/kitty}
           rofi=''${COCKPIT_ROFI:-rofi}
@@ -239,6 +240,7 @@ in {
         text = ''
           #!/usr/bin/env bash
           set -euo pipefail
+          export TMUX_TMPDIR=''${TMUX_TMPDIR:-''${XDG_RUNTIME_DIR:-/tmp}} # as in the shells (programs.tmux.secureSocket); Hyprland's env lacks it: else a second tmux server
           kitty=''${WERKBANK_KITTY:-${pkgs.kitty}/bin/kitty}
           rofi=''${WERKBANK_ROFI:-rofi}
           src=''${WERKBANK_SRC:-$HOME/src}
