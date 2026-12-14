@@ -21,6 +21,7 @@
     ./lan-mouse.nix
     ./kdeconnect.nix
     ./keyring-unlock.nix
+    ./menu-entries.nix
     ./keychron-laptop-kbd.nix
   ];
 }
