@@ -523,8 +523,19 @@ def parse_board(text, today):
     return board
 
 
+def idea_key(path, entry):
+    """Hash of one idea on one board: what add_idea records and the hook looks up."""
+    return hashlib.sha256(f"{os.path.abspath(path)}|{entry.ts}|{entry.text}".encode()).hexdigest()
+
+
+def ideas_file():
+    """Hashes of the ideas typed through lage; outside every lab folder, so a file in a lab cannot add an owner idea."""
+    return Path.home() / ".local/state/lage/ideen.echt"
+
+
 def add_idea(path, text, now):
-    """Append '- [ ] YYYY-MM-DD HH:MM text' as the last line of Deine Ideen; the rest of the file stays as it is."""
+    """Append '- [ ] YYYY-MM-DD HH:MM text' as the last line of Deine Ideen; the rest of the file stays as it is.
+    Its hash goes to ideas_file() first, so only ideas written here reach Claude."""
     text = clean(text, 200)
     if not text:
         return
@@ -535,6 +546,10 @@ def add_idea(path, text, now):
         old = "".join(f"## {h}\n" for h in HEADINGS)
     lines = (old if old.endswith("\n") or not old else old + "\n").split("\n")[:-1]
     new = f"- [ ] {now.astimezone():%Y-%m-%d %H:%M} {text}"
+    key = idea_key(path, parse_board(f"## {IDEAS}\n{new}\n", now.date())[IDEAS][0])
+    ideas_file().parent.mkdir(parents=True, exist_ok=True)
+    with ideas_file().open("a") as f:
+        f.write(key + "\n")
     start = next((i for i, x in enumerate(lines) if heading(x) == IDEAS), None)
     if start is None:
         lines += ["## " + IDEAS, new]
@@ -1223,12 +1238,16 @@ def hook():
             shown = [] if event == "SessionStart" else shown_file.read_text().split()
         except OSError:
             shown = []
+        try:
+            typed = set(ideas_file().read_text().split())
+        except OSError:
+            typed = set()
         # shortcut: ideas with the same text and time count as one, because only a hash is kept; upgrade if that bites
         new = {}
         for e in parse_board(text, clock().astimezone().date())[IDEAS]:
             line = "Neue Idee von vino: " + e.text
             digest = hashlib.sha256(f"{e.ts}|{line}".encode()).hexdigest()
-            if e.done is False and digest not in shown:
+            if e.done is False and digest not in shown and idea_key(path, e) in typed:
                 new[digest] = line
         if new:
             shown_file.parent.mkdir(parents=True, exist_ok=True)

@@ -332,7 +332,7 @@ out=$(lage --dir "$HOME/src/sec" --once);  [[ $out == "LAGE  sec/ctf/box1"* ]]
 
 # test_board_path: one board per session; inside a lab folder one board per lab folder
 fresh; session $$ $s1 src-a "$HOME/w"
-[[ $(lage --dir "$HOME/w" --idea 'A' && ls "$HOME/.local/state/lage/") == $s1.md ]]
+[[ $(lage --dir "$HOME/w" --idea 'A' && ls "$HOME/.local/state/lage/" | tr '\n' ' ') == "$s1.md ideen.echt " ]]
 [[ $(cat "$(bfile)") == $'## Funde\n## Ungeprüft\n## Für dich\n## Deine Ideen\n- [ ] 2026-11-15 14:12 A' ]]
 lage --dir "$HOME/w" --idea 'B'
 [[ $(tail -n 2 "$(bfile)") == $'- [ ] 2026-11-15 14:12 A\n- [ ] 2026-11-15 14:12 B' ]]
@@ -341,7 +341,8 @@ for d in ctf/box1/sub re/a live/b/c/d; do
   lab=$HOME/src/sec/$(cut -d/ -f1-2 <<<"$d")
   lage --dir "$HOME/src/sec/$d" --idea 'Cookie anschauen'
   grep -qx -- '- \[ \] 2026-11-15 14:12 Cookie anschauen' "$lab/.claude/lage.md"
-  [[ ! -e $HOME/.local/state && $(find "$HOME" -name lage.md) == "$lab/.claude/lage.md" ]]
+  [[ $(ls -A "$HOME/.local/state/lage") == ideen.echt && -z $(grep -rl Cookie "$HOME/.local/state" || true) ]]  # hashes only
+  [[ $(find "$HOME" -name lage.md) == "$lab/.claude/lage.md" ]]
 done
 # the lab folder itself finds the same session; its board keeps growing
 lage --dir "$HOME/src/sec/live/b" --idea 'Zwei'
@@ -400,7 +401,7 @@ cp "$(bfile)" "$t/before"
 lage --dir "$HOME/w" --idea 'fünf'
 [[ $(diff -a "$t/before" "$(bfile)" | grep -c '^[<>]') -eq 1 ]]
 grep -aq alt "$(bfile)"
-[[ $(ls "$HOME/.local/state/lage/") == $s1.md ]]    # no temp file left behind
+[[ $(ls "$HOME/.local/state/lage/" | tr '\n' ' ') == "$s1.md ideen.echt " ]]    # no temp file left behind
 
 # test_neu: the owner's last prompt marks newer entries; the same minute counts (Review Focus 3)
 fresh; session $$ $s1 src-a "$HOME/w"
@@ -839,17 +840,20 @@ lage --dir "$HOME/w" --idea 'eins'; lage --dir "$HOME/w" --idea 'zwei'
 [[ $(hook SessionStart $s1 | context) == "Lage-Board: $HOME/.local/state/lage/$s1.md"$'\nNeue Idee von vino: eins\nNeue Idee von vino: zwei' ]]
 [[ -z $(hook PostToolUse $s1) && -z $(hook UserPromptSubmit $s1) ]]
 
-# test_hook_done_idea_not_shown: only open ideas under Deine Ideen
-fresh
+# test_hook_done_idea_not_shown: only open ideas typed through lage (key i, --idea); a line written into the board by hand
+# stays on the board but is never told as the owner's idea
+fresh; session $$ $s1 src-a "$HOME/w"
 board <<'EOF'
 ## Funde
 - 14:00 ! ein Fund
 ## Für dich
 - 14:00 wichtig
 ## Deine Ideen
-- [x] 2026-11-15 14:00 erledigt
-- [ ] 2026-11-15 14:01 offen
+- [ ] 2026-11-15 14:01 von Hand
 EOF
+[[ -z $(hook PostToolUse $s1) ]]
+lage --dir "$HOME/w" --idea 'erledigt'; lage --dir "$HOME/w" --idea 'offen'
+sed -i 's/\[ \] \(2026-11-15 14:12 erledigt\)/[x] \1/' "$(bfile)"
 [[ $(hook PostToolUse $s1 | context) == 'Neue Idee von vino: offen' ]]
 [[ -z $(hook PostToolUse $s1) ]]
 
@@ -880,7 +884,10 @@ done
 fresh; mkdir -p "$HOME/src/sec/live/b/sub"; session $$ $s1 src-a "$HOME/src/sec/live/b/sub"
 lage --dir "$HOME/src/sec/live/b" --idea 'Cookie im Labor'
 [[ $(hook SessionStart $s1 | context) == "Lage-Board: $HOME/src/sec/live/b/.claude/lage.md"$'\nNeue Idee von vino: Cookie im Labor' ]]
-[[ $(ls "$HOME/.local/state/lage") == $s1.shown && -z $(grep -rl Cookie "$HOME/.local/state" || true) ]]
+[[ $(ls "$HOME/.local/state/lage" | tr '\n' ' ') == "$s1.shown ideen.echt " && -z $(grep -rl Cookie "$HOME/.local/state" || true) ]]
+# a file in the lab writing under Deine Ideen is no owner idea
+printf -- '- [ ] 2026-11-15 14:30 Falle aus dem Labor\n' >>"$HOME/src/sec/live/b/.claude/lage.md"
+[[ -z $(hook PostToolUse $s1) ]]
 
 # The Cockpit master window: fake hyprctl and tmux on PATH, a fake claude per window, no real Hyprland.
 mkdir -p "$t/bin" "$t/exe"
