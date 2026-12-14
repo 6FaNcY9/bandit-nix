@@ -104,6 +104,17 @@
     (bind "${mod} + mouse_up" ''hl.dsp.focus({ workspace = "e-1" })'' "previous workspace (scroll)")
   ];
 
+  # ─── Desktops: groups of 10 workspaces (Super+Ctrl) ───
+  # Hyprland has only one workspace level. A "desktop" is a block of 10
+  # workspaces; +/-10 keeps the position within the group (ws 3 -> 13 -> 23).
+  desktopSwitch = [
+    (bind "${mod} + CTRL + mouse_down" ''hl.dsp.focus({ workspace = "+10" })'' "next desktop (scroll)")
+    (bind "${mod} + CTRL + mouse_up" ''hl.dsp.focus({ workspace = "-10" })'' "previous desktop (scroll)")
+    (bind "${mod} + CTRL + 1" "hl.dsp.focus({ workspace = 1 })" "desktop 1")
+    (bind "${mod} + CTRL + 2" "hl.dsp.focus({ workspace = 11 })" "desktop 2")
+    (bind "${mod} + CTRL + 3" "hl.dsp.focus({ workspace = 21 })" "desktop 3")
+  ];
+
   # ─── App launchers ─────────────────────────────────────
   appBindings = [
     (execBinding "${mod} + Return" "${pkgs.kitty}/bin/kitty" "open terminal (kitty)")
@@ -111,6 +122,7 @@
     (execBinding "${mod} + SHIFT + e" "${pkgs.thunderbird}/bin/thunderbird" "open Thunderbird")
     (execBinding "${mod} + SHIFT + f" "${pkgs.pcmanfm}/bin/pcmanfm" "open file manager")
     (execBinding "${mod} + d" "${config.programs.rofi.package}/bin/rofi -show drun" "app launcher (rofi)")
+    (execBinding "${mod} + o" "${config.programs.rofi.package}/bin/rofi -show window" "window switcher (all open windows)")
     (execBinding "${mod} + SPACE" "~/.local/bin/palette" "command palette")
     (execBinding "${mod} + SHIFT + v" "${pkgs.cliphist}/bin/cliphist list | ${config.programs.rofi.package}/bin/rofi -dmenu | ${pkgs.cliphist}/bin/cliphist decode | ${pkgs.wl-clipboard}/bin/wl-copy" "clipboard history picker")
     (execBinding "${mod} + CTRL + v" "${typeClipboard}/bin/type-clipboard" "paste clipboard and press Enter")
@@ -191,7 +203,7 @@
     ["Fenster" (directionalFocus ++ directionalMove ++ layoutBindings ++ mouseBindings)]
     ["Fenster" (map (b: b // {_args = ["Resize-Modus: ${builtins.head b._args}"] ++ builtins.tail b._args;}) resizeBindings)]
     ["Tabs" tabBindings]
-    ["Arbeitsflächen" (workspaceSwitch ++ workspaceMove ++ workspaceScroll)]
+    ["Arbeitsflächen" (workspaceSwitch ++ workspaceMove ++ workspaceScroll ++ desktopSwitch)]
     ["Apps" appBindings]
     ["System" systemBindings]
     ["Medien" mediaKeys]
@@ -217,6 +229,7 @@ in {
       ++ workspaceSwitch
       ++ workspaceMove
       ++ workspaceScroll
+      ++ desktopSwitch
       ++ mouseBindings;
 
     submaps = {
