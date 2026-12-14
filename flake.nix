@@ -57,6 +57,12 @@
     quadlet-nix.url = "github:SEIAROTg/quadlet-nix";
 
     # Paper and Velocity as NixOS services (phase 5; the Docker stack stays until the cutover).
+    # Unofficial Nix packaging of Anthropic's official Linux .deb (beta; no nixpkgs package yet).
+    claude-desktop = {
+      url = "github:poeck/claude-desktop-nix-flake";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     nix-minecraft = {
       url = "github:Infinidoge/nix-minecraft";
       inputs.nixpkgs.follows = "nixpkgs";
