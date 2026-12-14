@@ -7,7 +7,10 @@
 function Invoke-BnetNvidia([string[]]$Arguments) { $o = & nvidia-smi @Arguments 2>&1; @{ Code = $LASTEXITCODE; Out = "$o" } }
 function Invoke-BnetOllama([string[]]$Arguments) {
     $env:OLLAMA_HOST = '127.0.0.1:11435'   # the lab's own instance, see install.ps1
-    $o = & ollama @Arguments 2>&1; @{ Code = $LASTEXITCODE; Out = ($o -join "`n") }
+    $exe = (Get-Command ollama).Source
+    # WinGet links ollama.exe as a symlink; pwsh 7 fails to run that with captured output ("StandardOutputEncoding ...").
+    $target = (Get-Item $exe).LinkTarget; if ($target) { $exe = $target }
+    $o = & $exe @Arguments 2>&1; @{ Code = $LASTEXITCODE; Out = ($o -join "`n") }
 }
 # Ollama on Windows is a tray app, not a service: install.ps1 registers `ollama serve` as task bnet-<name>.
 function Start-BnetService([string]$Name) { Start-ScheduledTask -TaskName "bnet-$Name" }
