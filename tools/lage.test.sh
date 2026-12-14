@@ -1293,6 +1293,9 @@ lage schritt "Scan"; before=$(<"$sf")
 rc=0; lage schritt --status offen 2>"$t/err" || rc=$?; [[ $rc -eq 1 && $(<"$t/err") == "lage: offen braucht --weg" && $(<"$sf") == "$before" ]]
 rc=0; lage schritt --status offen --weg "  " 2>"$t/err" || rc=$?; [[ $rc -eq 1 && $(<"$sf") == "$before" ]]
 lage schritt "Y später" --status offen --weg "Seriell"; [[ $(jq -sr '.[-1] | .status + .weg' "$sf") == offenSeriell ]]
+# without WAS an offen way would silently borrow the running step's WAS
+before=$(<"$sf"); rc=0; lage schritt --status offen --weg "Chip" 2>"$t/err" || rc=$?
+[[ $rc -eq 1 && $(<"$t/err") == "lage: offen braucht WAS" && $(<"$sf") == "$before" ]]
 
 # test_schritt_clean: first line only, control characters as ?, cut to 200 with …; an empty WAS counts as missing
 fresh; session $$ $s1 src-a "$HOME/w"

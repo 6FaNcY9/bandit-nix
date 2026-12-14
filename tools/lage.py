@@ -694,6 +694,9 @@ def write_step(argv):
     if args.status == "offen" and not clean(args.weg or "", 200):  # an offen line only seeds a way and is never shown as a step
         print("lage: offen braucht --weg", file=sys.stderr)
         return 1
+    if args.status == "offen" and not was:  # else it would copy the running step's WAS onto the later way
+        print("lage: offen braucht WAS", file=sys.stderr)
+        return 1
     session = own_session()
     if session is None:
         print("lage: keine Claude-Sitzung über diesem Befehl", file=sys.stderr)
