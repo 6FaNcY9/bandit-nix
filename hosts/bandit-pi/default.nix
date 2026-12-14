@@ -11,7 +11,10 @@
   user = repoConfig.workstation.username;
 in {
   # The generic aarch64 image boots both the Pi 3 and the Pi 4.
-  imports = ["${modulesPath}/installer/sd-card/sd-image-aarch64.nix"];
+  imports = [
+    "${modulesPath}/installer/sd-card/sd-image-aarch64.nix"
+    ./tailscale.nix
+  ];
   # Its installer-tools profile (vim, testdisk, zfs and other filesystems) does not fit the card.
   disabledModules = ["profiles/base.nix"];
 

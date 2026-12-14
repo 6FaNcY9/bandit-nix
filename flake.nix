@@ -157,7 +157,7 @@
       # Headless Raspberry Pi 3/4, aarch64 (hosts/bandit-pi); its SD image is packages.bandit-pi-sd.
       bandit-pi = nixpkgs.lib.nixosSystem {
         specialArgs = sharedArgs;
-        modules = [./hosts/bandit-pi];
+        modules = [sops-nix.nixosModules.sops ./hosts/bandit-pi];
       };
 
       # Bandit Linux: the laptop desktop on the portable SSD, without any secret (hosts/bandit-linux).
