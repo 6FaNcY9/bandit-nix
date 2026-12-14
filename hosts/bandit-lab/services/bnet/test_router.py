@@ -256,3 +256,13 @@ def test_openai_chat_without_stick_goes_to_idle_windows_pc(lab):
     assert call(base + "/v1/chat/completions", "POST", body={"model": "g:12b"})[1]["served_by"] == "slayer"
     assert ("POST", "/ollama/v1/chat/completions") in calls
     assert call(base + "/v1/chat/completions", "POST", body={"model": "other"})[1]["served_by"] == "bandit-lab"
+
+
+@pytest.mark.parametrize("path", ["/v1/completions", "/v1/embeddings"])
+def test_other_openai_work_paths_go_to_idle_windows_pc(lab, path):
+    (srv, url), calls = fake_agent("albert", models=("qwen35-64k",))
+    r, base = make_router([{"host": "albert", "kind": "pc", "agent": url}], lab)
+    r.poll_once()
+    assert call(base + path, "POST", body={"model": "qwen35-64k"})[1]["served_by"] == "albert"
+    assert ("POST", "/ollama" + path) in calls
+    assert call(base + path, "POST", body={"model": "other"})[1]["served_by"] == "bandit-lab"

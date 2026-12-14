@@ -3,7 +3,7 @@
 Polls the bnet agents on the user's PCs, lists the user's devices, and serves an Ollama-compatible API
 (/api/*) that runs each request on an idle PC when one may take it, otherwise on the lab's own Ollama.
 OpenAI requests (/v1/*) go to a reachable llama-server (the Swiss USB stick, through its tunnel) that
-serves the model, then (chat completions) to an idle PC's Ollama, otherwise to the lab's Ollama, which speaks /v1 too.
+serves the model, then (chat/completions/embeddings) to an idle PC's Ollama, otherwise to the lab's Ollama, which speaks /v1 too.
 Every endpoint needs the bearer token (it reveals who is at which PC).
 
 Run: python3 router.py --devices devices.json --listen 100.125.161.81:47810 --lab-ollama http://127.0.0.1:11434
@@ -25,8 +25,9 @@ STALE_SEC = 15
 POLL_SEC = 5
 RELAY_ERRORS = (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, OSError)
 # Only real work goes to the PCs; listing, pulling or deleting models always means the lab's own Ollama.
-# /v1/chat/completions: Ollama on the Windows PCs speaks it too, so it is their turn when no stick serves it.
-WORK_PATHS = ("/api/generate", "/api/chat", "/api/embed", "/api/embeddings", "/v1/chat/completions")
+# /v1 work paths: Ollama on the Windows PCs speaks them too, so it is their turn when no stick serves them.
+WORK_PATHS = ("/api/generate", "/api/chat", "/api/embed", "/api/embeddings",
+              "/v1/chat/completions", "/v1/completions", "/v1/embeddings")
 
 
 def _model_key(name):
