@@ -47,6 +47,15 @@ in {
         bind -n M-Up select-pane -U
         bind -n M-Down select-pane -D
         bind -n S-PageUp copy-mode -u
+        # vim letters for panes; Alt, because Ctrl+J/K/L are taken in Claude and the shell (newline, kill line, clear)
+        bind -n M-h select-pane -L
+        bind -n M-j select-pane -D
+        bind -n M-k select-pane -U
+        bind -n M-l select-pane -R
+        set -g focus-events on
+        # a fixed key hint instead of hover tips (a terminal has none)
+        set -g status-right-length 90
+        set -g status-right "Alt+hjkl Bereich · Alt+←/→ Fenster · Super+h alle Tasten · %H:%M "
       '';
     };
 

@@ -1207,6 +1207,10 @@ def wait(seconds, session, src=None):
             pass
     target = text = None  # the board and the line of the idea to write
     sent = False
+    if key in (b"s", b"?", b"i"):
+        import readline  # line editing for the one-line prompts below; late: only a key that asks needs it
+
+        readline.parse_and_bind(r'"\C-h": backward-kill-word')  # Ctrl+Backspace (^H) deletes a word, as in the shell
     try:
         if was is not None and key in (b"s", b"?", b"i"):
             if key == b"s":

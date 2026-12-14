@@ -17,6 +17,7 @@
     ["tmux" "Alt+Enter" "Teilen rechts"]
     ["tmux" "Alt+D" "Teilen unten"]
     ["tmux" "Alt+O" "Nächster Teil"]
+    ["tmux" "Alt+H / J / K / L" "Teil links/unten/oben/rechts (wie vim)"]
     ["tmux" "Alt+↑ / Alt+↓" "Teil oben/unten"]
     ["tmux" "Shift+Bild↑" "Zurückscrollen"]
     ["tmux" "Strg+B dann [" "Scrollen (alt)"]
