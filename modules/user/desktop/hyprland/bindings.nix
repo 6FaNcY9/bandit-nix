@@ -117,7 +117,7 @@
 
   # ─── App launchers ─────────────────────────────────────
   appBindings = [
-    (execBinding "${mod} + Return" "${pkgs.kitty}/bin/kitty" "open terminal (kitty)")
+    (execBinding "${mod} + Return" "${pkgs.kitty}/bin/kitty ${pkgs.tmux}/bin/tmux new-session -A -s main" "open terminal (kitty, always tmux session main)")
     (execBinding "${mod} + SHIFT + w" "${pkgs.firefox}/bin/firefox" "open Firefox")
     (execBinding "${mod} + SHIFT + e" "${pkgs.thunderbird}/bin/thunderbird" "open Thunderbird")
     (execBinding "${mod} + SHIFT + f" "${pkgs.pcmanfm}/bin/pcmanfm" "open file manager")
