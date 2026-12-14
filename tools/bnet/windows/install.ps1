@@ -9,7 +9,9 @@ $ErrorActionPreference = 'Stop'
 
 $Code = 'C:\Program Files\bnet'
 $Data = 'C:\ProgramData\bnet'
-$pwsh = (Get-Command pwsh).Source
+# The tasks run as SYSTEM, which cannot start a per-user Store alias of pwsh (0x80070002): need the machine-wide one.
+$pwsh = Join-Path $env:ProgramFiles PowerShell\pwsh.exe
+if (-not (Test-Path $pwsh)) { throw "PowerShell 7 for all users missing: winget install --id Microsoft.PowerShell --source winget --scope machine" }
 
 # Code: replaced on every run.
 New-Item -ItemType Directory -Force $Code | Out-Null
