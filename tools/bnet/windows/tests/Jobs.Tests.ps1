@@ -24,6 +24,15 @@ Describe 'Start-BnetJob' {
         Should -Invoke -ModuleName BnetJobs Start-BnetService -ParameterFilter { $Name -eq 'ollama' }
         $c.Job | Should -Be 'ollama'
     }
+    It 'never asks for less than the card minimum' {
+        Mock -ModuleName BnetJobs Invoke-BnetNvidia {
+            if ($Arguments -contains '--query-gpu=power.default_limit') { return @{ Code = 0; Out = '360.00' } }
+            if ($Arguments -contains '--query-gpu=power.min_limit') { return @{ Code = 0; Out = '250.00' } }
+            @{ Code = 0; Out = '' }
+        }
+        Start-BnetJob 'ollama' (Cfg $true) | Should -BeTrue
+        Should -Invoke -ModuleName BnetJobs Invoke-BnetNvidia -ParameterFilter { $Arguments -join ' ' -eq '-pl 250' }
+    }
     It 'refuses the job when the power limit cannot be set' {
         Mock -ModuleName BnetJobs Invoke-BnetNvidia {
             if ($Arguments -contains '--query-gpu=power.default_limit') { return @{ Code = 0; Out = '575.00' } }

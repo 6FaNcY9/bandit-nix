@@ -44,6 +44,12 @@ function Get-BnetDefaultPowerLimit {
     [int][math]::Round([double]($r.Out.Trim() -split "`n")[0])
 }
 
+function Get-BnetMinPowerLimit {
+    $r = Invoke-BnetNvidia @('--query-gpu=power.min_limit', '--format=csv,noheader,nounits')
+    if ($r.Code -ne 0 -or -not $r.Out.Trim()) { return 0 }
+    [int][math]::Ceiling([double]($r.Out.Trim() -split "`n")[0])
+}
+
 function Set-BnetPowerLimit([int]$Watts) { (Invoke-BnetNvidia @('-pl', "$Watts")).Code -eq 0 }
 
 function Start-BnetJob {
@@ -53,7 +59,9 @@ function Start-BnetJob {
     if ($Cfg.Silence) {
         # The limit must hold before any load starts; if it cannot be set, this PC takes no work.
         $def = Get-BnetDefaultPowerLimit
-        $ok = $def -and (Set-BnetPowerLimit ([int][math]::Floor($def * $Cfg.SilencePowerPct / 100)))
+        # nvidia-smi refuses limits below the card's minimum (RTX 5080: 250 of 360 W), so never ask for less.
+        $w = [math]::Max([int][math]::Floor($def * $Cfg.SilencePowerPct / 100), (Get-BnetMinPowerLimit))
+        $ok = $def -and (Set-BnetPowerLimit $w)
         $Cfg.SilenceOk = [bool]$ok
         if (-not $ok) { return $false }
         Set-BnetCpuCap $Cfg.SilenceCpuPct
