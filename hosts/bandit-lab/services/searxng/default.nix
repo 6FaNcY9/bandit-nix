@@ -1,0 +1,47 @@
+# Private web search for the `recherche` Claude skill: agents ssh to the lab and query
+# http://127.0.0.1:8888/search?q=...&format=json, then rate the hits with the bnet router.
+# The searches leave from the home network, not from the phone or a cloud API.
+# Loopback only (ci/lab-surface.nix): no Traefik route, no tailnet port, no firewall rule.
+{pkgs, ...}: let
+  seedDir = "/var/lib/searx-seed";
+in {
+  services.searx = {
+    enable = true;
+    # SearXNG refuses the default key; searx-seed writes a random one once (root 0600).
+    environmentFile = "${seedDir}/env";
+    settings = {
+      server = {
+        bind_address = "127.0.0.1";
+        port = 8888;
+        secret_key = "$SEARX_SECRET_KEY";
+        # Single local user: no bot limiter (it would need valkey) and no image proxy.
+        limiter = false;
+        image_proxy = false;
+        public_instance = false;
+      };
+      # json is what the skill reads; html stays for a look in the browser over an ssh tunnel.
+      search.formats = ["html" "json"];
+    };
+  };
+
+  systemd.services.searx-seed = {
+    description = "Generate the SearXNG secret key once on this host";
+    before = ["searx-init.service" "searx.service"];
+    requiredBy = ["searx-init.service" "searx.service"];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      StateDirectory = "searx-seed";
+      StateDirectoryMode = "0700";
+      UMask = "0077";
+    };
+    path = [pkgs.coreutils];
+    script = ''
+      f=${seedDir}/env
+      if [ ! -s "$f" ]; then
+        printf 'SEARX_SECRET_KEY=%s\n' "$(head -c 32 /dev/urandom | sha256sum | cut -c1-64)" > "$f.tmp"
+        mv "$f.tmp" "$f"
+      fi
+    '';
+  };
+}

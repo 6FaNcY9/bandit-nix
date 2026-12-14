@@ -100,6 +100,8 @@ in
   assert lib.assertMsg (lab.services.samba.settings.global."server smb encrypt" == "desired") "Samba must offer encryption (server smb encrypt = desired) now that SMB runs over the LAN";
   # The PCs reach the lab as bandit-lab.heim (blocky); mDNS .local never resolved there.
   assert lib.assertMsg (!lab.services.avahi.enable) "avahi must stay off: the PCs use bandit-lab.heim, not .local";
+  # SearXNG for the recherche skill (services/searxng): agents reach it over ssh, nobody else.
+  assert lib.assertMsg (!lab.services.searx.enable || (lab.services.searx.settings.server.bind_address == "127.0.0.1" && !lab.services.searx.openFirewall)) "SearXNG must listen on loopback only and must not open the firewall";
   assert lib.assertMsg (lab.services.resolved.settings.Resolve.LLMNR == "false" && lab.services.resolved.settings.Resolve.MulticastDNS == "false") "LLMNR and mDNS must stay off on the server";
     pkgs.runCommand "lab-surface" {nativeBuildInputs = [pkgs.gnugrep pkgs.yq-go pkgs.python3 pkgs.bash pkgs.gnused lab.services.ntfy-sh.package];} ''
       python3 ${./ntfy-test.py} ${pkgs.writeText "ntfy-seed.sh" lab.systemd.services.ntfy-seed.script} ${lab.environment.etc."ntfy/server.yml".source}

@@ -29,6 +29,7 @@ in {
       ./services/memory
       ./services/musik
       ./services/musik-suche
+      ./services/searxng
       ./services/lagebericht
       ./services/labdash
       ./services/platz
