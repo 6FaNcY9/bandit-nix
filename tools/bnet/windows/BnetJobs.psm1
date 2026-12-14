@@ -6,11 +6,15 @@
 # Thin wrappers around the outside world so tests can replace them.
 function Invoke-BnetNvidia([string[]]$Arguments) { $o = & nvidia-smi @Arguments 2>&1; @{ Code = $LASTEXITCODE; Out = "$o" } }
 function Invoke-BnetOllama([string[]]$Arguments) {
-    $env:OLLAMA_HOST = '127.0.0.1:11435'   # the lab's own instance, see install.ps1
-    $exe = (Get-Command ollama).Source
-    # WinGet links ollama.exe as a symlink; pwsh 7 fails to run that with captured output ("StandardOutputEncoding ...").
-    $target = (Get-Item $exe).LinkTarget; if ($target) { $exe = $target }
-    $o = & $exe @Arguments 2>&1; @{ Code = $LASTEXITCODE; Out = ($o -join "`n") }
+    # Own process with redirected output: pwsh's `& ollama 2>&1` throws "StandardOutputEncoding is only supported
+    # when standard output is redirected" for the WinGet-installed ollama.exe, which killed the agent at start.
+    $si = [Diagnostics.ProcessStartInfo]::new((Get-Command ollama).Source)
+    foreach ($a in $Arguments) { $si.ArgumentList.Add($a) }
+    $si.RedirectStandardOutput = $true; $si.RedirectStandardError = $true; $si.UseShellExecute = $false
+    $si.Environment['OLLAMA_HOST'] = '127.0.0.1:11435'   # the lab's own instance, see install.ps1
+    $p = [Diagnostics.Process]::Start($si)
+    $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEnd(); $p.WaitForExit()
+    @{ Code = $p.ExitCode; Out = ($out.Result + $err).TrimEnd() }
 }
 # Ollama on Windows is a tray app, not a service: install.ps1 registers `ollama serve` as task bnet-<name>.
 function Start-BnetService([string]$Name) { Start-ScheduledTask -TaskName "bnet-$Name" }
