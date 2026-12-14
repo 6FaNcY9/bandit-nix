@@ -20,7 +20,7 @@ def serve(handler_cls):
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
 
 
-def fake_agent(name, allowed=True, drop=False, calls=None, ollama_status=200, models=("m",), token=AGENT_TOKEN):
+def fake_agent(name, allowed=True, drop=False, calls=None, ollama_status=200, models=("m",), token=AGENT_TOKEN, start_delay=0):
     calls = calls if calls is not None else []
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -51,6 +51,7 @@ def fake_agent(name, allowed=True, drop=False, calls=None, ollama_status=200, mo
             self.rfile.read(n)
             calls.append(("POST", self.path))
             if self.path == "/job/start":
+                time.sleep(start_delay)  # the real agent waits for its Ollama to listen
                 return self._ok({}, 200 if allowed else 409)
             if self.path.startswith("/ollama/"):
                 if drop:
@@ -126,6 +127,15 @@ def test_request_goes_to_allowed_worker(lab):
     assert (code, body["served_by"]) == (200, "albert")
     assert ("POST", "/job/start") in calls
     assert ("POST", "/ollama/api/generate") in calls
+
+
+def test_slow_job_start_still_goes_to_worker(lab):
+    (srv, url), _ = fake_agent("albert", start_delay=0.5)
+    r, base = make_router([{"host": "albert", "kind": "pc", "agent": url}], lab)
+    r.poll_once()
+    r.timeout = 0.2  # a /state poll would give up long before the job has started
+    code, body = call(base + "/api/generate", "POST", body={"model": "m", "prompt": "hi"})
+    assert (code, body["served_by"]) == (200, "albert")
 
 
 def test_worker_refusing_job_falls_back_to_lab(lab):

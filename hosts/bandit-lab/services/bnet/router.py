@@ -26,6 +26,7 @@ POLL_SEC = 5
 RELAY_ERRORS = (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, OSError)
 # Only real work goes to the PCs; listing, pulling or deleting models always means the lab's own Ollama.
 # /v1 work paths: Ollama on the Windows PCs speaks them too, so it is their turn when no stick serves them.
+JOB_START_TIMEOUT = 30  # > the agent's 20-s ready wait in Start-BnetJob
 WORK_PATHS = ("/api/generate", "/api/chat", "/api/embed", "/api/embeddings",
               "/v1/chat/completions", "/v1/completions", "/v1/embeddings")
 
@@ -159,7 +160,8 @@ class Router:
             tried.add(host)
             d = by_host[host]
             try:
-                self._agent(d, "POST", "/job/start", b'{"kind":"ollama"}').close()
+                # The agent answers only once its Ollama listens (up to 20 s on albert), far longer than a /state poll.
+                self._agent(d, "POST", "/job/start", b'{"kind":"ollama"}', timeout=JOB_START_TIMEOUT).close()
                 up = self._agent(d, method, "/ollama" + path, body, timeout=1800)
                 up.bnet_host = host
                 return up
