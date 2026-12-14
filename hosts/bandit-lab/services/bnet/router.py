@@ -26,6 +26,8 @@ POLL_SEC = 5
 RELAY_ERRORS = (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, OSError)
 # Only real work goes to the PCs; listing, pulling or deleting models always means the lab's own Ollama.
 # /v1 work paths: Ollama on the Windows PCs speaks them too, so it is their turn when no stick serves them.
+LAB = "bandit-lab"
+LAB_MAX_WHILE_PC = 1  # in-flight requests the lab takes while a PC could take them too
 JOB_START_TIMEOUT = 30  # > the agent's 20-s ready wait in Start-BnetJob
 WORK_PATHS = ("/api/generate", "/api/chat", "/api/embed", "/api/embeddings",
               "/v1/chat/completions", "/v1/completions", "/v1/embeddings")
@@ -35,8 +37,12 @@ def _model_key(name):
     return name if ":" in name else name + ":latest"
 
 
-def pick_worker(states, order, now, exclude=(), model=None):
-    """First host in config order whose fresh state allows a job and that has the model; None means: the lab."""
+def pick_worker(states, order, now, exclude=(), model=None, inflight=None):
+    """Eligible PC (fresh state, job allowed, has the model) with the fewest in-flight requests, ties in config
+    order; None means: the lab. The lab wins only with strictly fewer in-flight requests and, while a PC is
+    eligible, takes at most LAB_MAX_WHILE_PC of them (its GPU runs hot)."""
+    inflight = inflight or {}
+    eligible = []
     for host in order:
         s = states.get(host)
         if host in exclude or not s:
@@ -46,8 +52,14 @@ def pick_worker(states, order, now, exclude=(), model=None):
         if model and _model_key(model) not in {_model_key(m) for m in s.get("models") or []}:
             continue
         if s.get("job_allowed"):
-            return host
-    return None
+            eligible.append(host)
+    if not eligible:
+        return None
+    best = min(eligible, key=lambda h: inflight.get(h, 0))  # min() keeps the first of equals: config order
+    lab = inflight.get(LAB, 0)
+    if lab < inflight.get(best, 0) and lab < LAB_MAX_WHILE_PC:
+        return None
+    return best
 
 
 class Router:
@@ -61,6 +73,7 @@ class Router:
         self.online = {}
         self.last_seen = {}
         self.llama_up = set()
+        self.inflight = {}  # host -> requests it works on right now, so parallel requests spread
         self.lock = threading.Lock()
 
     # --- polling -------------------------------------------------------------------------------
@@ -128,6 +141,11 @@ class Router:
             return out
 
     # --- forwarding ----------------------------------------------------------------------------
+    def release(self, host):
+        """The request on host is done (answered or failed)."""
+        with self.lock:
+            self.inflight[host] = max(0, self.inflight.get(host, 0) - 1)
+
     def open_upstream(self, method, path, body):
         """Response from the first worker that takes the request, else from the lab Ollama."""
         order = [d["host"] for d in self.devices if d.get("agent")] if path in WORK_PATHS else []
@@ -148,13 +166,16 @@ class Router:
                 try:
                     up = urllib.request.urlopen(req, timeout=1800)
                     up.bnet_host = d["host"]
+                    up.bnet_counted = False  # a stick, not in the PC/lab spread
                     return up
                 except RELAY_ERRORS:
                     pass  # gone mid-request or refused: the lab answers instead
         tried = set()
         while True:
             with self.lock:
-                host = pick_worker(self.states, order, time.time(), exclude=tried, model=model)
+                host = pick_worker(self.states, order, time.time(), exclude=tried, model=model, inflight=self.inflight)
+                if host is not None:
+                    self.inflight[host] = self.inflight.get(host, 0) + 1
             if host is None:
                 break
             tried.add(host)
@@ -168,12 +189,18 @@ class Router:
             except RELAY_ERRORS:
                 # Refused (409), not ready or killed by the user returning (502), model gone (404), bad token:
                 # whatever went wrong on this PC, the next PC or the lab answers instead. HTTPError is a URLError.
-                pass
+                self.release(host)
         req = urllib.request.Request(self.lab_ollama + path, method=method, data=body)
         if body is not None:
             req.add_header("Content-Type", "application/json")
-        up = urllib.request.urlopen(req, timeout=1800)
-        up.bnet_host = "bandit-lab"
+        with self.lock:
+            self.inflight[LAB] = self.inflight.get(LAB, 0) + 1
+        try:
+            up = urllib.request.urlopen(req, timeout=1800)
+        except BaseException:
+            self.release(LAB)
+            raise
+        up.bnet_host = LAB
         return up
 
     def handler(self):
@@ -214,14 +241,18 @@ class Router:
                     except (ValueError, AttributeError):
                         model = None
                     print(f"{self.command} {self.path} model={model} -> {up.bnet_host}", flush=True)  # journal: who did the work
-                    with up:
-                        self.send_response(up.status)
-                        self.send_header("Content-Type", up.headers.get("Content-Type", "application/json"))
-                        self.send_header("X-Bnet-Host", up.bnet_host)  # which machine did the work
-                        self.end_headers()  # HTTP/1.0: the body ends when we close, so streams relay as-is
-                        while chunk := up.read1(65536) if hasattr(up, "read1") else up.read(65536):
-                            self.wfile.write(chunk)
-                            self.wfile.flush()
+                    try:
+                        with up:
+                            self.send_response(up.status)
+                            self.send_header("Content-Type", up.headers.get("Content-Type", "application/json"))
+                            self.send_header("X-Bnet-Host", up.bnet_host)  # which machine did the work
+                            self.end_headers()  # HTTP/1.0: the body ends when we close, so streams relay as-is
+                            while chunk := up.read1(65536) if hasattr(up, "read1") else up.read(65536):
+                                self.wfile.write(chunk)
+                                self.wfile.flush()
+                    finally:
+                        if getattr(up, "bnet_counted", True):
+                            router.release(up.bnet_host)
                     return
                 return self._json(404, {"error": "not found"})
 
