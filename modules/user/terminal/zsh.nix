@@ -207,12 +207,13 @@ in {
         export KIMI_CODE_EXPERIMENTAL_SECONDARY_MODEL=1
 
         # ── ccraw: Claude Code straight to Anthropic, without the ccr/LiteLLM router env ──
+        # -u CLAUDECODE: a tmux server started from a Claude session (zeig) passes it on, and Claude then refuses to start.
         # In a one-pane tmux window it first opens a shell below Claude's status line (zeig types into that {bottom} pane).
         ccraw() {
           if [[ -n $TMUX && $(tmux display -p -t "$TMUX_PANE" '#{window_panes}') == 1 ]]; then
             tmux split-window -d -v -l 8 -t "$TMUX_PANE" -c "$PWD"
           fi
-          env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_MODEL -u ANTHROPIC_DEFAULT_HAIKU_MODEL -u ANTHROPIC_DEFAULT_SONNET_MODEL -u ANTHROPIC_DEFAULT_OPUS_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_SUBAGENT_MODEL -u CLAUDE_CONFIG_DIR -u ANTHROPIC_API_KEY claude --model opus --dangerously-skip-permissions "$@"
+          env -u CLAUDECODE -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_MODEL -u ANTHROPIC_DEFAULT_HAIKU_MODEL -u ANTHROPIC_DEFAULT_SONNET_MODEL -u ANTHROPIC_DEFAULT_OPUS_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_SUBAGENT_MODEL -u CLAUDE_CONFIG_DIR -u ANTHROPIC_API_KEY claude --model opus --dangerously-skip-permissions "$@"
         }
 
         # ── nsp: open a nix shell with nixpkgs packages ──────
