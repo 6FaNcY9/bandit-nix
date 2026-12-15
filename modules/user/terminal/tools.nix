@@ -42,6 +42,8 @@ in {
           # a fixed key hint instead of hover tips (a terminal has none)
           set -g status-right-length 90
           set -g status-right "Alt+hjkl Bereich · Alt+←/→ Fenster · Super+h alle Tasten · %H:%M "
+          # divider line over the full width, no arrows marking the active pane
+          set -g pane-border-indicators off
         '';
     };
 
