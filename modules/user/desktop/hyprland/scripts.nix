@@ -248,8 +248,16 @@ in {
         executable = true;
         text = ''
           #!/usr/bin/env bash
-          command -v claude >/dev/null && claude "$@" && exit 0
-          echo "Claude geht gerade nicht. Enter = freecode (privat, gratis), n = Ende"
+          # a tmux server started from a Claude session passes CLAUDECODE on, and Claude then refuses to start
+          unset CLAUDECODE
+          rc=127
+          if command -v claude >/dev/null; then
+            claude "$@" && exit 0
+            rc=$?
+          fi
+          log=''${XDG_STATE_HOME:-$HOME/.local/state}/ki.log
+          { printf '%(%F %T)T claude rc=%s\n' -1 "$rc" >>"$log"; } 2>/dev/null
+          echo "Claude geht gerade nicht (Fehler $rc, Log: $log). Enter = freecode (privat, gratis), n = Ende"
           read -r answer || exit 0
           [ "$answer" = n ] && exit 0
           exec freecode
