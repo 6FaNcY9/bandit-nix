@@ -20,6 +20,7 @@ hosts/bandit/windows/
 .claude/
 .firecrawl/
 .aider*
+.kimi/
 .worktrees/
 
 # Generated code-graph output (graphify); rebuilt locally, machine-specific.
