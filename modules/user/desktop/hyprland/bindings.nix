@@ -131,7 +131,7 @@
   # ─── System ────────────────────────────────────────────
   systemBindings = [
     (execBinding "${mod} + SHIFT + c" "hyprctl reload" "reload Hyprland config")
-    (execBinding "${mod} + c" "~/.local/bin/cockpit" "cockpit: one tmux window, Claude + lage + zeig shell")
+    (execBinding "${mod} + c" "~/.local/bin/cockpit" "cockpit: kitty on tmux session sicht, a shell")
     (execBinding "${mod} + CTRL + c" "~/.local/bin/cockpit --pick" "cockpit: pick a project, own tmux window")
     (execBinding "${mod} + w" "~/.local/bin/werkbank" "werkbank: dev window for a project")
     (execBinding "${mod} + SHIFT + h" "~/.local/bin/hypr-pong" "phone (scrcpy) as right column, toggle")

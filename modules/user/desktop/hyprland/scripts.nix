@@ -62,20 +62,19 @@ in {
         '';
       };
 
-      # ─── Cockpit (Mod+C): one kitty, one tmux window like Claude Desktop: Claude large, lage narrow at the right,
-      # below the full-width shell of zeig (session "sicht", window "zeig"; zeig types into its {bottom} pane) ───
+      # ─── Cockpit (Mod+C): one kitty on tmux session "sicht" with a plain zsh; ccraw there adds Claude above
+      # and keeps the shell below for zeig (zeig types into its {bottom} pane) ───
       ".local/bin/cockpit" = {
         executable = true;
         text = ''
           #!/usr/bin/env bash
-          # cockpit [DIR | --pick]: one tmux window per project in session "sicht": Claude (ki) large, lage narrow at the
-          # right, a shell below, all in DIR. No DIR: window "zeig" in $HOME (also zeig's shell). --pick asks with rofi.
+          # cockpit [DIR | --pick]: one tmux window per project in session "sicht", a shell in DIR.
+          # No DIR: window "zeig" in $HOME. --pick asks with rofi.
           set -euo pipefail
           export TMUX_TMPDIR=''${TMUX_TMPDIR:-''${XDG_RUNTIME_DIR:-/tmp}} # as in the shells (programs.tmux.secureSocket); Hyprland's env lacks it: else a second tmux server
           tmux=''${COCKPIT_TMUX:-${pkgs.tmux}/bin/tmux}
           kitty=''${COCKPIT_KITTY:-${pkgs.kitty}/bin/kitty}
           rofi=''${COCKPIT_ROFI:-rofi}
-          lage=''${COCKPIT_LAGE:-${lage}/bin/lage}
           src=''${COCKPIT_SRC:-$HOME/src}
           s=sicht
           addr=$(hyprctl clients -j | ${pkgs.jq}/bin/jq -r 'first(.[] | select(.class == "cockpit") | .address) // empty')
@@ -100,14 +99,6 @@ in {
           fi
           $tmux has-session -t $s 2>/dev/null || $tmux new-session -d -s $s -x 200 -y 50
           $tmux list-windows -t $s -F "#W" | grep -qxF "$w" || $tmux new-window -d -t $s -n "$w" -c "$dir"
-          # shortcut: only a one-pane window gets Claude and lage; with one of them closed, close the other too.
-          if [ "$($tmux display -p -t "$s:$w" '#{window_panes}')" = 1 ]; then
-            shell=$($tmux display -p -t "$s:$w" '#{pane_id}')
-            # The tmux server may have been started from a Claude session (zeig): its CLAUDECODE must not reach this Claude.
-            claude=$($tmux split-window -d -b -v -l 75% -c "$dir" -t "$shell" -P -F '#{pane_id}' "env -u CLAUDECODE $HOME/.local/bin/ki")
-            $tmux split-window -d -h -l 30% -c "$dir" -t "$claude" "$lage"
-            $tmux select-pane -t "$claude"
-          fi
           $tmux select-window -t "$s:$w"
           if [ -n "$addr" ]; then
             hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null

@@ -32,31 +32,17 @@ in {
     # claude-everywhere step 1: sessions that survive SSH drops (laptop only; the phone has Termux's).
     tmux = {
       enable = desktop;
-      mouse = true;
+      terminal = "tmux-256color";
+      baseIndex = 1;
       escapeTime = 10;
       historyLimit = 10000;
-      # Same letters as kitty (Strg+Shift+…), here with Alt and no prefix. Prefix stays Strg+B.
-      extraConfig = ''
-        bind -n M-t new-window -c "#{pane_current_path}"
-        bind -n M-w confirm-before -p "Fenster schließen? (y/n)" kill-window
-        bind -n M-Left previous-window
-        bind -n M-Right next-window
-        bind -n M-Enter split-window -h -c "#{pane_current_path}"
-        bind -n M-d split-window -v -c "#{pane_current_path}"
-        bind -n M-o select-pane -t :.+
-        bind -n M-Up select-pane -U
-        bind -n M-Down select-pane -D
-        bind -n S-PageUp copy-mode -u
-        # vim letters for panes; Alt, because Ctrl+J/K/L are taken in Claude and the shell (newline, kill line, clear)
-        bind -n M-h select-pane -L
-        bind -n M-j select-pane -D
-        bind -n M-k select-pane -U
-        bind -n M-l select-pane -R
-        set -g focus-events on
-        # a fixed key hint instead of hover tips (a terminal has none)
-        set -g status-right-length 90
-        set -g status-right "Alt+hjkl Bereich · Alt+←/→ Fenster · Super+h alle Tasten · %H:%M "
-      '';
+      extraConfig =
+        builtins.readFile ../../shared/tmux.conf
+        + ''
+          # a fixed key hint instead of hover tips (a terminal has none)
+          set -g status-right-length 90
+          set -g status-right "Alt+hjkl Bereich · Alt+←/→ Fenster · Super+h alle Tasten · %H:%M "
+        '';
     };
 
     btop = {

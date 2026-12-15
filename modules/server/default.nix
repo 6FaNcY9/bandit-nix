@@ -11,6 +11,7 @@
     ../system/users.nix
     ./editor.nix
     ./zsh.nix
+    ./tmux.nix
     ./starship.nix
     ./containers.nix
     ./minecraft.nix

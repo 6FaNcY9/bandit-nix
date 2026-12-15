@@ -10,6 +10,17 @@
   colors = config.look.text;
   sharedAliases = import ./aliases.nix {inherit bandit;};
 in {
+  # lesspipe hands each file to ~/.lessfilter first: fzf-tab-source's filter (dir → eza, image → chafa
+  # symbols, which work in tmux and over SSH, pdf → pdftotext, json → jq, …) for the fzf-tab previews.
+  home.file.".lessfilter" = {
+    executable = true;
+    text = ''
+      #!/usr/bin/env bash
+      PATH=${pkgs.file}/bin:$PATH exec ${inputs.fzf-tab-source}/bin/lessfilter "$@" # it needs `file`
+    '';
+  };
+  home.packages = [pkgs.chafa];
+
   programs = {
     # ─── Zsh ──────────────────────────────────────────────────────
     zsh = {
@@ -78,8 +89,6 @@ in {
         sharedAliases
         // {
           # zsh-only helpers
-          # Claude Code straight to Anthropic, without the ccr/LiteLLM router env
-          ccraw = "env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_MODEL -u ANTHROPIC_DEFAULT_HAIKU_MODEL -u ANTHROPIC_DEFAULT_SONNET_MODEL -u ANTHROPIC_DEFAULT_OPUS_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_SUBAGENT_MODEL -u CLAUDE_CONFIG_DIR -u ANTHROPIC_API_KEY claude --model opus --dangerously-skip-permissions";
           nrs = "sudo nixos-rebuild switch --flake .#bandit";
           nrt = "sudo nixos-rebuild test --flake .#bandit";
           nfc = "nix flake check --no-update-lock-file";
@@ -197,6 +206,15 @@ in {
 
         # ── Kimi Code — TokenRouter secondary model ───────────────
         export KIMI_CODE_EXPERIMENTAL_SECONDARY_MODEL=1
+
+        # ── ccraw: Claude Code straight to Anthropic, without the ccr/LiteLLM router env ──
+        # In a one-pane tmux window it first opens a shell below Claude's status line (zeig types into that {bottom} pane).
+        ccraw() {
+          if [[ -n $TMUX && $(tmux display -p -t "$TMUX_PANE" '#{window_panes}') == 1 ]]; then
+            tmux split-window -d -v -l 8 -t "$TMUX_PANE" -c "$PWD"
+          fi
+          env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_MODEL -u ANTHROPIC_DEFAULT_HAIKU_MODEL -u ANTHROPIC_DEFAULT_SONNET_MODEL -u ANTHROPIC_DEFAULT_OPUS_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_SUBAGENT_MODEL -u CLAUDE_CONFIG_DIR -u ANTHROPIC_API_KEY claude --model opus --dangerously-skip-permissions "$@"
+        }
 
         # ── nsp: open a nix shell with nixpkgs packages ──────
         nsp() {

@@ -1,4 +1,14 @@
-{pkgs, ...}: {
+{
+  pkgs,
+  inputs,
+  ...
+}: {
+  # lesspipe runs a `lessfilter` from PATH (no Home Manager here for ~/.lessfilter).
+  environment.systemPackages = [
+    pkgs.chafa
+    (pkgs.writeShellScriptBin "lessfilter" ''PATH=${pkgs.file}/bin:$PATH exec ${inputs.fzf-tab-source}/bin/lessfilter "$@" # it needs `file`'')
+  ];
+
   programs.zsh = {
     autosuggestions.enable = true;
     enableCompletion = true;
@@ -22,9 +32,13 @@
       command -v zoxide >/dev/null 2>&1 && eval "$(zoxide init zsh)"
 
       zstyle ':completion:*' menu no
+      zstyle ':completion:*' group-name "" # fzf-tab-source previews switch on $group
       zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
       zstyle ':fzf-tab:*' fzf-flags --height=50% --border=sharp --ansi
       zstyle ':fzf-tab:*' switch-group ',' '.'
+      # fzf-tab-source previews (less → lesspipe → its lessfilter), as on the laptop (modules/user/terminal/zsh.nix)
+      source ${inputs.fzf-tab-source}/fzf-tab-source.plugin.zsh
+      export LESSOPEN="|${pkgs.lesspipe}/bin/lesspipe.sh %s"
     '';
   };
 }

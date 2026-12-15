@@ -15,6 +15,7 @@ in {
     "${modulesPath}/installer/sd-card/sd-image-aarch64.nix"
     ./dns.nix
     ./tailscale.nix
+    ../../modules/server/tmux.nix
   ];
   # Its installer-tools profile (vim, testdisk, zfs and other filesystems) does not fit the card.
   disabledModules = ["profiles/base.nix"];
