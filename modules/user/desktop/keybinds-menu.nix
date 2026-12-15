@@ -55,6 +55,16 @@
     ["IntelliJ" "Strg+Alt+L" "Formatieren"]
     ["IntelliJ" "Shift+F10" "Starten"]
     ["IntelliJ" "F2" "Nächster Fehler"]
+    # RE live decompile debugger (~/src/sec/tools/re-live, http://127.0.0.1:8766/#dbg)
+    ["RE live" "n" "nächster Aufruf markieren"]
+    ["RE live" "s" "in den Aufruf hinein"]
+    ["RE live" "b" "zurück"]
+    ["RE live" "k" "KI-Fenster auf/zu"]
+    ["RE live" "Enter" "im KI-Feld: Frage senden"]
+    ["RE live" "Esc" "KI-Feld verlassen (dann gehen n/s/b/k wieder)"]
+    ["RE live" "Titel ziehen" "Fenster tauschen (KI-Fenster: verschieben)"]
+    ["RE live" "Rand ziehen" "Spalte breiter/schmaler"]
+    ["RE live" "Doppelklick Titel" "Anordnung zurücksetzen"]
   ];
 in {
   home.file.".local/share/keybinds-menu/static.tsv".text =
