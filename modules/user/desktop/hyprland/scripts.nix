@@ -197,6 +197,61 @@ in {
         '';
       };
 
+      # ─── Pong right (Mod+Shift+H): the phone mirror (scrcpy via `handy`) as the right column, work window left ───
+      # It joins the right column next to a cockpit-log pane instead of replacing it: no lage/shell is closed.
+      ".local/bin/hypr-pong" = {
+        executable = true;
+        text = ''
+          #!/usr/bin/env bash
+          set -euo pipefail
+          jq=${pkgs.jq}/bin/jq
+          dir="''${XDG_RUNTIME_DIR:-/tmp}/hypr-cockpit" # shared with hypr-cockpit: a config reload keeps master here
+          id=$(hyprctl activeworkspace -j | $jq .id)
+          set_layout() { hyprctl eval "hl.workspace_rule({ workspace = \"$id\", layout = \"$1\" })" >/dev/null; }
+          dsp() { hyprctl dispatch "$1" >/dev/null; }
+          find_pong() { hyprctl clients -j | $jq -r 'first(.[] | select(.class | test("^(.scrcpy-wrapped|scrcpy)$"))) | "\(.address) \(.workspace.id) \(.floating)"'; }
+
+          read -r addr ws floating < <(find_pong) || true
+          # On here and tiled: back to workspace 9 floating (rules.nix), dwindle unless a cockpit-log stays.
+          if [ "''${ws:-}" = "$id" ] && [ "$floating" = false ]; then
+            dsp "hl.dsp.window.move({ workspace = 9, follow = false, window = \"address:$addr\" })"
+            dsp "hl.dsp.window.float({ action = \"enable\", window = \"address:$addr\" })"
+            if ! hyprctl clients -j | $jq -e --argjson id "$id" 'any(.[]; .workspace.id == $id and .class == "cockpit-log")' >/dev/null; then
+              set_layout dwindle
+              rm -f "$dir/$id"
+            fi
+            exit 0
+          fi
+
+          # The work window: the most recently focused tiled window here, before scrcpy can take focus.
+          work=$(hyprctl clients -j | $jq -r --argjson id "$id" '
+            [.[] | select(.workspace.id == $id and (.floating | not) and (.hidden | not) and .class != "cockpit-log")]
+            | sort_by(.focusHistoryID) | .[0].address // empty')
+          if [ -z "''${addr:-}" ]; then
+            setsid -f handy >/dev/null 2>&1
+            for _ in $(seq 60); do # scrcpy needs a few seconds over the tailnet
+              sleep 0.25
+              read -r addr ws floating < <(find_pong) || true
+              [ -n "''${addr:-}" ] && break
+            done
+            if [ -z "''${addr:-}" ]; then
+              ${pkgs.libnotify}/bin/notify-send -t 4000 "Handy" "Kein scrcpy-Fenster: Handy erreichbar? (handy im Terminal testen)"
+              exit 1
+            fi
+          fi
+          dsp "hl.dsp.window.move({ workspace = $id, follow = false, window = \"address:$addr\" })"
+          dsp "hl.dsp.window.float({ action = \"disable\", window = \"address:$addr\" })"
+          set_layout master
+          mkdir -p "$dir"
+          touch "$dir/$id"
+          # ignoremaster: a work window that already is master stays there.
+          if [ -n "$work" ]; then
+            dsp "hl.dsp.focus({ window = \"address:$work\" })"
+            dsp 'hl.dsp.layout("swapwithmaster ignoremaster")'
+          fi
+        '';
+      };
+
       # ─── Werkbank (Mod+W): the KI pane runs Claude; when it is missing or fails, freecode on offer ───
       ".local/bin/ki" = {
         executable = true;
