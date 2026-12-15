@@ -37,7 +37,8 @@ in {
     vorlesen-stopp = gui "vorlesen-stopp" "Vorlesen stoppen" "media-playback-stop" "Vorlesen sofort beenden";
     claude-sprich = gui "claude-sprich" "Claude sprechen (Factorio)" "audio-input-microphone" "Push-to-talk an/aus";
     werkbank = gui "werkbank" "Werkbank" "applications-development" "Werkbank öffnen";
-    cockpit = term "cockpit" "Cockpit" "Claude-Cockpit in tmux";
+    # cockpit opens its own kitty
+    cockpit = gui "cockpit" "Cockpit" "utilities-terminal" "Claude-Cockpit in tmux";
     ki = term "ki" "KI (Claude)" "Claude im Terminal";
     lage = term "lage" "Lage" "Was macht die Claude-Session gerade";
     claude-lokal = term "claude-lokal" "Claude lokal (Qwen)" "Claude mit lokalem Qwen";
