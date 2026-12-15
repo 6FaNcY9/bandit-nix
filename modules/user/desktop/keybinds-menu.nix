@@ -60,6 +60,8 @@
     ["RE live" "s" "in den Aufruf hinein"]
     ["RE live" "b" "zurück"]
     ["RE live" "k" "KI-Fenster auf/zu"]
+    ["RE live" "l" "Lern-Schritt: KI erklärt einen kleinen Schritt (lernpfad.md)"]
+    ["RE live" "Rechtsklick" "Debugger-Menü: zeigen, hinein, KI fragen, Befund, kopieren"]
     ["RE live" "Enter" "im KI-Feld: Frage senden"]
     ["RE live" "Esc" "KI-Feld verlassen (dann gehen n/s/b/k wieder)"]
     ["RE live" "Titel ziehen" "Fenster tauschen (KI-Fenster: verschieben)"]
