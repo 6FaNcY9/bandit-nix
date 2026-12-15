@@ -8,11 +8,11 @@
   # anywhere. Inside the devenv the `pt` shell function shadows this bin.
   secDir = "${bandit.workstation.homeDirectory}/src/sec";
 
-  # Nachtschicht (bug-bounty recon review) runs from the worktree ~/src/sec-nacht.
+  # Nachtschicht (bug-bounty recon review) runs from the worktree ~/src/sec/.worktrees/nacht.
   # The batch job `nachtschicht` itself stays a transient unit: the dashboard and
   # the watchdog start it with systemd-run (START_ARGV in tools/nachtschicht_dash.py).
   nacht = {
-    WorkingDirectory = "${bandit.workstation.homeDirectory}/src/sec-nacht";
+    WorkingDirectory = "${secDir}/.worktrees/nacht";
     Environment = [
       "SSH_AUTH_SOCK=%t/gcr/ssh"
       "PATH=/run/current-system/sw/bin:/etc/profiles/per-user/${bandit.workstation.username}/bin:${bandit.workstation.homeDirectory}/.nix-profile/bin"
