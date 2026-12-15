@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   pkgs,
   inputs,
@@ -36,6 +37,15 @@
   hardware.bluetooth = {
     enable = true;
     powerOnBoot = false;
+  };
+  # btmon for the live Bluetooth log (bt-log): the HCI monitor socket needs CAP_NET_RAW. Same
+  # group as the dumpcap wrapper (wireshark members can already sniff bluetooth-monitor), less capability.
+  security.wrappers.btmon = {
+    source = "${config.hardware.bluetooth.package}/bin/btmon";
+    owner = "root";
+    group = "wireshark";
+    permissions = "u+rx,g+x";
+    capabilities = "cap_net_raw+ep";
   };
 
   environment.systemPackages = [

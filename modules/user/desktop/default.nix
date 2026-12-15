@@ -3,6 +3,7 @@
     ./hyprland
     ./files.nix
     ./netmenu.nix
+    ./bluetooth.nix
     ./mako.nix
     ./rofi-wayland.nix
     ./firefox

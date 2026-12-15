@@ -9,12 +9,6 @@
   barSize = config.stylix.fonts.sizes.desktop;
   kitty = "${pkgs.kitty}/bin/kitty";
 
-  # Bluetooth menu in the same rofi look as the other menus.
-  btMenu = pkgs.writeShellScript "bt-menu" ''
-    PATH=${config.programs.rofi.package}/bin:$PATH
-    exec ${pkgs.rofi-bluetooth}/bin/rofi-bluetooth -theme retro-eighties
-  '';
-
   # Health line: failed units (system + user), else journal errors of the last 15 minutes.
   barLogs = pkgs.writeShellApplication {
     name = "waybar-logs";
@@ -438,9 +432,7 @@ in {
         tooltip-format-connected = "{device_enumerate}";
         tooltip-format-enumerate-connected = "{device_alias}";
         tooltip-format-enumerate-connected-battery = "{device_alias} {device_battery_percentage}%";
-        # Full device list + pairing in a terminal TUI; quick connect via rofi.
-        on-click = "${kitty} --class bluetui -e ${pkgs.bluetui}/bin/bluetui";
-        on-click-right = "${btMenu}";
+        # Clicks: bluetooth.nix (bluetui + live log; right click blueman-manager).
       };
 
       battery = {
