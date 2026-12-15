@@ -398,6 +398,13 @@ can break CSS (tests catch it at build time).
 Owner hardware checks: Bluetooth headset → sound actually moves to it (open-surround pin, 1.4);
 mic works in HFP (MT7922 SCO quirk, 1.3).
 
+**Built (2026-12-15, step 1 + 4 only):** `modules/user/desktop/audio-menu.nix` — `audio-menu`
+launcher (focus-or-start, kitty class `audio-menu`, title `Ton`) runs `wiremix` 0.11.0 with a
+generated `wiremix.toml` theme from the palette (focus, dim base04, ok base0B, err base08).
+Waybar `pulseaudio`: left click `audio-menu`, middle click mute, right click `pavucontrol`.
+Window rule in `rules.nix` (float, center, 60 %). Not built: `audio-log`, palette row `Ton`,
+keys. open-surround pin unchanged (question 9.3 still open).
+
 ### Phase 4 — settings and links (half a day)
 
 1. Link Store: own spec first (section 6), not part of this phase.

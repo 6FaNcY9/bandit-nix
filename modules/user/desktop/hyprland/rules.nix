@@ -44,6 +44,14 @@
       center = true;
     }
     {
+      # Audio window (wiremix, audio-menu.nix) opened from the Waybar pulseaudio module.
+      name = "audio-menu";
+      match.class = "^(audio-menu)$";
+      float = true;
+      size = "monitor_w*0.6 monitor_h*0.6";
+      center = true;
+    }
+    {
       name = "blueman-manager";
       match.class = "^(blueman-manager)$";
       float = true;

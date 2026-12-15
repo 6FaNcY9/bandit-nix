@@ -4,6 +4,7 @@
     ./files.nix
     ./netmenu.nix
     ./bluetooth.nix
+    ./audio-menu.nix
     ./mako.nix
     ./rofi-wayland.nix
     ./firefox

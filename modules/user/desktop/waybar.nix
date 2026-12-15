@@ -415,10 +415,9 @@ in {
       pulseaudio = {
         format = "VOL {volume}%";
         format-muted = "VOL MUTE";
-        on-click = "${pkgs.pulseaudio}/bin/pactl set-sink-mute @DEFAULT_SINK@ toggle";
-        on-click-right = "${pkgs.pavucontrol}/bin/pavucontrol";
         on-scroll-up = "${pkgs.pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ +5%";
         on-scroll-down = "${pkgs.pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ -5%";
+        # Clicks: audio-menu.nix (wiremix; middle click mute, right click pavucontrol).
       };
 
       # State word (+ headset battery) only; device names in the tooltip.
