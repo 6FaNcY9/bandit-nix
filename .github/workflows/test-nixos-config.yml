@@ -165,6 +165,15 @@ jobs:
           tail -50 /tmp/vm-boot.log
           exit 1
 
+      # Moved from .gitlab-ci.yml: scans the bandit-ci closure the VM build already produced and
+      # fails for findings that are not in the reviewed, expiring allowlist.
+      - name: CVE scan (vulnix)
+        run: |
+          nix run --no-update-lock-file .#vulnix -- \
+            --closure \
+            --whitelist ci/vulnix-whitelist.toml \
+            ./result
+
   pong:
     name: Build the phone's Home Manager config (aarch64)
     # The laptop cannot build aarch64-linux; the phone only substitutes. On

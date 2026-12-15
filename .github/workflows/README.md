@@ -14,7 +14,7 @@ This directory contains automated workflows for testing and validating the NixOS
 - **build-vm**: Builds a QEMU VM of `bandit-ci` and runs a 90-second boot smoke test.
 - **update-flake**: Manually triggered; updates `flake.lock` (all inputs but the private `bandit-cluster`) and opens a PR.
 
-The vulnix CVE scan runs in GitLab CI (`.gitlab-ci.yml`), not here.
+**build-vm** also runs the vulnix CVE scan over the `bandit-ci` closure (allowlist: `ci/vulnix-whitelist.toml`).
 
 ## Local Testing
 
