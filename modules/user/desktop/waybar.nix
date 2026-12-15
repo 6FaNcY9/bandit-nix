@@ -432,7 +432,7 @@ in {
         tooltip-format-connected = "{device_enumerate}";
         tooltip-format-enumerate-connected = "{device_alias}";
         tooltip-format-enumerate-connected-battery = "{device_alias} {device_battery_percentage}%";
-        # Clicks: bluetooth.nix (bluetui + live log; right click blueman-manager).
+        # Clicks: bluetooth.nix (bt-menu; right click blueman-manager).
       };
 
       battery = {

@@ -480,6 +480,8 @@
         test-bnet-router
         test-pong-api
         test-pkt
+        test-bt-log
+        test-sysmenu
         ;
     };
 

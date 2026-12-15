@@ -14,6 +14,14 @@ cat >"$t/stub/btmon" <<'EOF'
 cat <<'X'
 Bluetooth monitor ver 5.87
 = New Index: 00:00:00:00:00:00 (Primary,USB,hci0)               [hci0] 0.677433
+btmon[3335484]: = Note: Bluetooth subsystem version 2.22               0.762317
+bluetoothd[894]: @ MGMT Command: Add Device (0x0033) plen 8 {0x0001} [hci0] 25.959592
+        LE Address: DC:2C:26:EA:35:8F (OUI DC-2C-26)
+        Address type: 0x07
+        Action: Auto-connect remotely (0x02)
+@ MGMT Event: Command Complete (0x0001) plen 10               {0x0001} [hci0] 25.959600
+        Add Device (0x0033) plen 7
+        Status: Success (0x00)
 < HCI Command: Create Connection (0x01|0x0005) plen 13         #1 [hci0] 12.000001
         Address: DC:2C:26:EA:35:8F (OUI DC-2C-26)
         Packet type: 0xcc18
@@ -53,29 +61,32 @@ BLUEZ Battery Provider Manager created
 BLUEZ src/profile.c:ext_connect() Hands-Free Voice gateway replied with an error: Host is down (112)
 HCI     Address: DC:2C:26:EA:35:8F (OUI DC-2C-26)
 HCI     Address: DC:2C:26:EA:35:8F (OUI DC-2C-26)
+HCI     LE Address: DC:2C:26:EA:35:8F (OUI DC-2C-26)
 HCI     Status: Page Timeout (0x04)
-HCI     Status: Success (0x00)
 HCI   Bluetooth monitor ver 5.87
-HCI   NOTE New Index: 00:00:00:00:00:00 (Primary,USB,hci0)
+HCI   MGMT Command: Add Device (0x0033) plen 8
+HCI   MGMT Event: Command Complete (0x0001) plen 10
+HCI   New Index: 00:00:00:00:00:00 (Primary,USB,hci0)
+HCI   Note: Bluetooth subsystem version 2.22
 HCI   RECV HCI Event: Connect Complete (0x03) plen 11
-HCI   RECV HCI Event: LE Meta Event (0x3e) plen 19
+HCI   RECV LE Connection Complete (0x01)
 HCI   SEND HCI Command: Create Connection (0x01|0x0005) plen 13
 KERN  Bluetooth: hci0: HCI Enhanced Setup Synchronous Connection command is advertised, but not supported
 EOF
 diff -u <(sort "$t/want") "$t/out"
 
-# Order inside the HCI stream is kept: the held LE Meta header comes right before its Status line.
-PATH="$t/stub:$PATH" bash "$here/bt-log.sh" | grep -A1 'plen 19' | tail -1 | grep -q 'Status: Success'
+# Order inside the HCI stream is kept: the held LE Meta event (named by its sub-event) comes before the next header.
+PATH="$t/stub:$PATH" bash "$here/bt-log.sh" | grep -A1 'LE Connection Complete' | tail -1 | grep -q 'RECV HCI Event: Connect Complete'
 
-# -v shows every btmon line (18 lines) unchanged.
-[[ $(run -v | grep -c '^HCI ') == 18 ]]
+# -v shows every btmon line (26 lines) unchanged.
+[[ $(run -v | grep -c '^HCI ') == 26 ]]
 run -v | grep -q 'HCI   > HCI Event: LE Meta Event (0x3e) plen 43                      #2 \[hci0\] 12.100000'
 
-# Colour: a failed Status and an error journal line are red, a Success is not.
+# Colour: a failed Status and an error journal line are red; a Success line is not shown at all.
 BT_LOG_COLOR=always PATH="$t/stub:$PATH" bash "$here/bt-log.sh" >"$t/col"
 grep -q $'\033\[31m  Status: Page Timeout' "$t/col"
 grep -q $'\033\[31msrc/profile.c' "$t/col"
-grep -q $'\033\[31m  Status: Success' "$t/col" && exit 1
+grep -q 'Status: Success' "$t/col" && exit 1
 
 # No btmon write option, so nothing lands on disk.
 grep -qE 'btmon[^|]*-w' "$here/bt-log.sh" && exit 1

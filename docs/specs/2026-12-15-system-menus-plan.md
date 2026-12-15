@@ -359,6 +359,18 @@ during scan (default filter hides advertising data, `-v` shows it).
 
 ### Phase 2 — own Bluetooth menu (1–2 days)
 
+Built 2026-12-15 (branch `feat/bt-menu`), after owner feedback on phase 1 (bluetui showed one of
+five paired devices, the log was protocol noise). One screen: adapter line, device table sized to
+its rows (connected, paired, nearby; state icon, type icon, status with live seconds, battery,
+RSSI bar, last seen, MAC), event timeline in plain German (`r` swaps to the raw `bt-log` stream),
+`i` detail pane (flags, UUID profiles, codec via `pactl`), one key line. Deviations: `bt-log.sh`
+stays and feeds both views (`sysmenu/events.py` translates its lines; no four log tabs, no device
+filter); `Enter` connects/disconnects, `p` pairs with the app's own `Agent1` and then trusts,
+`x` removes after `y`; no profile picker and no capture key yet (steps 7); colours come as env
+`BT_MENU_COLORS` from `bluetooth.nix`, not a CSS file. Window class `bt-menu`; `bluetui` is out
+of the closure. Checks: `checks.test-sysmenu` (translator fixtures, dbusmock `bluez5`, pilot test
+with six devices: all rows visible) and `checks.test-bt-log`.
+
 1. `pkgs/sysmenu` skeleton + `checks.sysmenu` → `nix build .#checks.x86_64-linux.sysmenu` runs one trivial test.
 2. `errors.py` table and btmon line parser, test-first with fixture text taken from a real `btmon` run (addresses replaced) → unit tests pass.
 3. `bluez.py`: ObjectManager model, signals, actions, `Agent1` → tests against `python-dbusmock` `bluez5` (add adapter, add device, pair, connect fails with a given error).

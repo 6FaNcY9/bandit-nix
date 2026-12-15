@@ -36,9 +36,9 @@
       center = true;
     }
     {
-      # Bluetooth window (bluetui + live log, bluetooth.nix) opened from the Waybar Bluetooth module.
-      name = "bluetui";
-      match.class = "^(bluetui)$";
+      # Bluetooth window (bt-menu, bluetooth.nix) opened from the Waybar Bluetooth module.
+      name = "bt-menu";
+      match.class = "^(bt-menu)$";
       float = true;
       size = "monitor_w*0.8 monitor_h*0.8";
       center = true;

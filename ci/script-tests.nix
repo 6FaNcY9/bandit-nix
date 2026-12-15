@@ -57,4 +57,7 @@ in {
   test-pong-api = scriptTest "pong-api" ../hosts/pong/api "python3 -I -m unittest discover -s ." [];
   # pkt runs its unittest suite in checkPhase.
   test-pkt = pkgs.callPackage ../pkgs/pkt {};
+  test-bt-log = scriptTest "bt-log" ../tools "bash bt-log.test.sh" [];
+  # sysmenu (bt-menu) runs its unittest suite in checkPhase: translator, dbusmock BlueZ, Textual pilot.
+  test-sysmenu = (pkgs.callPackage ../pkgs/sysmenu {}).overrideAttrs {doCheck = true;};
 }

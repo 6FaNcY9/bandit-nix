@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bt-log: live Bluetooth log, one compact line per event. Sources: btmon (HCI), bluetoothd journal (BLUEZ), kernel (KERN).
-#   bt-log      compact: packet headers (SEND = laptop -> controller, RECV = answer) plus Status/Reason/Address/Name lines;
-#               advertising and inquiry results (scan noise) hidden
+#   bt-log      compact: packet headers (SEND = laptop -> controller, RECV = answer, MGMT = bluetoothd <-> kernel)
+#               plus Status/Reason/Address/Name lines; "Status: Success" and scan noise (advertising, inquiry) hidden
 #   bt-log -v   everything btmon prints
 # Nothing is written to disk (an HCI trace holds link keys during pairing).
 # $BTMON picks the btmon binary (the Nix module passes the cap_net_raw wrapper); tools/bt-log.test.sh runs this with stubs.
@@ -23,17 +23,22 @@ fmt() {
       next
     }
     verbose { out($0); next }
+    # btmon tags lines from other processes ("bluetoothd[894]: @ MGMT ...", "btmon[12]: = Note ...").
+    { sub(/^[a-z]+\[[0-9]+\]: /, "") }
     # Header lines start with a direction mark; detail lines are indented.
     /^[<>@=] / {
       held = ""; skip = 0
       if ($0 ~ /Inquiry Result|Device Found/) { skip = 1; next }
       line = $0
-      sub(/ {2,}[^ ].*$/, "", line) # drop btmon right column (#n [hci0] time offset)
+      # drop btmon right column (#n {0x0001} [hci0] time offset)
+      sub(/ +(#[0-9]+ +)?(\{0x[0-9a-f]+\} *)?(\[hci[0-9]+\] +)?[0-9]+\.[0-9]+$/, "", line)
+      sub(/ {2,}[^ ].*$/, "", line)
       dir = substr(line, 1, 1); line = substr(line, 3)
-      word = dir == "<" ? "SEND" : dir == ">" ? "RECV" : dir == "@" ? "MGMT" : "NOTE"
-      line = word " " line
+      # @ (MGMT ...) and = (Note, New Index) lines already say what they are.
+      if (dir == "<") line = "SEND " line
+      else if (dir == ">") line = "RECV " line
       # An LE Meta Event names its kind on the next line: hold it to drop advertising reports.
-      if (line ~ /LE Meta Event/) { held = line; next }
+      if (line ~ /LE Meta Event/) { held = "RECV"; next }
       out(line); next
     }
     # btmon own messages (banner, "Failed to open channel: ...") are not indented: always show them.
@@ -41,11 +46,12 @@ fmt() {
     skip { next }
     held != "" {
       if ($0 ~ /Advertising Report/) { skip = 1; held = ""; next }
-      out(held); held = ""
+      line = $0; sub(/^ +/, "", line); out(held " " line); held = ""; next
     }
-    /^ +(Status|Reason|Address|Name|RSSI)[^:]*:/ {
+    /^ +Status: Success/ { next }
+    /^ +((LE |BR\/EDR )?Address|Peer address|Status|Reason|RSSI|Name[^:]*):/ {
       line = $0; sub(/^ +/, "  ", line)
-      if (line ~ /Status:/ && line !~ /Success/) line = c("31", line)
+      if (line ~ /Status:/) line = c("31", line)
       else if (line ~ /Reason:/) line = c("33", line)
       else line = c("90", line)
       out(line)
