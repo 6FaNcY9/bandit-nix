@@ -34,8 +34,7 @@
       zstyle ':completion:*' menu no
       zstyle ':completion:*' group-name "" # fzf-tab-source previews switch on $group
       zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
-      zstyle ':fzf-tab:*' fzf-flags --height=50% --border=sharp --ansi
-      zstyle ':fzf-tab:*' switch-group ',' '.'
+      ${builtins.readFile ../shared/fzf-tab.zsh}
       # fzf-tab-source previews (less → lesspipe → its lessfilter), as on the laptop (modules/user/terminal/zsh.nix)
       source ${inputs.fzf-tab-source}/fzf-tab-source.plugin.zsh
       export LESSOPEN="|${pkgs.lesspipe}/bin/lesspipe.sh %s"

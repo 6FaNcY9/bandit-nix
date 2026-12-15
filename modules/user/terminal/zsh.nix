@@ -152,8 +152,7 @@ in {
         # lesspipe: lets `less` open archives, images, etc. in fzf previews
         export LESSOPEN="|${pkgs.lesspipe}/bin/lesspipe.sh %s"
 
-        zstyle ':fzf-tab:*' fzf-flags --height=50% --border=sharp --ansi
-        zstyle ':fzf-tab:*' switch-group ',' '.'
+        ${builtins.readFile ../../shared/fzf-tab.zsh}
 
         # ── Colored man pages via bat ─────────────────────────
         export MANPAGER="sh -c 'col -bx | bat -l man -p'"
