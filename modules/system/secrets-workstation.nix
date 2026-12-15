@@ -53,6 +53,13 @@ in {
         owner = username;
         mode = "0400";
       };
+      # Tailscale API access token (admin console > Settings > Keys); kept at the old file path
+      # so tools reading ~/.config/tailscale-api-token keep working.
+      "tailscale_api_token" = {
+        owner = username;
+        mode = "0400";
+        path = "${homeDirectory}/.config/tailscale-api-token";
+      };
       # Bearer token for `nix run .#mcbots-worker` (same value as the lab's).
       "mcbots-worker-token" = {
         owner = username;
