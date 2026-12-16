@@ -75,5 +75,13 @@ printf 'e\n1\nTest\necho hi\n2\n1\nz\nt\n' | PONG_MENU_CONF="$tmp/menu" PONG_NIX
 rc=$?
 [ $rc -eq 1 ] && grep -qx "Test|echo hi" "$tmp/menu" && ! grep -q "^Claude am Handy" "$tmp/menu" && ok menu_settings || no menu_settings "rc=$rc $(cat "$tmp/menu")"
 
+# sshd: without a key it stops before turning passwords off; with a key it writes boot + config
+mkdir -p "$tmp/sh/home" "$tmp/sh/etc/ssh" "$tmp/sh/bin"; : >"$tmp/sh/etc/ssh/sshd_config"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/sh/bin/sshd"; cp "$tmp/sh/bin/sshd" "$tmp/sh/bin/pkill"; chmod +x "$tmp/sh/bin/"*
+out=$(HOME="$tmp/sh/home" PREFIX="$tmp/sh" PATH="$tmp/sh/bin:$PATH" sh "$here/pong-sshd" 2>&1)
+[ $? -eq 1 ] && ! grep -q Password "$tmp/sh/etc/ssh/sshd_config" && ok sshd_nokey || no sshd_nokey "$out"
+out=$(HOME="$tmp/sh/home" PREFIX="$tmp/sh" PATH="$tmp/sh/bin:$PATH" sh "$here/pong-sshd" "ssh-ed25519 AAAAtest laptop" 2>&1)
+[ $? -eq 0 ] && grep -qx 'PasswordAuthentication no' "$tmp/sh/etc/ssh/sshd_config" && [ -x "$tmp/sh/home/.termux/boot/10-sshd" ] && ok sshd_key || no sshd_key "$out"
+
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]
