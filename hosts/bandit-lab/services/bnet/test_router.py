@@ -210,6 +210,7 @@ def test_devices_lists_only_configured_hosts(lab):
     assert [d["host"] for d in body] == ["albert", "pong"]
     albert = body[0]
     assert albert["online"] is True and albert["state"] == "idle"
+    assert albert["job_allowed"] is True and albert["models"]  # why a PC gets no jobs
     assert body[1]["online"] is False and body[1]["state"] is None
 
 

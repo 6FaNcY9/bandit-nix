@@ -135,7 +135,7 @@ class Router:
                 seen = self.last_seen.get(d["host"])
                 out.append({
                     "host": d["host"], "kind": d["kind"], "online": self._is_online(d),
-                    "state": s.get("state"), "job": s.get("job"),
+                    "state": s.get("state"), "job": s.get("job"), "job_allowed": s.get("job_allowed"), "models": s.get("models"),
                     "last_seen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seen)) if seen else None,
                 })
             return out
