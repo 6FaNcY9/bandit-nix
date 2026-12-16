@@ -22,6 +22,38 @@
       "w /sys/devices/system/cpu/intel_pstate/max_perf_pct - - - - 80"
     ];
 
+    # Cap the package power (RAPL). The firmware leaves PL1 = PL2 = 160 W, so
+    # the CPU may draw 160 W for as long as it likes and only stops at its own
+    # 100 C limit. That is also the critical trip of ACPI zone 0 (acpitz follows
+    # the CPU temperature within a second or two), so a few seconds of load on
+    # four or more cores powered the lab off (2026-12-04 15:33, "acpitz:
+    # critical temperature reached"). The clock cap above does not help there:
+    # four cores at 4.5 GHz went from 58 C to 93 C in 2 s. Values from the
+    # stress-ng sweep of 2026-12-04 (bandit-lab ~/stresstest/sweep.sh).
+    # MSR and MMIO each carry a limit and the lower one wins, so set both.
+    # Check: cat /sys/class/powercap/intel-rapl*:0/constraint_{0,1}_power_limit_uw
+    services.cpu-power-limit = let
+      longW = 55; # PL1, sustained
+      shortW = 75; # PL2, bursts
+    in {
+      description = "Cap CPU package power below the ACPI critical trip";
+      wantedBy = ["multi-user.target"];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        for d in /sys/class/powercap/intel-rapl:0 /sys/class/powercap/intel-rapl-mmio:0; do
+          [ -d "$d" ] || continue
+          # PL2 first and again last: a write that would leave PL1 > PL2 can be refused
+          echo ${toString (shortW * 1000000)} > "$d/constraint_1_power_limit_uw"
+          echo ${toString (longW * 1000000)} > "$d/constraint_0_power_limit_uw"
+          echo ${toString (shortW * 1000000)} > "$d/constraint_1_power_limit_uw"
+          echo "$d: long $(cat "$d/constraint_0_power_limit_uw") uW, short $(cat "$d/constraint_1_power_limit_uw") uW"
+        done
+      '';
+    };
+
     services.disable-console-blanking = {
       description = "Disable virtual console blanking on tty1";
       wantedBy = ["multi-user.target"];
