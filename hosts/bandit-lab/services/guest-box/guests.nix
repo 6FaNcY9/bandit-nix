@@ -4,6 +4,7 @@
 # os: "nixos" (default, containers.<name>) or "debian" (a Debian rootfs in /var/lib/machines/<name>, run by
 # the stock systemd-nspawn@<name>; guest-debian-init fills it from /etc/guest-seed/<name>).
 {
+  # Plain-language guide to Jerry's box, line by line: JERRY.md in this folder.
   jerry = {
     uid = 524288;
     os = "debian";
