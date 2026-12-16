@@ -9,6 +9,8 @@
   barFont = config.stylix.fonts.monospace.name;
   barSize = config.stylix.fonts.sizes.desktop;
   kitty = "${pkgs.kitty}/bin/kitty";
+  # Label word before a value: dim, the value keeps the module colour.
+  dim = text: "<span color='${colors.base04}'>${text}</span>";
 
   # Bluetooth menu in the same rofi look as the other menus.
   btMenu = pkgs.writeShellScript "bt-menu" ''
@@ -147,18 +149,26 @@
       fi
 
       if waybar-stream status; then
-        echo '{"text":"LAN ••• │ TS •••","tooltip":"•••"}'
+        echo '{"text":"${dim "net"} •••","tooltip":"•••"}'
         exit 0
       fi
 
       gw=$(ip -4 route show default | awk '{print $3 " (" $5 ")"; exit}')
       addrs=$(ip -o addr show | awk '$2 != "lo" {if ($2 != last) {printf "%s%s\n", (last != "" ? "\n" : ""), $2; last = $2} printf "  %s\n", $4}')
       jq -cn --arg lan "''${lan:---}" --arg ts "$ts" --arg addrs "$addrs" --arg gw "''${gw:-none}" '{
-        text: "LAN \($lan) │ TS \(if $ts == "" then "--" else $ts end)",
-        tooltip: ($addrs + "\ngateway \($gw)"),
+        text: "${dim "net"} \($lan)",
+        tooltip: ("Tailscale \(if $ts == "" then "--" else $ts end)\n\n" + $addrs + "\ngateway \($gw)"),
         class: (if $ts == "" then "no-tailscale" else "ok" end)
       }'
     '';
+  };
+
+  # Layout and window count of the active workspace.
+  barWindows = pkgs.writeShellApplication {
+    name = "waybar-windows";
+    runtimeInputs = [pkgs.jq];
+    # hyprctl comes from the system PATH so it matches the running Hyprland.
+    text = builtins.readFile ../../../tools/waybar-windows.sh;
   };
 
   # Claude weekly limit from the claude-hud usage snapshot (its config.json points externalUsageWritePath there).
@@ -199,9 +209,8 @@ in {
       margin-bottom = 0;
       margin-left = 0;
 
-      modules-left = ["custom/host" "hyprland/workspaces"];
-      modules-center = ["clock"];
-      modules-right = ["custom/agents" "custom/ai"];
+      modules-left = ["custom/host" "hyprland/workspaces" "custom/windows"];
+      modules-right = ["custom/agents" "custom/ai" "cpu" "memory" "custom/ip" "clock"];
 
       "custom/host" = {
         # An exec module so stream mode can hide the hostname; signal 8 redraws it at once.
@@ -229,28 +238,67 @@ in {
         interval = 30;
       };
 
+      "custom/windows" = {
+        exec = "${barWindows}/bin/waybar-windows";
+        return-type = "json";
+        interval = 2;
+        tooltip = false;
+      };
+
+      cpu = {
+        # Total load only: the per-core sparkline no longer fits at the larger size.
+        format = "${dim "cpu"} {usage}%";
+        interval = 5;
+        states = {
+          warning = 70;
+          critical = 90;
+        };
+        tooltip-format = "CPU load: {usage}%  ·  {avg_frequency} GHz";
+      };
+
+      memory = {
+        format = "${dim "mem"} {used:0.1f}/{total:0.0f} GB";
+        interval = 5;
+        states = {
+          warning = 70;
+          critical = 90;
+        };
+        tooltip-format = "Memory: {used:0.1f} / {total:0.1f} GiB";
+      };
+
+      # LAN IP; Tailscale in the tooltip. Stream mode masks both (signal 8).
+      "custom/ip" = {
+        exec = "${barIp}/bin/waybar-ip";
+        return-type = "json";
+        interval = 15;
+        on-click = "${barIp}/bin/waybar-ip copy lan";
+        on-click-right = "${barIp}/bin/waybar-ip copy ts";
+        signal = 8;
+      };
+
       "hyprland/workspaces" = {
         # dwm style: only occupied workspaces and the active one.
         format = "{icon}";
         # Layout in hyprland/rules.nix.
         format-icons = {
-          "1" = "1 term";
-          "2" = "2 web";
-          "3" = "3 doc";
-          "4" = "4 game";
-          "5" = "5 code";
-          "6" = "6 chat";
-          "7" = "7 files";
-          "8" = "8 music";
-          "9" = "9 phone";
+          "1" = "1:term";
+          "2" = "2:web";
+          "3" = "3:doc";
+          "4" = "4:game";
+          "5" = "5:code";
+          "6" = "6:chat";
+          "7" = "7:files";
+          "8" = "8:music";
+          "9" = "9:phone";
           default = "+";
         };
         on-click = "activate";
       };
 
       clock = {
-        # Waybar's chrono format has no %^a; Pango uppercases instead.
-        format = "<span text_transform='uppercase'>{:%a %d · %H:%M}</span>";
+        # `Do 10.12. 19:07`: German weekday from the de_AT locale (modules/desktop/desktop.nix).
+        format = "${dim "{:%a %d.%m.}"} {:%H:%M}";
+        locale = "de_AT.UTF-8";
         interval = 10;
         tooltip-format = "<tt>{calendar}</tt>";
         calendar = {
@@ -301,15 +349,6 @@ in {
         interval = 30;
       };
 
-      "custom/ip" = {
-        exec = "${barIp}/bin/waybar-ip";
-        return-type = "json";
-        interval = 15;
-        on-click = "${barIp}/bin/waybar-ip copy lan";
-        on-click-right = "${barIp}/bin/waybar-ip copy ts";
-        signal = 8;
-      };
-
       "custom/target" = {
         exec = "${barTarget}/bin/waybar-target";
         return-type = "json";
@@ -347,28 +386,7 @@ in {
         interval = 5;
       };
 
-      cpu = {
-        # Total load only: the per-core sparkline no longer fits at the larger size.
-        format = "CPU {usage}%";
-        interval = 5;
-        states = {
-          warning = 70;
-          critical = 90;
-        };
-        tooltip-format = "CPU load: {usage}%  ·  {avg_frequency} GHz";
-      };
-
-      memory = {
-        format = "MEM {percentage}%";
-        interval = 5;
-        states = {
-          warning = 70;
-          critical = 90;
-        };
-        tooltip-format = "Memory: {used:0.1f} / {total:0.1f} GiB";
-      };
-
-      # Errors stay visible; IPs and containers open on hover (room for the larger text).
+      # Errors stay visible; containers open on hover (room for the larger text).
       "group/admin" = {
         orientation = "inherit";
         drawer = {
@@ -376,7 +394,7 @@ in {
           transition-left-to-right = true;
           children-class = "drawer-child";
         };
-        modules = ["custom/logs" "custom/ip" "custom/containers"];
+        modules = ["custom/logs" "custom/containers"];
       };
 
       "group/system" = {
@@ -386,8 +404,8 @@ in {
           transition-left-to-right = false;
           children-class = "drawer-child";
         };
-        # CPU stays visible; memory, temperature, disk and power profile on hover.
-        modules = ["cpu" "memory" "temperature" "disk" "power-profiles-daemon"];
+        # Temperature stays visible; disk and power profile on hover (cpu and memory are on the top bar).
+        modules = ["temperature" "disk" "power-profiles-daemon"];
       };
 
       "power-profiles-daemon" = {
@@ -516,8 +534,12 @@ in {
       }
 
       #custom-host,
+      #custom-windows,
       #custom-agents,
       #custom-ai,
+      #cpu,
+      #memory,
+      #custom-ip,
       #clock,
       #custom-privacy,
       #custom-target,
@@ -531,22 +553,13 @@ in {
       #battery,
       #traydrawer {
         margin: 0;
-        padding: 0 8px;
+        padding: 0 10px;
         background-color: transparent;
-        border-left: 1px solid ${colors.base02};
-      }
-
-      /* First module of the bottom bar: no separator at the screen edge. */
-      #admin {
-        border-left: 0;
       }
 
       /* Drawer children sit inside their group's frame. */
       #custom-logs,
-      #custom-ip,
       #custom-containers,
-      #cpu,
-      #memory,
       #power-profiles-daemon,
       #temperature,
       #disk,
@@ -556,15 +569,12 @@ in {
       }
 
       #custom-host {
-        padding: 0 12px;
-        color: ${colors.base05};
-        border-left: 0;
+        color: ${config.look.focusText};
       }
 
       #workspaces {
         margin: 0;
         padding: 0;
-        border-left: 1px solid ${colors.base02};
       }
 
       /* window#waybar outranks Stylix's .modules-left rules (3 px border, urgent fill). */
@@ -580,41 +590,27 @@ in {
         color: ${colors.base05};
       }
 
-      /* Active workspace: bold text over a 3 px rainbow line. */
+      /* Active workspace: the filled block (look.block), as the active tab. */
       window#waybar #workspaces button.active {
-        color: ${colors.base05};
-        font-weight: bold;
-        background-image: linear-gradient(to right,
-          ${colors.base0B} 0%, ${colors.base0B} 16.67%,
-          ${colors.base0A} 16.67%, ${colors.base0A} 33.33%,
-          ${colors.base09} 33.33%, ${colors.base09} 50%,
-          ${colors.base08} 50%, ${colors.base08} 66.67%,
-          ${colors.base0E} 66.67%, ${colors.base0E} 83.33%,
-          ${colors.base0D} 83.33%, ${colors.base0D} 100%);
-        background-size: 100% 3px;
-        background-position: bottom;
-        background-repeat: no-repeat;
+        background: ${config.look.block.fill};
+        color: ${config.look.block.text};
       }
 
       window#waybar #workspaces button.urgent {
-        color: ${config.look.text.base08};
+        background: ${colors.base08};
+        color: ${colors.base07};
       }
 
       #clock {
-        padding: 0 16px;
-        font-weight: bold;
         color: ${colors.base05};
-        border-right: 1px solid ${colors.base02};
       }
 
-      /* Bottom bar: values are dim, colour only marks a state. */
+      /* Window count and bottom bar: values are dim, colour only marks a state. */
+      #custom-windows,
       #custom-logs,
-      #custom-ip,
       #custom-containers,
       #custom-target,
       #custom-schritt,
-      #cpu,
-      #memory,
       #temperature,
       #disk,
       #power-profiles-daemon,

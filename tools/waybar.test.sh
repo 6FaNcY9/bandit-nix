@@ -32,6 +32,12 @@ case ${GETENT:-block} in
   hang) exec sleep 10 ;;
 esac
 EOF
+stub hyprctl <<'EOF'
+#!/usr/bin/env bash
+# hyprctl activeworkspace -j: HYPR=fail exits 1, else prints $HYPR as the workspace JSON
+[[ ${HYPR:-fail} != fail ]] || exit 1
+echo "$HYPR"
+EOF
 stub waybar-stream <<'EOF'
 #!/usr/bin/env bash
 [[ ${STREAM:-off} == on ]]
@@ -126,6 +132,16 @@ if nr status; then false; fi                                                    
 chk '.text == "bandit"' <<<"$(nr text bandit)"
 nr toggle 2>"$t/err"; grep -q XDG_RUNTIME_DIR "$t/err"; nr auto on 2>/dev/null
 [[ ! -s $t/mako && ! -s $t/pkill ]]
+
+# --- waybar-windows: layout name and window count of the active workspace
+win() { HYPR=$1 bash "$here/waybar-windows.sh"; }
+chk '.text == "tiling · 3 windows"' <<<"$(win '{"windows":3,"hasfullscreen":false,"tiledLayout":"dwindle"}')"
+chk '.text == "tiling · 1 window"' <<<"$(win '{"windows":1,"hasfullscreen":false,"tiledLayout":"dwindle"}')"
+chk '.text == "cockpit · 4 windows"' <<<"$(win '{"windows":4,"hasfullscreen":false,"tiledLayout":"master"}')"
+chk '.text == "full · 2 windows"' <<<"$(win '{"windows":2,"hasfullscreen":true,"tiledLayout":"master"}')"
+chk '.text == ""' <<<"$(win '{"windows":0,"hasfullscreen":false,"tiledLayout":"dwindle"}')"
+chk '.text == ""' <<<"$(win fail)"
+chk '.text == ""' <<<"$(win garbage)"
 
 # --- waybar-dns: shield only while tailscale0 has IPv4; probe 0.0.0.0 = blocked
 chk '.text == ""' <<<"$(TS=none dns)"                                                # not on the tailnet: no shield

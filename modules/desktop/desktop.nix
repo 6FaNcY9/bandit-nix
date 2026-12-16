@@ -28,6 +28,10 @@
   };
 
   security.pam.services.greetd.enableGnomeKeyring = true;
+
+  # German weekday for the Waybar clock (its `locale`); the session stays en_US.
+  i18n.extraLocales = ["de_AT.UTF-8/UTF-8"];
+
   # hyprlock's own PAM service (finger or password); without it hyprlock falls back to su's.
   security.pam.services.hyprlock = {};
 
