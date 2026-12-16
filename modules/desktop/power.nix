@@ -40,8 +40,8 @@ _: {
 
   powerManagement.enable = true;
 
-  # Charge to full (100%). Lower the threshold to trade range for battery longevity.
+  # Limit charge to 80% to extend battery longevity when frequently plugged in.
   systemd.tmpfiles.rules = [
-    "w /sys/class/power_supply/BAT1/charge_control_end_threshold - - - - 100"
+    "w /sys/class/power_supply/BAT1/charge_control_end_threshold - - - - 80"
   ];
 }
