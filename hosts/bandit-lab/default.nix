@@ -155,6 +155,8 @@ in {
   };
   # The RAM live stick on slayer (bandit-cluster README); same tunnel key as slayer.
   bandit-lab.inferenceHosts.slayer-live.enable = true;
+  # DHCP moved the stick (no router access, no reservation); check `ip -br -4 a` on the stick after each boot.
+  bandit-lab.inferenceHosts.slayer-live.address = "192.168.0.218";
   # The same stick on albert: llama-server for the bnet router (services/bnet, /v1); quiet while albert runs Windows.
   bandit-lab.inferenceHosts.albert-live.enable = true;
 
