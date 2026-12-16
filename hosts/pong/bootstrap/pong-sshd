@@ -4,7 +4,8 @@
 # Boot start needs the Termux:Boot app (F-Droid) opened once. Laptop side:
 #   ssh -p 8022 -i ~/.ssh/pong_termux -o IdentitiesOnly=yes 100.123.34.41
 set -e
-cfg=${PREFIX:-/data/data/com.termux/files/usr}/etc/ssh/sshd_config
+p=${PREFIX:-/data/data/com.termux/files/usr}
+cfg=$p/etc/ssh/sshd_config
 keys=$HOME/.ssh/authorized_keys
 command -v sshd >/dev/null || pkg install -y openssh
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" && touch "$keys" && chmod 600 "$keys"
@@ -13,8 +14,9 @@ mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" && touch "$keys" && chmod 600 "$
 grep -q '^ssh-' "$keys" || { echo "pong-sshd: $keys has no key; rerun with the laptop pubkey as argument"; exit 1; }
 grep -q '^PasswordAuthentication no' "$cfg" || echo 'PasswordAuthentication no' >>"$cfg"
 mkdir -p "$HOME/.termux/boot"
-printf '#!/data/data/com.termux/files/usr/bin/sh\ntermux-wake-lock\nsshd\n' >"$HOME/.termux/boot/10-sshd"
+printf '#!/data/data/com.termux/files/usr/bin/sh\ntermux-wake-lock\n%s/bin/sshd\n' "$p" >"$HOME/.termux/boot/10-sshd"
 chmod +x "$HOME/.termux/boot/10-sshd"
 pkill -x sshd 2>/dev/null || true
-sshd
+# sshd refuses a relative start
+"$p/bin/sshd"
 echo "pong-sshd: running on 8022, key only, starts at boot via Termux:Boot"
