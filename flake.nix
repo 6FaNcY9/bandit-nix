@@ -462,6 +462,7 @@
         })
         test-ship-claude
         test-memory-save
+        test-claude-hooks-liefern
         test-dns-guard
         test-lage
         test-liefern

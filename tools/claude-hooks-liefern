@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# claude-hooks-liefern: deliver tools/claude-hooks from one commit to the laptop
+# (modules/user/claude-hooks.nix links every file into ~/.local/share/claude/hooks).
+#   claude-hooks-liefern [-n] WORKTREE SHA
+# Order: drift check (live hooks vs commit) -> the commit's own tests -> build the laptop from the
+# commit -> ship-claude --deploy (re-sign, push to main) -> build the laptop from origin/main ->
+# drift check again -> backup -> nixos-rebuild switch -> verify the installed links ->
+# on failure: rollback + restore the backup.
+# -n: dry run, stops after the drift check and the tests (no build, no signing, no push, no switch).
+# Run by liefern in the owner's terminal (gpg/finger/sudo prompts), never by a Claude session.
+# Test: tools/claude-hooks-liefern.test.sh
+set -euo pipefail
+dry=0
+[ "${1:-}" = -n ] && { dry=1; shift; }
+(($# == 2)) || { echo "usage: claude-hooks-liefern [-n] WORKTREE SHA" >&2; exit 2; }
+wt=$1
+sha=$(git -C "$wt" rev-parse --verify "$2^{commit}")
+repo=${CLAUDE_HOOKS_REPO:-$HOME/src/bandit-nix}
+live=${CLAUDE_HOOKS_LIVE:-$HOME/.local/share/claude/hooks}
+settings=$(dirname "$live")/settings.json
+names=$(git -C "$repo" ls-tree --name-only "$sha" tools/claude-hooks/ | xargs -r -n1 basename)
+[ -n "$names" ] || { echo "Commit $sha hat kein tools/claude-hooks/" >&2; exit 1; }
+toplevel=nixosConfigurations.bandit.config.system.build.toplevel
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+want() { git -C "$repo" show "$sha:tools/claude-hooks/$1"; }
+
+drift() { # a real file that differs from the commit: someone edited live; don't lose that edit
+  local bad=0 f p
+  for f in $names; do
+    p=$live/$f
+    [ -e "$p" ] || continue
+    case "$(readlink -f "$p")" in /nix/store/*) continue ;; esac
+    want "$f" | cmp -s - "$p" || { echo "DRIFT: $f (live weicht vom Commit ab)"; bad=1; }
+  done
+  return $bad
+}
+
+tests() { # the commit's own tests, from a clean export (not the worktree's uncommitted state)
+  local bad=0 t
+  mkdir -p "$tmp/export"
+  git -C "$repo" archive "$sha" tools/claude-hooks | tar -x -C "$tmp/export"
+  for t in "$tmp"/export/tools/claude-hooks/*.test.sh; do
+    [ -e "$t" ] || continue
+    bash "$t" >/dev/null 2>&1 || { echo "Test rot: ${t##*/}"; bad=1; }
+  done
+  return $bad
+}
+
+verify() {
+  local bad=0 f p dirs h
+  for f in $names; do
+    p=$live/$f
+    [ -L "$p" ] || { echo "kein Link: $f"; bad=1; continue; }
+    case "$(readlink -f "$p")" in /nix/store/*) ;; *) echo "nicht im Store: $f"; bad=1 ;; esac
+    want "$f" | cmp -s - "$p" || { echo "Inhalt falsch: $f"; bad=1; }
+    case $f in lib-*) ;; *) [ -x "$p" ] || { echo "nicht ausfuehrbar: $f"; bad=1; } ;; esac
+  done
+  dirs=$(for f in $names; do dirname "$(readlink -f "$live/$f")"; done | sort -u | wc -l)
+  [ "$dirs" = 1 ] || { echo "Hooks liegen in $dirs Store-Ordnern statt einem"; bad=1; }
+  [ -r "$settings" ] || { echo "settings.json fehlt: $settings"; bad=1; }
+  # shellcheck disable=SC2013 # hook names have no spaces; a while-read pipe would lose bad=1
+  for h in $(grep -o 'hooks/[A-Za-z0-9_.-]*' "$settings" | sort -u); do
+    [ -x "$live/${h#hooks/}" ] || { echo "settings.json-Hook kaputt: $h"; bad=1; }
+  done
+  for f in $names; do
+    case $f in *.test.sh) bash "$live/$f" >/dev/null 2>&1 || { echo "Test rot (installiert): $f"; bad=1; } ;; esac
+  done
+  if systemctl is-failed --quiet home-manager-vino.service; then
+    echo "home-manager-vino.service ist failed"
+    bad=1
+  fi
+  return $bad
+}
+
+rollback() {
+  local f
+  echo "Pruefung fehlgeschlagen -> Rollback"
+  # only if this run created a generation; otherwise --rollback would undo an older delivery
+  if [ "$(readlink /nix/var/nix/profiles/system)" != "$gen_before" ]; then
+    sudo nixos-rebuild switch --rollback ||
+      echo "SYSTEM-ROLLBACK FEHLGESCHLAGEN -> von Hand: sudo nixos-rebuild switch --rollback"
+  fi
+  for f in $names; do # only our file names, from the backup taken right before the switch
+    [ -e "$bak/$f" ] || continue
+    rm -f "$live/$f"
+    cp -a "$bak/$f" "$live/$f"
+  done
+  echo "Hook-Dateien zurueckgespielt. Backup: $bak"
+  echo "ACHTUNG: main hat den Commit schon; jeder spaetere Rebuild installiert ihn wieder -> Revert per liefern."
+}
+
+drift || { echo "Abbruch: Live weicht vom Commit ab. Nichts geaendert." >&2; exit 1; }
+tests || { echo "Abbruch: Tests rot. Nichts geaendert." >&2; exit 1; }
+echo "Vorpruefung ok: $(wc -w <<<"$names") Dateien, keine Drift, Tests gruen."
+((dry)) && exit 0
+
+# AGENTS.md: build the committed revision before pushing; ship-claude builds only the lab
+nix build --no-update-lock-file --no-link "git+file://$repo?rev=$sha#$toplevel"
+cd "$wt"
+tools/ship-claude --deploy --repo "$wt" "$sha"
+git -C "$repo" fetch -q origin
+main=$(git -C "$repo" rev-parse origin/main)
+# ship-claude re-signs, so the commit id changes; the tree of tools/claude-hooks must not
+[ "$(git -C "$repo" rev-parse "$main:tools/claude-hooks")" = "$(git -C "$repo" rev-parse "$sha:tools/claude-hooks")" ] ||
+  { echo "origin/main hat nicht den erwarteten Hook-Stand" >&2; exit 1; }
+flake="git+file://$repo?rev=$main"
+nix build --no-update-lock-file --no-link "$flake#$toplevel"
+drift || { echo "Abbruch vor dem Switch: Live weicht ab (main hat den Commit schon)." >&2; exit 1; }
+bak=$HOME/.local/state/claude-hooks-backup/$(date +%F-%H%M%S)
+mkdir -p "$bak"
+cp -a "$live"/. "$bak"/
+gen_before=$(readlink /nix/var/nix/profiles/system)
+sudo nixos-rebuild switch --flake "$flake#bandit" || { rollback; exit 1; }
+verify || { rollback; exit 1; }
+echo "OK: $(wc -w <<<"$names") Hooks kommen jetzt aus dem Store. Backup: $bak"
