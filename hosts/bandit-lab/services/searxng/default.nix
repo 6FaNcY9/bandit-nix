@@ -23,7 +23,7 @@ in {
       search.formats = ["html" "json"];
       # Tested from the lab on 2026-12-14 (engines=<name>, one query each): only google cse
       # and yandex return usable web hits. brave answers with relative /go/v1 links and then
-      # rate-limits, wikidata gives 403. duckduckgo stays: SearXNG suspends it on CAPTCHA itself.
+      # rate-limits, wikidata gives 403. duckduckgo: CAPTCHA on every query (2026-12-16), off.
       # gmx, bing, seznam, mojeek: CAPTCHA after 3 queries, off-topic, or Czech shops only.
       engines = [
         {
@@ -36,6 +36,10 @@ in {
         }
         {
           name = "wikidata";
+          disabled = true;
+        }
+        {
+          name = "duckduckgo";
           disabled = true;
         }
       ];
