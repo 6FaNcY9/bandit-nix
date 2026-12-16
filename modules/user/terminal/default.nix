@@ -28,5 +28,5 @@ in {
     "${bandit.workstation.homeDirectory}/.grok/bin"
   ];
   # Was only in the unread ~/.zshrc.
-  home.sessionVariables.CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = "1";
+  home.sessionVariables.CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = "0";
 }
