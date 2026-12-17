@@ -58,10 +58,10 @@ Register-ScheduledTask bnet-agent -Force -Principal $sys -Settings $keep -Trigge
 
 $users = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited
 # The sensor can die mid-session (albert 2026-12-16: exit 0xC000013A) and RestartCount only covers failed starts.
-# Re-run every 5 min; the default MultipleInstances=IgnoreNew skips it while one is still running.
-$logon = New-ScheduledTaskTrigger -AtLogOn
-$logon.Repetition = (New-ScheduledTaskTrigger -Once -At 00:00 -RepetitionInterval (New-TimeSpan -Minutes 5)).Repetition
-Register-ScheduledTask bnet-sensor -Force -Principal $users -Settings $keep -Trigger $logon `
+# Re-run every 5 min from now on (a repetition on the logon trigger would wait for the next logon);
+# the default MultipleInstances=IgnoreNew skips it while one is still running.
+$every5 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+Register-ScheduledTask bnet-sensor -Force -Principal $users -Settings $keep -Trigger (New-ScheduledTaskTrigger -AtLogOn), $every5 `
     -Action (New-ScheduledTaskAction -Execute $pwsh -Argument "-NoProfile -WindowStyle Hidden -File `"$Code\bnet-sensor.ps1`"") | Out-Null
 
 # Reachable only through Tailscale.
