@@ -171,6 +171,12 @@
     (execBinding "XF86AudioPrev" "${playerctlBin} previous" "previous track")
   ];
 
+  # Lid closed: only the panel goes dark; the laptop keeps running (logind only locks).
+  lidSwitch = [
+    (bindWithOptions "switch:on:Lid Switch" ''hl.dsp.dpms({ action = "disable", monitor = "eDP-1" })'' {locked = true;} "lid closed: panel off")
+    (bindWithOptions "switch:off:Lid Switch" ''hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })'' {locked = true;} "lid opened: panel on")
+  ];
+
   # ─── Workspaces (explicit, no helper) ─────────────────
   workspaceSwitch = builtins.genList (i: let
     n = i + 1;
@@ -231,7 +237,8 @@ in {
       ++ workspaceMove
       ++ workspaceScroll
       ++ desktopSwitch
-      ++ mouseBindings;
+      ++ mouseBindings
+      ++ lidSwitch;
 
     submaps = {
       resize = {

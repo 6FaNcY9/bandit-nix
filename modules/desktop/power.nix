@@ -29,8 +29,9 @@ _: {
       fileSystems = ["/"];
     };
     logind.settings.Login = {
-      HandleLidSwitch = "suspend";
-      # On mains lid close only locks (hypridle lock_cmd); the laptop stays awake for long Claude sessions (plan claude-everywhere 1.4).
+      # Lid close only locks (hypridle lock_cmd), Hyprland turns the panel off; the laptop stays awake for Claude.
+      # On battery hypridle still suspends after 15 min idle.
+      HandleLidSwitch = "lock";
       HandleLidSwitchExternalPower = "lock";
       HandlePowerKey = "ignore";
       HandlePowerKeyLongPress = "poweroff";

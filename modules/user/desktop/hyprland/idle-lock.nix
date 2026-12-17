@@ -19,7 +19,7 @@ in {
       general = {
         lock_cmd = "${pkgs.hyprlock}/bin/hyprlock";
         before_sleep_cmd = "${pkgs.hyprlock}/bin/hyprlock";
-        after_sleep_cmd = "hyprctl dispatch dpms on";
+        after_sleep_cmd = "hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'";
       };
       listener = [
         {
@@ -28,8 +28,8 @@ in {
         }
         {
           timeout = 900;
-          on-timeout = "hyprctl dispatch dpms off";
-          on-resume = "hyprctl dispatch dpms on";
+          on-timeout = "hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'";
+          on-resume = "hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'";
         }
         {
           # Suspend after 15 min idle only on battery; on mains stay awake.
