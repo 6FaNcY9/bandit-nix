@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# auslagern: render a local HTML page in headless Chrome on the first free cluster node
+# (bandit-lab -> albert -> slayer); a busy or unreachable node is skipped, never waited for.
+#   auslagern [--host H] shot <html> <hash> <outdir> [WxH]   -> <outdir>/shot.png
+#   auslagern [--host H] dom  <html> <hash> <outdir>         -> <outdir>/dom.html
+#   auslagern --probe H <outdir>                             -> the gate's chrome://gpu test (albert|slayer)
+# Windows nodes take only gate verbs (tools/auslagern/windows/gate.ps1); exit 3 there means busy.
+set -euo pipefail
+
+key=${AUSLAGERN_KEY:-/run/secrets/auslagern-key}
+win=(ssh -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5)
+declare -A ip=([albert]=100.98.68.118 [slayer]=100.76.40.98)
+hashre='^[A-Za-z0-9=&_.+-]{0,200}$'
+
+die() { echo "auslagern: $*" >&2; exit 2; }
+usage() { die "usage: auslagern [--host H] shot <html> <hash> <outdir> [WxH] | [--host H] dom <html> <hash> <outdir> | --probe H <outdir>"; }
+
+# Untar a node's answer into $2, but only plain files and dirs with relative names inside it.
+take_tar() {
+  local names
+  names=$(tar -tf "$1") || die "answer is no tar"
+  if grep -qE '^/|(^|/)\.\.(/|$)' <<<"$names" || tar -tvf "$1" | cut -c1 | grep -q '[^-d]'; then
+    die "answer tar has absolute, .. or link entries, refused"
+  fi
+  mkdir -p "$2" && tar -xf "$1" -C "$2" --no-same-owner
+}
+
+free() {
+  case $1 in
+    bandit-lab) ssh -o BatchMode=yes -o ConnectTimeout=5 bandit-lab cat /proc/loadavg 2>/dev/null | awk 'NR == 1 {ok = ($1 <= 16)} END {exit !ok}' ;;
+    albert) curl -fsS --max-time 8 https://albert.tail7facc9.ts.net:8443/api/status 2>/dev/null | jq -e '.gpu.published.others < 15' >/dev/null ;;
+    slayer) [ "$("${win[@]}" "bandit-job@${ip[slayer]}" busy </dev/null 2>/dev/null | tr -d '\r\n')" = free ] ;;
+    *) die "unknown host $1" ;;
+  esac
+}
+
+if [ "${1:-}" = --probe ]; then
+  [ $# = 3 ] && [ -n "${ip[$2]:-}" ] || usage
+  t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+  "${win[@]}" "bandit-job@${ip[$2]}" probe </dev/null >"$t/a.tar" || die "probe on $2 failed (exit $?)"
+  take_tar "$t/a.tar" "$3"
+  echo "auslagern: probe from $2 in $3"
+  exit 0
+fi
+
+nodes=(bandit-lab albert slayer)
+if [ "${1:-}" = --host ]; then
+  [ $# -ge 2 ] || usage
+  nodes=("$2"); shift 2
+fi
+mode=${1:-}; [ "$mode" = shot ] || [ "$mode" = dom ] || usage
+[ $# -ge 4 ] || usage
+html=$2 hash=$3 outdir=$4 size=${5:-1600x1000}
+[ -f "$html" ] || die "no such file: $html"
+[[ $hash =~ $hashre ]] || die "hash may only hold A-Za-z0-9=&_.+- (max 200)"
+if ! [[ $size =~ ^([0-9]{1,4})x([0-9]{1,4})$ ]] || ((BASH_REMATCH[1] > 4000 || BASH_REMATCH[2] > 4000)); then
+  die "size must be WxH, each <= 4000"
+fi
+w=${BASH_REMATCH[1]} h=${BASH_REMATCH[2]}
+
+# Local-only data (~/src/sec/live, ~/pentest, any loot dir) never leaves this machine.
+real=$(realpath "$html")
+case "$real/" in
+  "$HOME"/src/sec/live/* | "$HOME"/pentest/* | */loot/*) die "refused: $html is in a folder that stays local" ;;
+esac
+
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+mkdir "$t/in"; cp "$real" "$t/in/page.html"
+
+run_lab() {
+  local d out redir=
+  d=/tmp/auslagern-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+  ssh -o BatchMode=yes bandit-lab "mkdir -m 700 $d $d/in $d/out" </dev/null || return 1
+  rsync -a "$t/in/" "bandit-lab:$d/in/" || { ssh bandit-lab "rm -rf $d" </dev/null; return 1; }
+  if [ "$mode" = shot ]; then out="--screenshot=$d/out/shot.png --window-size=$w,$h"; else out=--dump-dom redir="> $d/out/dom.html"; fi
+  ssh bandit-lab "nix shell nixpkgs#chromium -c timeout 120 nice -n 19 chromium --headless --no-sandbox --use-gl=swiftshader \
+    --enable-unsafe-swiftshader --virtual-time-budget=8000 --user-data-dir=$d/profile $out 'file://$d/in/page.html#$hash' $redir" </dev/null &&
+    rsync -a "bandit-lab:$d/out/" "$outdir/"
+  local rc=$?
+  ssh bandit-lab "rm -rf $d" </dev/null || true
+  return $rc
+}
+
+run_win() { # node; exit 3 = the gate found the PC busy
+  local verb="chrome-dom $hash"
+  [ "$mode" = shot ] && verb="chrome-shot ${w}x$h $hash"
+  tar -cf - -C "$t" in | "${win[@]}" "bandit-job@${ip[$1]}" "$verb" >"$t/a.tar" || return $?
+  take_tar "$t/a.tar" "$outdir"
+}
+
+for n in "${nodes[@]}"; do
+  if ! free "$n"; then echo "auslagern: $n busy or unreachable, skipped" >&2; continue; fi
+  rc=0
+  if [ "$n" = bandit-lab ]; then run_lab || rc=$?; else run_win "$n" || rc=$?; fi
+  if [ $rc = 0 ]; then echo "auslagern: ran on $n -> $outdir"; exit 0; fi
+  echo "auslagern: $n failed (exit $rc), next node" >&2
+done
+echo "auslagern: no free node" >&2
+exit 3

@@ -468,6 +468,7 @@
         test-palette
         test-waybar
         test-bnet
+        test-auslagern
         test-hypr-cockpit
         test-cockpit
         test-netwatch

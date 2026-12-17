@@ -32,6 +32,7 @@ in {
   test-palette = scriptTest "palette" ../tools "bash palette.test.sh" [];
   test-waybar = scriptTest "waybar" ../tools "bash waybar.test.sh" [];
   test-bnet = scriptTest "bnet" ../tools/bnet "sh test_bnet.sh" [];
+  test-auslagern = scriptTest "auslagern" ../tools/auslagern "sh test_auslagern.sh" [pkgs.gnutar];
   # hypr-cockpit is a home.file text; the test takes the built script.
   test-hypr-cockpit = scriptTest "hypr-cockpit" ../tools ''
     cp ${hyprCockpit} hypr-cockpit

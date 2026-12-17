@@ -1,0 +1,65 @@
+# Shared by install.ps1 and uninstall.ps1 (dot-sourced). Windows PowerShell 5.1.
+$SshdConfig = Join-Path $env:ProgramData 'ssh\sshd_config'
+$Begin = '# BEGIN bandit-job'
+$End = '# END bandit-job'
+
+function Get-SshdExe {
+    $svc = Get-CimInstance Win32_Service -Filter "Name='sshd'"
+    if (-not $svc) { throw 'OpenSSH server (service sshd) is not installed' }
+    return ($svc.PathName -replace '^"([^"]+)".*$', '$1' -replace '^(\S+\.exe).*$', '$1')
+}
+
+# The config lines without our marked block.
+function Get-ConfigWithoutBlock {
+    $out = New-Object System.Collections.Generic.List[string]
+    $inBlock = $false
+    foreach ($l in [IO.File]::ReadAllLines($SshdConfig)) {
+        if ($l -eq $Begin) { $inBlock = $true; continue }
+        if ($l -eq $End) { $inBlock = $false; continue }
+        if (-not $inBlock) { $out.Add($l) }
+    }
+    return , $out
+}
+
+# UTF-8 without BOM: a BOM in sshd_config breaks sshd.
+function Write-Config([string[]]$lines) { [IO.File]::WriteAllLines($SshdConfig, $lines) }
+
+function Test-SshdConfig {
+    $exe = Get-SshdExe
+    $ErrorActionPreference = 'Continue'
+    $msg = & $exe -t -f $SshdConfig 2>&1 | Out-String
+    $ok = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = 'Stop'
+    if (-not $ok) { Write-Host "sshd -t: $msg" }
+    return $ok
+}
+
+# Restart sshd from a SYSTEM scheduled task: the restart may end the pc-admin SSH session that runs us,
+# and the task still checks the service and port 22 and puts the backup back if sshd does not come up.
+function Restart-SshdSafely([string]$Backup) {
+    $script = Join-Path $env:ProgramData 'ssh\bandit-job-restart.ps1'
+    $log = Join-Path $env:ProgramData 'ssh\bandit-job-restart.log'
+    Remove-Item $log -ErrorAction SilentlyContinue
+    Set-Content -Path $script -Encoding ASCII -Value @"
+`$cfg = '$SshdConfig'; `$bak = '$Backup'
+function Up { (Get-Service sshd).Status -eq 'Running' -and (Get-NetTCPConnection -LocalPort 22 -State Listen -ErrorAction SilentlyContinue) }
+try { Restart-Service sshd -Force -ErrorAction Stop } catch {}
+Start-Sleep -Seconds 3
+if (Up) { `$r = 'OK   sshd restarted, port 22 listening' }
+else {
+    Copy-Item `$bak `$cfg -Force
+    try { Restart-Service sshd -Force -ErrorAction Stop } catch { Start-Service sshd -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 3
+    `$r = if (Up) { 'FAIL sshd did not come up with the new config; backup restored, sshd running' } else { 'FAIL sshd down even with the backup config' }
+}
+Set-Content -Path '$log' -Value `$r
+schtasks.exe /Delete /TN bandit-job-sshd-restart /F | Out-Null
+"@
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName 'bandit-job-sshd-restart' -Action $action -Principal $principal -Force | Out-Null
+    Start-ScheduledTask -TaskName 'bandit-job-sshd-restart'
+    for ($i = 0; $i -lt 30 -and -not (Test-Path $log); $i++) { Start-Sleep -Seconds 1 }
+    if (Test-Path $log) { return (Get-Content $log -Raw).Trim() }
+    return "FAIL no answer from the restart task after 30 s; see $log"
+}

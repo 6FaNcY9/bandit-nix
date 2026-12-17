@@ -14,6 +14,13 @@
     runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnugrep];
     text = builtins.readFile ../../../../tools/wt;
   };
+  auslagern = pkgs.writeShellApplication {
+    name = "auslagern";
+    runtimeInputs = with pkgs; [openssh curl jq gnutar rsync coreutils gawk gnugrep];
+    # SC2029: the remote command lines are built client-side on purpose; hash and size are regex-checked first.
+    excludeShellChecks = ["SC2029"];
+    text = builtins.readFile ../../../../tools/auslagern/auslagern;
+  };
   # The Cockpit pane: lage on top, below it the shared tmux session "sicht" (also zeig's) for deploys, sudo,
   # the finger and code Claude shows (kitty splits).
   cockpitSession = pkgs.writeText "cockpit-session" ''
@@ -116,6 +123,8 @@ in {
       };
       # Branch worktrees under <repo>/.worktrees and the sweep of shipped branches (tools/wt), for every repo.
       ".local/bin/wt".source = "${wt}/bin/wt";
+      # Headless-Chrome jobs on the first free cluster node (tools/auslagern).
+      ".local/bin/auslagern".source = "${auslagern}/bin/auslagern";
 
       # ─── Cockpit (Mod+C): master layout with a log pane, per workspace ───
       ".local/bin/hypr-cockpit" = {

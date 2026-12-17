@@ -65,6 +65,11 @@ in {
         owner = username;
         mode = "0400";
       };
+      # SSH key of the bandit-job user on albert/slayer, read by tools/auslagern.
+      "auslagern-key" = {
+        owner = username;
+        mode = "0400";
+      };
     };
   };
 }
