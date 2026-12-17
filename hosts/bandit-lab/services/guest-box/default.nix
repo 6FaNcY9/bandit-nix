@@ -104,6 +104,8 @@
       # chown, as for the NixOS boxes: the rootfs belongs to the mapped ids, so the authkey stays readable inside.
       PrivateUsersOwnership = "chown";
       Bind = ["/srv/${name}/box:/data" "/dev/net/tun"];
+      # RAM tmpfs pages count against MemoryMax and cannot swap: nspawn's 10%-of-host default froze the box (2026-12-17).
+      TemporaryFileSystem = ["/tmp:mode=1777,size=512M" "/dev/shm:mode=1777,size=256M"];
     };
     settings.Network.VirtualEthernet = true;
   };
@@ -127,6 +129,11 @@
         [Route]
         Gateway=${g.net}.1
         GatewayOnLink=yes
+      '';
+      # /run/user/<uid> is a tmpfs too; logind's default is 10% of host RAM (2026-12-17).
+      "logind.conf.d/10-guest.conf" = ''
+        [Login]
+        RuntimeDirectorySize=256M
       '';
       "resolv.conf" = ''
         nameserver 9.9.9.9

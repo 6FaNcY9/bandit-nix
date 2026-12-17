@@ -11,6 +11,7 @@ The technical runbook for the owner is `docs/runbooks/guest-box.md`.
 - You log in with **SSH**, only with your key (no passwords), over **Tailscale**.
 - Your files live in **`/data`** (up to 50 GB). Keep everything important there.
 - The box has **1 CPU core** and **2 GB RAM**, no swap.
+- `/tmp` lives in that RAM and is small (512 MB); put big temporary files in **`/data/tmp`** (`export TMPDIR=/data/tmp`).
 - The box can reach the **internet**, but not the home network, not the
   server itself, and not the other guest box.
 - The server **logs every program** that runs in the box and sends the owner a

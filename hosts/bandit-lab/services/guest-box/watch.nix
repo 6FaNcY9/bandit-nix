@@ -1,4 +1,4 @@
-# Audit of each guest container's execs and ntfy reports: hourly summary, ssh logins, and for jerry backup activity.
+# Audit of each guest container's execs and ntfy reports: hourly summary, ssh logins, OOM kills, and for jerry backup activity.
 {
   lib,
   pkgs,
@@ -15,6 +15,7 @@
   # Run the journal through the filter; pipefail and the filter's exit 1 at EOF make the unit restart.
   pipe = name: journal: mode: "${pkgs.bash}/bin/bash -o pipefail -c '${journal} | ${watch name}/bin/${name}-watch ${mode}'";
   sshWatch = name: pipe name "${pkgs.systemd}/bin/journalctl -M ${name} -u sshd -u ssh -f -n0 -o cat" "ssh";
+  oomWatch = name: pipe name "${pkgs.systemd}/bin/journalctl -k -f -n0 -o cat" "oom";
   resticWatch = pipe "jerry" "${pkgs.systemd}/bin/journalctl -u restic-rest-server -f -n0 -o cat" "restic";
   ntfy = {
     after = ["ntfy-seed.service"];
@@ -64,6 +65,14 @@
         # Before the box is seeded its unit is skipped; a start job bound to it would end in "dependency" and fail
         # the switch (exit 4, lab-update rolls back). Conditions are checked first, so this is a clean skip.
         unitConfig = lib.optionalAttrs (debian g) {ConditionPathExists = "/var/lib/machines/${name}/etc/guest-seeded";};
+      };
+    "${name}-oom-watch" =
+      ntfy
+      // watcher (oomWatch name)
+      // {
+        description = "ntfy on OOM kills in the ${lib.toSentenceCase name} box";
+        # Host kernel log, no bindsTo: it must keep watching while the box is down or hung (2026-12-17).
+        wantedBy = ["multi-user.target"];
       };
   };
 in {

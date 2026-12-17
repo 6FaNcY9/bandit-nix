@@ -181,6 +181,7 @@ install -D -m 0644 "$seed/sshd_config.d/10-guest.conf" "$R/etc/ssh/sshd_config.d
 install -d -m 0700 "$R/root/.ssh"
 install -m 0600 "$seed/authorized_keys" "$R/root/.ssh/authorized_keys"
 install -D -m 0644 "$seed/10-host0.network" "$R/etc/systemd/network/10-host0.network"
+install -D -m 0644 "$seed/logind.conf.d/10-guest.conf" "$R/etc/systemd/logind.conf.d/10-guest.conf"
 rm -f "$R/etc/resolv.conf"
 install -m 0644 "$seed/resolv.conf" "$R/etc/resolv.conf"
 # debootstrap copied the host's /etc/hostname; the guest would join the tailnet as bandit-lab-1 (seen 2026-11-17).

@@ -97,7 +97,7 @@ also has an append-only restic repository, `hosts/bandit-lab/services/backup/pee
 On the lab:
 
 ```bash
-systemctl status systemd-nspawn@jerry auditd jerry-ssh-watch jerry-restic-watch jerry-report.timer
+systemctl status systemd-nspawn@jerry auditd jerry-ssh-watch jerry-oom-watch jerry-restic-watch jerry-report.timer
 ausearch -k jerry | tail
 btrfs qgroup show -reF /srv/jerry/restic
 iptables -t mangle -S FORWARD | grep ve-jerry                  # six DROP rules
@@ -178,6 +178,9 @@ Technical note, he knows the field.
   tasks. `/data` is 50 GB; put models and data there. The rest of the root
   filesystem is not quota-counted but is not backed up either. Egress is NAT
   with DNS 9.9.9.9/1.1.1.1; no LAN, no other tailnet nodes.
+- RAM tmpfs caps (count against the 2 GB, since 2026-12-17): `/tmp` 512M, `/dev/shm` 256M, `/run/user/<uid>` 256M.
+- Big temporary files belong in `/data`: `mkdir -p /data/tmp; export TMPDIR=/data/tmp`.
+- To change the `/run/user` cap, override it in `/etc/systemd/logind.conf.d/90-*.conf` inside the box.
 - Backup: `rest:http://jerry:<pw>@100.125.161.81:8000/jerry/` with your own
   restic password. The repo is append-only, 512 GB quota; you cannot forget or
   prune. Retention is applied on the host: keep-daily 7, keep-weekly 5,

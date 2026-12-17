@@ -69,6 +69,21 @@ pkgs.runCommand "guest-report-test" {
   DEBOUNCE_SECONDS=0 jerry-watch restic < r.txt && exit 1
   test "$(posts)" = 3
 
+  # oom: only kills limited by the box's own cgroup; the follow-up line and another box's kill are ignored
+  rm -f posts-*
+  {
+    echo 'oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=payload,mems_allowed=0,oom_memcg=/guests.slice/systemd-nspawn@jerry.service,task_memcg=/guests.slice/systemd-nspawn@jerry.service/payload/user.slice,task=codex,pid=1,uid=524288'
+    echo 'Memory cgroup out of memory: Killed process 1 (codex) total-vm:1611648kB'
+    echo 'oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=/,mems_allowed=0,oom_memcg=/guests.slice/container@martin.service,task_memcg=/guests.slice/container@martin.service,task=vim,pid=2,uid=655360'
+  } > o.txt
+  DEBOUNCE_SECONDS=0 jerry-watch oom < o.txt && exit 1
+  test "$(posts)" = 1
+  grep -qx 'Title: Jerry box: out of memory, process killed' posts-0
+  rm -f posts-*
+  martin-watch oom < o.txt && exit 1
+  test "$(posts)" = 1
+  grep -qx 'Title: Martin box: out of memory, process killed' posts-0
+
   # curl failure must not stop the loop; EOF still exits 1
   rm -f posts-*
   rc=0
