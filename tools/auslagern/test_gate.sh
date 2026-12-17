@@ -45,6 +45,40 @@ Check 'quser: unreadable idle is busy' ([bool](Get-QuserBusy @($h, ' vino  conso
 Check 'quser: unreadable line is busy' ([bool](Get-QuserBusy @($h, 'garbage')))
 Check 'quser: only disconnected sessions is free' (-not (Get-QuserBusy @($h, ' vino                      2  Disc   5  12/17/2026 8:00 AM', ' albert  3  Getrennt  1  17.12.2026 08:00')))
 Check 'quser: disconnected plus active is busy' ([bool](Get-QuserBusy @($h, ' vino  2  Disc  5  x', ' albert  console  3  Active  none  x')))
+$now = [DateTime]::UtcNow
+function S($ago, $idle, $locked, $full) {
+    @{ Time = $now.AddSeconds(-$ago).ToString('o'); SessionActive = $true; Locked = $locked; InputIdleSec = $idle; Fullscreen = $full; MediaPlaying = $false } |
+        ConvertTo-Json -Compress
+}
+Check 'session: fresh, idle 10 min is free' (-not (Get-SessionBusy (S 5 600 $false $false) $now))
+Check 'session: fresh, active is busy' ([bool](Get-SessionBusy (S 5 30 $false $false) $now))
+Check 'session: fullscreen is busy even idle' ([bool](Get-SessionBusy (S 5 900 $false $true) $now))
+Check 'session: locked is free even with recent input' (-not (Get-SessionBusy (S 5 3 $true $false) $now))
+Check 'session: stale (2 min old) is busy' ([bool](Get-SessionBusy (S 120 900 $true $false) $now))
+Check 'session: from the future is busy' ([bool](Get-SessionBusy (S -120 900 $true $false) $now))
+Check 'session: garbage is busy' ([bool](Get-SessionBusy 'not json{' $now))
+Check 'session: missing Locked is busy' ([bool](Get-SessionBusy ('{"Time":"' + $now.ToString('o') + '","InputIdleSec":900,"Fullscreen":false}') $now))
+Check 'session: idle not a number is busy' ([bool](Get-SessionBusy (S 5 'x' $false $false) $now))
+$local = @{ Time = (Get-Date).ToString('o'); Locked = $false; InputIdleSec = 900; Fullscreen = $false } | ConvertTo-Json -Compress
+Check 'session: local time with offset (as the sensor writes it) is read' (-not (Get-SessionBusy $local $now))
+New-Item -ItemType Directory "$T/ai/control", "$T/ai/data" | Out-Null
+S 1 900 $false $false | Set-Content "$T/session.json"
+Check 'busy: idle session, no locks is free' (-not (Get-BusyReason "$T/ai" "$T/session.json"))
+New-Item "$T/ai/data/train.lock" | Out-Null
+Check 'busy: a *.lock is busy' ([bool](Get-BusyReason "$T/ai" "$T/session.json"))
+Remove-Item "$T/ai/data/train.lock"
+New-Item "$T/ai/control/pause.flag" | Out-Null
+Check 'busy: pause.flag is busy' ([bool](Get-BusyReason "$T/ai" "$T/session.json"))
+Remove-Item "$T/ai/control/pause.flag"
+chmod 000 "$T/ai/data"
+Check 'busy: an unreadable dir under bandit-ai is busy' ([bool](Get-BusyReason "$T/ai" "$T/session.json"))
+chmod 755 "$T/ai/data"
+$env:WINDIR = "$T/win"
+Check 'busy: no session.json and no quser is busy' ([bool](Get-BusyReason "$T/ai" "$T/none.json"))
+function Test-Path { throw 'Zugriff verweigert' }
+$r = Get-BusyReason "$T/ai" "$T/session.json"
+Check 'busy: a throwing Test-Path is busy, not a crash' ($r -like 'busy check failed*')
+Remove-Item function:Test-Path
 Check 'tar: GNU tar passes' (Test-PlainTar "$T/gnu.tar")
 Check 'tar: pax/ustar passes' (Test-PlainTar "$T/pax.tar")
 Check 'tar: gzip is refused' (-not (Test-PlainTar "$T/gz.tar"))

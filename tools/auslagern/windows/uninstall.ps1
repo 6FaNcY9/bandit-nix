@@ -24,7 +24,9 @@ Write-Host "OK   block removed from sshd_config (backup $bak)"
 
 $u = Get-LocalUser -Name $User -ErrorAction SilentlyContinue
 if ($u) {
-    if (Test-Path 'C:\bandit-ai') { icacls 'C:\bandit-ai' /remove $User | Out-Null }   # while the name still resolves
+    foreach ($d in @(Get-AiGrantDirs) + @($BnetSession)) {   # while the name still resolves
+        if (Test-Path $d) { icacls $d /remove $User | Out-Null }
+    }
     Get-CimInstance Win32_UserProfile -Filter "SID='$($u.SID.Value)'" | Remove-CimInstance   # profile folder + registry
     Remove-LocalUser -Name $User
 }

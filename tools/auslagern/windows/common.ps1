@@ -10,6 +10,16 @@ function Get-SshdExe {
 }
 
 $KeyFile = Join-Path $env:ProgramData 'ssh\bandit-job_authorized_keys'   # = __PROGRAMDATA__/ssh/... in sshd_config
+$BnetSession = 'C:\ProgramData\bnet\session'   # bnet-sensor.ps1 writes session.json here
+
+# C:\bandit-ai and every dir below it with a protected ACL (e.g. control\): an inherited grant never reaches
+# those, so bandit-job's list right is set on each. Links are skipped, they may point outside.
+function Get-AiGrantDirs {
+    if (-not (Test-Path 'C:\bandit-ai')) { return @() }
+    $sub = Get-ChildItem 'C:\bandit-ai' -Recurse -Directory -Force -Attributes '!ReparsePoint' -ErrorAction SilentlyContinue |
+        Where-Object { (Get-Acl -LiteralPath $_.FullName).AreAccessRulesProtected } | ForEach-Object { $_.FullName }
+    return @('C:\bandit-ai') + @($sub)
+}
 
 # The config lines without our marked block. A half block (BEGIN without END, nested, END alone) throws:
 # dropping everything after a lone BEGIN would also drop `Match Group administrators` and lock admins out.

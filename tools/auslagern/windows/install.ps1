@@ -67,10 +67,18 @@ icacls "$Root\work" /grant "${User}:(OI)(CI)M" | Out-Null
 if ($LASTEXITCODE) { throw "icacls failed on $Root" }
 Note "OK   $Root"
 # The gate looks for pause.flag and *.lock under C:\bandit-ai: list names only, never read the files.
-if (Test-Path 'C:\bandit-ai') {
-    icacls 'C:\bandit-ai' /grant "${User}:(CI)(RD,X)" | Out-Null
-    Note 'OK   bandit-job may list C:\bandit-ai'
+$aiDirs = @(Get-AiGrantDirs)
+foreach ($d in $aiDirs) {
+    icacls $d /grant "${User}:(CI)(RD,X)" | Out-Null
+    if ($LASTEXITCODE) { throw "icacls failed on $d" }
 }
+if ($aiDirs) { Note "OK   bandit-job may list C:\bandit-ai ($($aiDirs.Count) dirs incl. protected ones)" }
+# Presence: read the bnet sensor's session.json (new files in session\ inherit this).
+if (Test-Path $BnetSession) {
+    icacls $BnetSession /grant "${User}:(OI)(CI)RX" | Out-Null
+    if ($LASTEXITCODE) { throw "icacls failed on $BnetSession" }
+    Note "OK   bandit-job may read $BnetSession"
+} else { Note 'WARN no bnet session.json: presence falls back to quser (none on Windows Home = always busy)' }
 if (-not (Test-Path "$env:WINDIR\System32\quser.exe")) { Note 'WARN no quser.exe: the gate will always answer busy' }
 
 # 5. Chrome GPU test (chrome://gpu three ways) for `auslagern --probe`.

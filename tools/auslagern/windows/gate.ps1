@@ -12,19 +12,50 @@ $MaxBytes = 50MB
 function Say([string]$msg) { [Console]::Error.WriteLine("gate: $msg") }
 function Quit([int]$code, [string]$msg) { if ($msg) { Say $msg }; exit $code }
 
-function Get-BusyReason {
-    if (Test-Path 'C:\bandit-ai\control\pause.flag') { return 'pause.flag set' }
-    if (Test-Path 'C:\bandit-ai') {
-        $lock = Get-ChildItem 'C:\bandit-ai' -Recurse -Filter '*.lock' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($lock) { return "training lock $($lock.FullName)" }
+# Never throws: any error while looking (access denied, bad file) is itself a reason to stay away.
+function Get-BusyReason([string]$AiDir = 'C:\bandit-ai', [string]$SessionFile = 'C:\ProgramData\bnet\session\session.json') {
+    try {
+        if (Test-Path -LiteralPath (Join-Path $AiDir 'control\pause.flag')) { return 'pause.flag set' }
+        if (Test-Path -LiteralPath $AiDir) {
+            $err = $null
+            $lock = Get-ChildItem -LiteralPath $AiDir -Recurse -Force -Filter '*.lock' -ErrorAction SilentlyContinue -ErrorVariable err |
+                Select-Object -First 1
+            if ($lock) { return "training lock $($lock.FullName)" }
+            if ($err) { return "cannot see all of ${AiDir}: $($err[0].Exception.Message)" }
+        }
+        # Someone at the PC: the bnet sensor's session.json first, quser only where bnet is not installed.
+        if (Test-Path -LiteralPath $SessionFile) {
+            return Get-SessionBusy ([IO.File]::ReadAllText($SessionFile)) ([DateTime]::UtcNow)
+        }
+        $quser = Join-Path "$env:WINDIR" 'System32\quser.exe'
+        if (-not (Test-Path -LiteralPath $quser)) { return 'neither bnet session.json nor quser: cannot see the user' }
+        $ErrorActionPreference = 'Continue'
+        $lines = @(& $quser 2>$null)
+        $ErrorActionPreference = 'Stop'
+        return Get-QuserBusy $lines
+    } catch { return "busy check failed: $($_.Exception.Message)" }
+}
+
+# bnet-sensor.ps1 writes {Time ('o'), SessionActive, Locked, InputIdleSec, Fullscreen, MediaPlaying} every 5 s.
+# Free only when fresh (60 s), not fullscreen, and locked or idle for 10 min (bnet BnetState.psm1 IdleAfterSec 600).
+function Get-SessionBusy([string]$json, [DateTime]$nowUtc) {
+    try { $s = $json | ConvertFrom-Json } catch { return 'session.json unreadable' }
+    if ($null -eq $s -or $null -eq $s.Time -or $null -eq $s.InputIdleSec -or $s.Fullscreen -isnot [bool] -or $s.Locked -isnot [bool]) {
+        return 'session.json incomplete'
     }
-    # Someone at the PC. No quser (Home edition), a quser error or no session line at all = assume busy.
-    $quser = Join-Path $env:WINDIR 'System32\quser.exe'
-    if (-not (Test-Path $quser)) { return 'quser missing, cannot see the user' }
-    $ErrorActionPreference = 'Continue'
-    $lines = @(& $quser 2>$null)
-    $ErrorActionPreference = 'Stop'
-    return Get-QuserBusy $lines
+    try {
+        # PS 7 turns ISO strings into DateTime itself, PS 5.1 leaves a string.
+        $t = if ($s.Time -is [DateTime]) { $s.Time.ToUniversalTime() }
+             else { [DateTimeOffset]::Parse([string]$s.Time, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime }
+    } catch { return 'session.json time unreadable' }
+    if ([Math]::Abs(($nowUtc - $t).TotalSeconds) -gt 60) { return 'session.json stale (bnet sensor not running?)' }
+    if ($s.Fullscreen -eq $true) { return 'fullscreen app' }
+    $idle = 0.0
+    if (-not [double]::TryParse([string]$s.InputIdleSec, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$idle)) {
+        return 'session.json idle time unreadable'
+    }
+    if ($s.Locked -eq $true -or $idle -ge 600) { return $null }
+    return "user active (idle $($s.InputIdleSec) s)"
 }
 
 # quser lines (first is the header): USERNAME [SESSIONNAME] ID STATE IDLE LOGON, state and idle localized.
