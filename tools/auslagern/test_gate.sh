@@ -74,7 +74,10 @@ chmod 000 "$T/ai/data"
 Check 'busy: an unreadable dir under bandit-ai is busy' ([bool](Get-BusyReason "$T/ai" "$T/session.json"))
 chmod 755 "$T/ai/data"
 $env:WINDIR = "$T/win"
-Check 'busy: no session.json and no quser is busy' ([bool](Get-BusyReason "$T/ai" "$T/none.json"))
+Check 'busy: no session.json and no quser is busy' ([bool](Get-BusyReason "$T/ai" "$T/none.json" (Get-Process -Id $PID).ProcessName))
+Check 'busy: nobody logged on (no shell process) is free' (-not (Get-BusyReason "$T/ai" "$T/none.json" 'no-such-shell'))
+S 120 900 $true $false | Set-Content "$T/stale.json"
+Check 'busy: stale session.json, user logged on, no quser is busy' ([bool](Get-BusyReason "$T/ai" "$T/stale.json" (Get-Process -Id $PID).ProcessName))
 function Test-Path { throw 'Zugriff verweigert' }
 $r = Get-BusyReason "$T/ai" "$T/session.json"
 Check 'busy: a throwing Test-Path is busy, not a crash' ($r -like 'busy check failed*')

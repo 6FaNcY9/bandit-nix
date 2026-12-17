@@ -13,7 +13,7 @@ function Say([string]$msg) { [Console]::Error.WriteLine("gate: $msg") }
 function Quit([int]$code, [string]$msg) { if ($msg) { Say $msg }; exit $code }
 
 # Never throws: any error while looking (access denied, bad file) is itself a reason to stay away.
-function Get-BusyReason([string]$AiDir = 'C:\bandit-ai', [string]$SessionFile = 'C:\ProgramData\bnet\session\session.json') {
+function Get-BusyReason([string]$AiDir = 'C:\bandit-ai', [string]$SessionFile = 'C:\ProgramData\bnet\session\session.json', [string]$Shell = 'explorer') {
     try {
         if (Test-Path -LiteralPath (Join-Path $AiDir 'control\pause.flag')) { return 'pause.flag set' }
         if (Test-Path -LiteralPath $AiDir) {
@@ -21,14 +21,19 @@ function Get-BusyReason([string]$AiDir = 'C:\bandit-ai', [string]$SessionFile = 
             $lock = Get-ChildItem -LiteralPath $AiDir -Recurse -Force -Filter '*.lock' -ErrorAction SilentlyContinue -ErrorVariable err |
                 Select-Object -First 1
             if ($lock) { return "training lock $($lock.FullName)" }
-            if ($err) { return "cannot see all of ${AiDir}: $($err[0].Exception.Message)" }
+            if ($err) { return "cannot see all of ${AiDir} ($($err.Count) errors): " + (($err | Select-Object -First 3 | ForEach-Object { "$($_.TargetObject) [$($_.CategoryInfo.Reason)]" }) -join '; ') }
         }
-        # Someone at the PC: the bnet sensor's session.json first, quser only where bnet is not installed.
+        # Someone at the PC: the bnet sensor's session.json first; quser where bnet is missing or its sensor is stale.
+        $stale = $null
         if (Test-Path -LiteralPath $SessionFile) {
-            return Get-SessionBusy ([IO.File]::ReadAllText($SessionFile)) ([DateTime]::UtcNow)
+            $r = Get-SessionBusy ([IO.File]::ReadAllText($SessionFile)) ([DateTime]::UtcNow)
+            if ($r -notlike 'session.json stale*') { return $r }
+            $stale = $r
         }
+        # No desktop shell in any session = nobody logged on, nobody to disturb (process names are visible to non-admins).
+        if (-not (Get-Process -Name $Shell -ErrorAction SilentlyContinue)) { return $null }
         $quser = Join-Path "$env:WINDIR" 'System32\quser.exe'
-        if (-not (Test-Path -LiteralPath $quser)) { return 'neither bnet session.json nor quser: cannot see the user' }
+        if (-not (Test-Path -LiteralPath $quser)) { return $(if ($stale) { $stale } else { 'neither bnet session.json nor quser: cannot see the user' }) }
         $ErrorActionPreference = 'Continue'
         $lines = @(& $quser 2>$null)
         $ErrorActionPreference = 'Stop'

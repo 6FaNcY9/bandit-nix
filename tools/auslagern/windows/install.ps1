@@ -69,7 +69,8 @@ Note "OK   $Root"
 # The gate looks for pause.flag and *.lock under C:\bandit-ai: list names only, never read the files.
 $aiDirs = @(Get-AiGrantDirs)
 foreach ($d in $aiDirs) {
-    icacls $d /grant "${User}:(CI)(RD,X)" | Out-Null
+    # S (synchronize) and RA are needed to open a dir for listing; without OI no file content is readable.
+    icacls $d /grant "${User}:(CI)(RD,X,RA,S)" | Out-Null
     if ($LASTEXITCODE) { throw "icacls failed on $d" }
 }
 if ($aiDirs) { Note "OK   bandit-job may list C:\bandit-ai ($($aiDirs.Count) dirs incl. protected ones)" }
