@@ -44,9 +44,9 @@ in {
           set -g status-right "Alt+hjkl Bereich · Alt+←/→ Fenster · Super+h alle Tasten · %H:%M "
           # divider line over the full width, no arrows marking the active pane
           set -g pane-border-indicators off
-          # Claude's HUD of each pane on its top border (claude-standard hooks/statusline-usage.sh sets @hud); window list stays at the bottom (owner 2026-12-17)
+          # plain line on top of each pane; Claude's HUD sits in Claude's own status row (owner 2026-12-17)
           set -g pane-border-status top
-          set -g pane-border-format "#{?@hud,  #{@hud}  ,}"
+          set -g pane-border-format ""
           # line above the window list, same colour as the pane border on top (owner 2026-12-17); run copies the default first line down, ## escapes run's own format pass
           set -g status 2
           set -gu status-format
