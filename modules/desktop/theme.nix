@@ -24,7 +24,7 @@ in {
     // {
       # Laptop default "Pipeline" (owner approved the mini-win mockup, 2026-12-10);
       # Signature Dark and Grey Console (mkStylixTheme, still the phone's look) are boot entries.
-      base16Scheme = ../../themes/pipeline-dark.yaml;
+      base16Scheme = ../../themes/chinoiserie-midnight.yaml;
       targets = {
         gtk.enable = true;
         grub.enable = true;
