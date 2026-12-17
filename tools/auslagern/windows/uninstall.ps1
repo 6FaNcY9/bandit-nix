@@ -9,7 +9,12 @@ $User = 'bandit-job'
 # sshd_config first: strip our block, test; on a failed test put the file back and change nothing else.
 $bak = "$SshdConfig.bandit-job-uninstall-$(Get-Date -Format yyyyMMdd-HHmmss).bak"
 Copy-Item $SshdConfig $bak
-Write-Config (Get-ConfigWithoutBlock)
+Write-Config (Get-ConfigWithoutBlock)   # throws on a half block before writing
+if (-not (Test-AdminMatchKept $bak)) {
+    Copy-Item $bak $SshdConfig -Force
+    Write-Host 'FAIL removing the block changed the `Match Group administrators` lines: file restored, nothing removed'
+    exit 1
+}
 if (-not (Test-SshdConfig)) {
     Copy-Item $bak $SshdConfig -Force
     Write-Host 'FAIL sshd_config test failed after removing the block: file restored, nothing removed'
@@ -19,13 +24,15 @@ Write-Host "OK   block removed from sshd_config (backup $bak)"
 
 $u = Get-LocalUser -Name $User -ErrorAction SilentlyContinue
 if ($u) {
+    if (Test-Path 'C:\bandit-ai') { icacls 'C:\bandit-ai' /remove $User | Out-Null }   # while the name still resolves
     Get-CimInstance Win32_UserProfile -Filter "SID='$($u.SID.Value)'" | Remove-CimInstance   # profile folder + registry
     Remove-LocalUser -Name $User
 }
-Remove-Item 'C:\bandit-job' -Recurse -Force -ErrorAction SilentlyContinue
+# rd /s does not follow junctions or directory symlinks; PS 5.1 Remove-Item -Recurse does.
+if (Test-Path 'C:\bandit-job') { try { & "$env:WINDIR\System32\cmd.exe" /c rd /s /q "C:\bandit-job" 2>$null | Out-Null } catch {} }
+Remove-Item $KeyFile -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList' -Name $User -ErrorAction SilentlyContinue
-if (Test-Path 'C:\bandit-ai') { icacls 'C:\bandit-ai' /remove $User | Out-Null }
-Write-Host "OK   user, profile, C:\bandit-job and registry value removed"
+Write-Host "OK   user, profile, C:\bandit-job, key file and registry value removed"
 
 $r = Restart-SshdSafely $bak
 Write-Host $r

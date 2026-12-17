@@ -18,25 +18,53 @@ function Get-BusyReason {
         $lock = Get-ChildItem 'C:\bandit-ai' -Recurse -Filter '*.lock' -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($lock) { return "training lock $($lock.FullName)" }
     }
-    # Someone at the PC: an active session idle for less than 10 minutes. No quser (Home edition) = assume busy.
+    # Someone at the PC. No quser (Home edition), a quser error or no session line at all = assume busy.
     $quser = Join-Path $env:WINDIR 'System32\quser.exe'
     if (-not (Test-Path $quser)) { return 'quser missing, cannot see the user' }
     $ErrorActionPreference = 'Continue'
-    $lines = & $quser 2>$null
+    $lines = @(& $quser 2>$null)
     $ErrorActionPreference = 'Stop'
-    foreach ($l in $lines) {
-        # USERNAME SESSIONNAME ID STATE IDLE LOGON; state is localized (Active/Aktiv).
-        if ($l -match '\s\d+\s+(Active|Aktiv)\s+(\S+)\s') {
-            $idle = $Matches[2]
-            $min = if ($idle -match '^(none|Kein|\.)$') { 0 }
-                   elseif ($idle -match '^\d+$') { [int]$idle }
-                   elseif ($idle -match '^(\d+):(\d+)$') { [int]$Matches[1] * 60 + [int]$Matches[2] }
-                   elseif ($idle -match '^\d+\+') { 99999 }
-                   else { 0 }
-            if ($min -lt 10) { return "user active (idle $idle)" }
-        }
+    return Get-QuserBusy $lines
+}
+
+# quser lines (first is the header): USERNAME [SESSIONNAME] ID STATE IDLE LOGON, state and idle localized.
+# Fails closed: disconnected sessions are ignored, every other session counts unless idle 10 min or more,
+# and any line or idle value we cannot read means busy.
+function Get-QuserBusy([string[]]$lines) {
+    $sessions = 0
+    foreach ($l in @($lines | Select-Object -Skip 1 | Where-Object { $_.Trim() })) {
+        if ($l -notmatch '^\s*>?\S+\s+(?:\S+\s+)?(\d+)\s+(\S+)\s+(\S+)') { return "unreadable quser line: $l" }
+        $sessions++
+        $state = $Matches[2]; $idle = $Matches[3]
+        if ($state -match '^(Disc|Getr)') { continue }
+        $min = if ($idle -match '^(none|kein\w*|\.)$') { 0 }
+               elseif ($idle -match '^\d+$') { [int]$idle }
+               elseif ($idle -match '^(\d+):(\d+)$') { [int]$Matches[1] * 60 + [int]$Matches[2] }
+               elseif ($idle -match '^\d+\+\d+:\d+$') { 99999 }
+               else { -1 }
+        if ($min -lt 10) { return "user present ($state, idle $idle)" }
     }
+    if ($sessions -eq 0) { return 'quser shows no session (or failed)' }
     return $null
+}
+
+# Only a plain ustar/GNU tar: bsdtar would also unpack gzip/xz/zstd, which allows a decompression bomb.
+function Test-PlainTar([string]$path) {
+    $b = New-Object byte[] 262
+    $f = [IO.File]::OpenRead($path)
+    try { $n = $f.Read($b, 0, 262) } finally { $f.Dispose() }
+    return $n -eq 262 -and [Text.Encoding]::ASCII.GetString($b, 257, 5) -ceq 'ustar'
+}
+
+# Junctions and symlinks in the unpacked input could point Chrome or the cleanup outside the work dir.
+function Test-HasReparse([string]$dir) {
+    return [bool](Get-ChildItem $dir -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue | Select-Object -First 1)
+}
+
+# rd /s does not follow junctions or directory symlinks; PS 5.1 Remove-Item -Recurse does.
+function Remove-Tree([string]$dir) {
+    # try: under ErrorActionPreference Stop, PS 5.1 throws on any native stderr line, even with 2>$null.
+    if (Test-Path $dir) { try { & "$env:WINDIR\System32\cmd.exe" /c rd /s /q "$dir" 2>$null | Out-Null } catch {} }
 }
 
 function Copy-Capped([IO.Stream]$from, [IO.Stream]$to, [long]$max) {
@@ -70,6 +98,7 @@ function Find-Chrome {
     return $null
 }
 
+function Invoke-Gate {
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
 $hash = '[A-Za-z0-9=&_.+-]{0,200}'
 if ($cmd -ceq 'ping') { [Console]::Out.Write("ok`n"); exit 0 }
@@ -105,8 +134,10 @@ try {
     $f = [IO.File]::Create("$dir\in.tar")
     try { $ok = Copy-Capped ([Console]::OpenStandardInput()) $f $MaxBytes } finally { $f.Dispose() }
     if (-not $ok) { Quit 2 'input over 50 MB' }
+    if (-not (Test-PlainTar "$dir\in.tar")) { Quit 2 'input is no plain (uncompressed) tar' }
     # bsdtar refuses absolute and .. member names unless -P is given.
     if (-not (Invoke-Tar @('-xf', "$dir\in.tar", '-C', $dir) $dir)) { Quit 2 'input is no valid tar' }
+    if (Test-HasReparse $dir) { Quit 2 'input holds links or junctions' }
     Remove-Item "$dir\in.tar"
     $page = "$dir\in\page.html"
     if (-not (Test-Path $page -PathType Leaf)) { Quit 2 'input lacks in/page.html' }
@@ -117,14 +148,16 @@ try {
     if (-not $chrome) { Quit 4 'Chrome not installed' }
     $url = 'file:///' + ($page -replace '\\', '/') + '#' + $frag
     $flags = "--headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --no-first-run --disable-extensions " +
-             "--virtual-time-budget=8000 --user-data-dir=`"$dir\profile`""
+             "--virtual-time-budget=8000 --user-data-dir=`"$dir\profile`" " +
+             # Dead proxy for everything, loopback included: the page reaches neither LAN, localhost nor internet.
+             "--proxy-server=`"http://127.0.0.1:9`" --proxy-bypass-list=`"<-loopback>`""
     if ($verb -eq 'shot') { $flags += " --screenshot=`"$dir\out\shot.png`" --window-size=$w,$h" } else { $flags += ' --dump-dom' }
     # start /low: Chrome and every child start at low priority. cmd is the tree root we kill on timeout.
     $p = Start-Process -FilePath "$env:WINDIR\System32\cmd.exe" -NoNewWindow -PassThru `
         -ArgumentList "/c start `"`" /low /b /wait `"$chrome`" $flags `"$url`"" `
         -RedirectStandardOutput "$dir\out\dom.html" -RedirectStandardError "$dir\chrome.err"
     if (-not $p.WaitForExit(120000)) {
-        & "$env:WINDIR\System32\taskkill.exe" /PID $p.Id /T /F 2>$null | Out-Null
+        try { & "$env:WINDIR\System32\taskkill.exe" /PID $p.Id /T /F 2>$null | Out-Null } catch {}
         Quit 4 'Chrome timed out after 120 s'
     }
     if ($verb -eq 'shot') {
@@ -138,6 +171,10 @@ try {
 catch { $code = 4; Say "error: $_" }
 finally {
     $lock.Dispose()
-    Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Tree $dir
 }
 exit $code
+}
+
+# Dot-sourced (tools/auslagern/test_gate.sh) only the functions load; run as a script the gate runs.
+if ($MyInvocation.InvocationName -ne '.') { Invoke-Gate }

@@ -469,6 +469,7 @@
         test-waybar
         test-bnet
         test-auslagern
+        test-auslagern-gate
         test-hypr-cockpit
         test-cockpit
         test-netwatch

@@ -19,6 +19,7 @@ if ($pub -match 'PLACEHOLDER' -or $pub -notmatch '^(ssh-ed25519|ssh-rsa|ecdsa-sh
     throw 'bandit-job.pub still holds the placeholder (or is no single public key line); paste the key first'
 }
 if (-not (Test-Path $SshdConfig)) { throw "OpenSSH server missing (no $SshdConfig)" }
+$null = Get-ConfigWithoutBlock   # throws on a half block before anything changes
 
 # 1. User with a random throwaway password (nobody ever logs on with it), hidden from the logon screen.
 $bytes = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
@@ -28,7 +29,7 @@ $u = Get-LocalUser -Name $User -ErrorAction SilentlyContinue
 if ($u) { Set-LocalUser -Name $User -Password $pw }
 else {
     New-LocalUser -Name $User -Password $pw -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires `
-        -Description 'auslagern: headless Chrome jobs from bandit (ssh, gate only)' | Out-Null
+        -Description 'auslagern: headless Chrome via ssh gate' | Out-Null
     $u = Get-LocalUser -Name $User
 }
 Note "OK   user $User"
@@ -36,31 +37,27 @@ $hide = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAcco
 New-Item -Path $hide -Force | Out-Null
 New-ItemProperty -Path $hide -Name $User -Value 0 -PropertyType DWord -Force | Out-Null
 
-# 2. A real profile, so Windows does not later create C:\Users\bandit-job.<PC> beside a hand-made folder.
+# 2. Try to create the profile now (else Windows makes it at the first SSH logon). The key does not depend
+#    on it: sshd reads it from $KeyFile (AuthorizedKeysFile in our Match block).
 $sid = $u.SID.Value
 $prof = Get-CimInstance Win32_UserProfile -Filter "SID='$sid'"
 if (-not $prof) {
     try {
         $cred = New-Object Management.Automation.PSCredential($User, $pw)
-        Start-Process -FilePath "$env:WINDIR\System32\cmd.exe" -ArgumentList '/c exit' -Credential $cred -LoadUserProfile -Wait -WindowStyle Hidden
+        Start-Process -FilePath "$env:WINDIR\System32\cmd.exe" -ArgumentList '/c exit' -Credential $cred -LoadUserProfile `
+            -WorkingDirectory $env:WINDIR -Wait -WindowStyle Hidden
     } catch { Write-Host "profile logon failed: $_" }
     $prof = Get-CimInstance Win32_UserProfile -Filter "SID='$sid'"
 }
-if ($prof) { $home_ = $prof.LocalPath; Note "OK   profile $home_" }
-else { $home_ = "C:\Users\$User"; New-Item -ItemType Directory -Path $home_ -Force | Out-Null; Note "WARN no real profile, made $home_ by hand" }
+if ($prof) { Note "OK   profile $($prof.LocalPath)" } else { Note 'WARN no profile yet; Windows creates it at the first SSH logon' }
 $plain = $null
 
-# 3. authorized_keys: tailnet sources only, no forwarding or pty; only SYSTEM/Administrators may change it.
-$ssh = Join-Path $home_ '.ssh'
-New-Item -ItemType Directory -Path $ssh -Force | Out-Null
-$ak = Join-Path $ssh 'authorized_keys'
-[IO.File]::WriteAllText($ak, "restrict,from=`"100.64.0.0/10`" $pub`n")
-foreach ($p in $ssh, $ak) {
-    icacls $p /setowner $Admins | Out-Null
-    icacls $p /inheritance:r /grant:r "${Sys}:F" "${Admins}:F" "${User}:R" | Out-Null
-    if ($LASTEXITCODE) { throw "icacls failed on $p" }
-}
-Note 'OK   authorized_keys (restrict, from 100.64.0.0/10)'
+# 3. Key file: tailnet sources only, no forwarding or pty; owned by and writable for SYSTEM/Administrators only.
+[IO.File]::WriteAllText($KeyFile, "restrict,from=`"100.64.0.0/10`" $pub`n")
+icacls $KeyFile /setowner $Admins | Out-Null
+icacls $KeyFile /inheritance:r /grant:r "${Sys}:F" "${Admins}:F" | Out-Null
+if ($LASTEXITCODE) { throw "icacls failed on $KeyFile" }
+Note "OK   $KeyFile (restrict, from 100.64.0.0/10)"
 
 # 4. C:\bandit-job: gate read+exec for bandit-job, writable only by SYSTEM/Administrators; work\ writable by bandit-job.
 New-Item -ItemType Directory -Path $Root, "$Root\work", "$Root\gpu-test" -Force | Out-Null
@@ -86,7 +83,7 @@ if ($chrome) {
         $p = Start-Process -FilePath $chrome -NoNewWindow -PassThru -RedirectStandardOutput "$Root\gpu-test\$name.html" `
             -RedirectStandardError "$Root\gpu-test\$name.err" `
             -ArgumentList "--headless=new $($tests[$name]) --no-first-run --disable-extensions --virtual-time-budget=5000 --user-data-dir=`"$prof_`" --dump-dom chrome://gpu"
-        if (-not $p.WaitForExit(60000)) { & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null }
+        if (-not $p.WaitForExit(60000)) { try { & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null } catch {} }
         Remove-Item $prof_ -Recurse -Force -ErrorAction SilentlyContinue
     }
     Note "OK   gpu test in $Root\gpu-test"
@@ -105,12 +102,18 @@ $block = @(
     '    PermitTTY no'
     '    X11Forwarding no'
     '    AuthenticationMethods publickey'
+    '    AuthorizedKeysFile __PROGRAMDATA__/ssh/bandit-job_authorized_keys'
     $End
 )
 $at = -1
 for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*Match\s+Group\s+administrators') { $at = $i; break } }
 if ($at -lt 0) { $lines.AddRange([string[]]$block) } else { $lines.InsertRange($at, [string[]]$block) }
 Write-Config $lines
+if (-not (Test-AdminMatchKept $bak)) {
+    Copy-Item $bak $SshdConfig -Force
+    Note 'FAIL the edit changed the `Match Group administrators` lines: backup restored, sshd NOT restarted'
+    exit 1
+}
 if (-not (Test-SshdConfig)) {
     Copy-Item $bak $SshdConfig -Force
     Note "FAIL sshd_config test failed: backup restored, sshd NOT restarted"

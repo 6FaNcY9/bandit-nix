@@ -13,7 +13,7 @@ cat > "$t/bin/ssh" <<'S'
 target=""; while [ $# -gt 0 ]; do case $1 in -i|-o) shift 2 ;; -*) shift ;; *) target=$1; break ;; esac; done
 shift; last="$*"   # like real ssh: the remote command is the rest, joined
 echo "ssh $target $last" >> "$T_LOG"
-cat > /dev/null
+cat > "$T_STDIN"   # what the client sent
 case "$last" in
   "cat /proc/loadavg") [ -n "${T_LAB_DOWN:-}" ] && exit 255; echo "$T_LOAD 1 1 1/1 1" ;;
   busy) echo "$T_SLAYER" ;;
@@ -33,7 +33,7 @@ S
 chmod +x "$t/bin/"*
 echo '<p>hi</p>' > "$t/page.html"
 mkdir -p "$t/home/pentest" "$t/case/loot"; cp "$t/page.html" "$t/home/pentest/"; cp "$t/page.html" "$t/case/loot/"
-export PATH="$t/bin:$PATH" HOME="$t/home" T_LOG="$t/log" T_LOAD=2 T_OTHERS=0 T_SLAYER=free T_TAR="$t/ok.tar"
+export PATH="$t/bin:$PATH" HOME="$t/home" T_LOG="$t/log" T_STDIN="$t/stdin" T_LOAD=2 T_OTHERS=0 T_SLAYER=free T_TAR="$t/ok.tar"
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 a() { : > "$t/log"; rm -rf "$t/out"; bash "$here/auslagern" "$@" > "$t/stdout" 2>&1; code=$?; }
@@ -41,6 +41,7 @@ a() { : > "$t/log"; rm -rf "$t/out"; bash "$here/auslagern" "$@" > "$t/stdout" 2
 a shot "$t/page.html" 'a=b&c' "$t/out"
 check 'free bandit-lab runs the job first' '[ $code = 0 ] && grep -q "ran on bandit-lab" "$t/stdout" && [ -f "$t/out/shot.png" ]'
 check 'the lab work dir is removed' 'grep -q "ssh bandit-lab rm -rf /tmp/auslagern-" "$t/log"'
+check 'lab Chrome gets the dead proxy' 'grep -q -- "--proxy-server=http://127.0.0.1:9 .--proxy-bypass-list=<-loopback>." "$t/log"'
 
 T_LOAD=17 a shot "$t/page.html" x "$t/out"
 check 'loaded bandit-lab is skipped, albert runs' '[ $code = 0 ] && grep -q "ran on albert" "$t/stdout" && grep -q "bandit-job@100.98.68.118 chrome-shot 1600x1000 x" "$t/log"'
@@ -57,6 +58,7 @@ check 'gate busy (exit 3) on albert moves on to slayer' '[ $code = 0 ] && grep -
 
 a --host slayer shot "$t/page.html" x "$t/out" 800x600
 check '--host runs only that node' '[ $code = 0 ] && ! grep -q "ssh bandit-lab" "$t/log" && grep -q "chrome-shot 800x600 x" "$t/log"'
+check 'the job is sent as plain uncompressed tar (ustar magic at 257)' '[ "$(dd if="$t/stdin" bs=1 skip=257 count=5 2>/dev/null)" = ustar ] && tar -tf "$t/stdin" | grep -qx in/page.html'
 
 for h in 'a b' 'x;rm' 'a"b' "a'b" '$(id)' 'a|b'; do
   a --host slayer dom "$t/page.html" "$h" "$t/out"

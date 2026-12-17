@@ -74,7 +74,8 @@ run_lab() {
   rsync -a "$t/in/" "bandit-lab:$d/in/" || { ssh bandit-lab "rm -rf $d" </dev/null; return 1; }
   if [ "$mode" = shot ]; then out="--screenshot=$d/out/shot.png --window-size=$w,$h"; else out=--dump-dom redir="> $d/out/dom.html"; fi
   ssh bandit-lab "nix shell nixpkgs#chromium -c timeout 120 nice -n 19 chromium --headless --no-sandbox --use-gl=swiftshader \
-    --enable-unsafe-swiftshader --virtual-time-budget=8000 --user-data-dir=$d/profile $out 'file://$d/in/page.html#$hash' $redir" </dev/null &&
+    --enable-unsafe-swiftshader --virtual-time-budget=8000 --user-data-dir=$d/profile \
+    --proxy-server=http://127.0.0.1:9 '--proxy-bypass-list=<-loopback>' $out 'file://$d/in/page.html#$hash' $redir" </dev/null &&
     rsync -a "bandit-lab:$d/out/" "$outdir/"
   local rc=$?
   ssh bandit-lab "rm -rf $d" </dev/null || true
