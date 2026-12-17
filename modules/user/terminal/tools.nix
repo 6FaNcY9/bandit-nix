@@ -46,7 +46,7 @@ in {
           set -g pane-border-indicators off
           # Claude's HUD of each pane on its top border (claude-standard hooks/statusline-usage.sh sets @hud); window list stays at the bottom (owner 2026-12-17)
           set -g pane-border-status top
-          set -g pane-border-format "#{?@hud, #{@hud} ,}"
+          set -g pane-border-format "#{?@hud,  #{@hud}  ,}"
         '';
     };
 
