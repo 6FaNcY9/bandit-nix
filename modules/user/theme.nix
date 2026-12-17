@@ -65,7 +65,6 @@ in {
     };
     librewolf = {
       enable = true;
-      firefoxGnomeTheme.enable = true;
       colorTheme.enable = true;
     };
     rofi.enable = false;
