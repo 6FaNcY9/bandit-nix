@@ -62,7 +62,10 @@ $users = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited
 # the default MultipleInstances=IgnoreNew skips it while one is still running.
 $every5 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
 Register-ScheduledTask bnet-sensor -Force -Principal $users -Settings $keep -Trigger (New-ScheduledTaskTrigger -AtLogOn), $every5 `
-    -Action (New-ScheduledTaskAction -Execute $pwsh -Argument "-NoProfile -WindowStyle Hidden -File `"$Code\bnet-sensor.ps1`"") | Out-Null
+    -Action (New-ScheduledTaskAction -Execute "$env:WINDIR\System32\conhost.exe" `
+        -Argument "--headless `"$pwsh`" -NoProfile -WindowStyle Hidden -File `"$Code\bnet-sensor.ps1`"") | Out-Null
+# conhost --headless: Windows 11 hands console programs to Windows Terminal, which ignores -WindowStyle Hidden;
+# the friend saw the window and closed it (exit 0xC000013A). Never a visible window on these PCs (owner rule).
 
 # Reachable only through Tailscale.
 Get-NetFirewallRule -DisplayName 'bnet-agent' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
