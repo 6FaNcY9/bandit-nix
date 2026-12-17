@@ -63,6 +63,11 @@ in {
       firefoxGnomeTheme.enable = true;
       colorTheme.enable = true;
     };
+    librewolf = {
+      enable = true;
+      firefoxGnomeTheme.enable = true;
+      colorTheme.enable = true;
+    };
     rofi.enable = false;
     mako.enable = false;
     bat.enable = true;
