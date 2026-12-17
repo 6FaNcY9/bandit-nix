@@ -44,8 +44,9 @@ in {
           set -g status-right "Alt+hjkl Bereich · Alt+←/→ Fenster · Super+h alle Tasten · %H:%M "
           # divider line over the full width, no arrows marking the active pane
           set -g pane-border-indicators off
-          # second line: Claude's HUD of the active pane (claude-standard hooks/statusline-usage.sh sets @hud in tmux)
+          # second line: Claude's HUD of the active pane (claude-standard hooks/statusline-usage.sh sets @hud in tmux); bar on top (owner 2026-12-17)
           set -g status 2
+          set -g status-position top
           set -g status-format[1] "#[align=left] #{?@hud,#{@hud},}"
         '';
     };
