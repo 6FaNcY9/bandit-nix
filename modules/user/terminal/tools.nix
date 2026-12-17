@@ -47,6 +47,10 @@ in {
           # Claude's HUD of each pane on its top border (claude-standard hooks/statusline-usage.sh sets @hud); window list stays at the bottom (owner 2026-12-17)
           set -g pane-border-status top
           set -g pane-border-format "#{?@hud,  #{@hud}  ,}"
+          # line above the window list, same colour as the pane border on top (owner 2026-12-17); run copies the default first line down, ## escapes run's own format pass
+          set -g status 2
+          set -gu status-format
+          run 'tmux set -g "status-format[1]" "$(tmux show -gv "status-format[0]")" \; set -g "status-format[0]" "#[fg=##b3adab]##{R:─,##{client_width}}"'
         '';
     };
 
