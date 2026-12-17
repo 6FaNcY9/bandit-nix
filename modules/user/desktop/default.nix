@@ -17,6 +17,7 @@
     ./palette.nix
     ./obsidian.nix
     ./discord.nix
+    ./telegram.nix
     ./phone-link.nix
     ./lan-mouse.nix
     ./kdeconnect.nix
