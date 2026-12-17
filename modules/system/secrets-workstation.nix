@@ -65,6 +65,11 @@ in {
         owner = username;
         mode = "0400";
       };
+      # Telegram bot token of coc-bot's phone control (Plan 3), read by the coc-bot telegram process.
+      coc_telegram_token = {
+        owner = username;
+        mode = "0400";
+      };
       # SSH key of the bandit-job user on albert/slayer, read by tools/auslagern.
       "auslagern-key" = {
         owner = username;
