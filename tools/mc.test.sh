@@ -32,33 +32,42 @@ printf '{\n  x = 1;\n  minecraft = false;\n}\n' >"$MC_REPO/hosts/bandit-lab/defa
 git -C "$MC_REPO" add -A && git -C "$MC_REPO" commit -qm init && git -C "$MC_REPO" push -q origin main
 
 # help: no args, --hilfe; unknown word exits 2
-out=$(mc) && has '^  mc an '
-out=$(mc --hilfe) && has 'Welt wird nie gelöscht'
+out=$(mc)
+has '^  mc an '
+out=$(mc --hilfe)
+has 'Welt wird nie gelöscht'
 rc=0 && mc kaputt 2>/dev/null || rc=$?
 ((rc == 2))
 
 # status: off, nothing queued
-out=$(mc status) && has '^Minecraft: AUS' && has '^Auf dem Lab läuft: nichts'
+out=$(mc status)
+has '^Minecraft: AUS'
+has '^Auf dem Lab läuft: nichts'
 
 # aus while off: nothing to do, no branch
-out=$(mc aus) && has 'schon aus'
+out=$(mc aus)
+has 'schon aus'
 no_branch() { ! git -C "$MC_REPO" rev-parse -q --verify "refs/heads/$1" >/dev/null; }
 no_branch mc-aus
 
 # an without the world on the lab: refused, no branch, nothing queued
 touch "$t/no-world"
 rc=0 && mc an 2>/dev/null || rc=$?
-((rc == 1)) && no_branch mc-an
+((rc == 1))
+no_branch mc-an
 rm "$t/no-world"
 
 # an: branch with exactly the switch flipped, script + liefern entry
-out=$(mc an) && has 'tippen: liefern'
+out=$(mc an)
+has 'tippen: liefern'
 git -C "$MC_REPO" show mc-an:hosts/bandit-lab/default.nix | grep -q '^  minecraft = true;$'
 [[ $(git -C "$MC_REPO" diff --numstat origin/main mc-an) == $'1\t1\thosts/bandit-lab/default.nix' ]]
 grep -qF "cd \"$MC_REPO\"" "$MC_SKRIPTE/mc-an.sh"
 grep -qF "ship-claude\" --deploy --repo \"$MC_REPO\" $(git -C "$MC_REPO" rev-parse --short mc-an)" "$MC_SKRIPTE/mc-an.sh"
-out=$(liefern -n) && has 'Minecraft wieder an'
-out=$(mc status) && has '^Vorbereitet: mc-an'
+out=$(liefern -n)
+has 'Minecraft wieder an'
+out=$(mc status)
+has '^Vorbereitet: mc-an'
 
 # a second an (or aus) while mc-an waits: refused
 rc=0 && mc an 2>/dev/null || rc=$?
@@ -67,8 +76,10 @@ rc=0 && mc an 2>/dev/null || rc=$?
 # after the ship (origin/main has true) status says AN and aus prepares mc-aus
 git -C "$MC_REPO" push -q origin mc-an:main
 git -C "$MC_REPO" worktree remove "$MC_REPO/.worktrees/mc-an" && git -C "$MC_REPO" branch -qD mc-an
-out=$(mc status) && has '^Minecraft: AN'
-out=$(mc aus) && has 'tippen: liefern'
+out=$(mc status)
+has '^Minecraft: AN'
+out=$(mc aus)
+has 'tippen: liefern'
 git -C "$MC_REPO" show mc-aus:hosts/bandit-lab/default.nix | grep -q '^  minecraft = false;$'
 
 echo "mc: all tests passed"

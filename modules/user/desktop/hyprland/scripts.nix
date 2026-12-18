@@ -4,6 +4,7 @@
   ...
 }: let
   lage = pkgs.writers.writePython3Bin "lage" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/lage.py);
+  pult = pkgs.writers.writePython3Bin "pult" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/pult.py);
   liefern = pkgs.writeShellApplication {
     name = "liefern";
     runtimeInputs = [pkgs.coreutils pkgs.gnused];
@@ -130,6 +131,8 @@ in {
       ".local/bin/wt".source = "${wt}/bin/wt";
       # Minecraft on bandit-lab on/off through liefern (tools/mc, docs/minecraft-pause.md).
       ".local/bin/mc".source = "${mc}/bin/mc";
+      # The owner's control desk: one screen from lagebild + wrappers (tools/pult.py, docs/steuerpult.md).
+      ".local/bin/pult".source = "${pult}/bin/pult";
       # Headless-Chrome jobs on the first free cluster node (tools/auslagern).
       ".local/bin/auslagern".source = "${auslagern}/bin/auslagern";
 

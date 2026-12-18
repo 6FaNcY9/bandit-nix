@@ -455,6 +455,16 @@
         touch "$out"
       '';
 
+      # tools/pult.py with fake bm/idee/mc/liefern/wt; the test also checks docs/steuerpult.md names every command.
+      pult = pkgs.runCommand "pult-test" {nativeBuildInputs = [pkgs.python3];} ''
+        mkdir tools docs
+        cp ${./tools/pult.py} tools/pult.py
+        cp ${./tools/pult.test.sh} tools/pult.test.sh
+        cp ${./docs/steuerpult.md} docs/steuerpult.md
+        bash tools/pult.test.sh
+        touch "$out"
+      '';
+
       dotdir-tools = import ./ci/dotdir-tools.nix {
         inherit pkgs;
         inherit (nixpkgs) lib;
