@@ -148,6 +148,14 @@ def overview():
     print("Tipp: bm read projects/<name> · bm search \"<wort>\" · bm -h zeigt alles")
 
 
+def text_or_exit():
+    """stdin for commands that replace text: empty input (a failed pipe) must not wipe a note."""
+    text = sys.stdin.read()
+    if not text.strip():
+        sys.exit("bm: empty text, nothing written")
+    return text
+
+
 def main():
     argv = sys.argv[1:]
     if not argv:
@@ -180,13 +188,13 @@ def main():
     elif cmd == "read":
         call("bm_read", {"identifier": args_rest[0]})
     elif cmd == "write":
-        call("bm_write", {"identifier": args_rest[0], "content": sys.stdin.read()})
+        call("bm_write", {"identifier": args_rest[0], "content": text_or_exit()})
     elif cmd == "edit":
         command = args_rest[1]
         if section and command == "append":
             command = "insert_after_section"
-        arguments = {"identifier": args_rest[0], "command": command,
-                     "content": sys.stdin.read()}
+        content = text_or_exit() if command == "replace_section" else sys.stdin.read()
+        arguments = {"identifier": args_rest[0], "command": command, "content": content}
         if section:
             arguments["section"] = section
         call("bm_edit", arguments)

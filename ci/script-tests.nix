@@ -35,6 +35,7 @@
 in {
   test-ship-claude = scriptTest "ship-claude" ../tools "bash ship-claude.test.sh" [];
   test-memory-save = scriptTest "memory-save" ../tools "bash memory-save.test.sh" [];
+  test-bm = scriptTest "bm" ../tools "bash bm.test.sh" [];
   test-dns-guard = scriptTest "dns-guard" ../tools "bash dns-guard.test.sh" [];
   # The build log may be a terminal; lage colours a terminal, and the test expects plain stdout.
   test-lage = scriptTest "lage" ../tools "bash lage.test.sh >../lage.out; cat ../lage.out" [pkgs.tmux];
