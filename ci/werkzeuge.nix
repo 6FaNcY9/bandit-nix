@@ -2,7 +2,8 @@
 #  1) every ~/.local/bin entry of the laptop's home-manager has a registry line or an exception (tools/werkzeuge.ausnahmen);
 #  2) every line with hilfe=ok and quelle hm|paket: the built program's `X --hilfe` runs here (empty HOME, no network,
 #     5 s): exit 0, first line starts with "X ", a "Beispiel:" line, at most 15 lines;
-#  3) every line has 6 fields and an example (wie warns on a broken line; a warning fails the check).
+#  3) every line has 6 fields and an example (wie warns on a broken line; a warning fails the check);
+#  4) hilfe=offen only for the tools that were there before the rule (altOffen): a new tool needs --hilfe.
 {
   pkgs,
   lib,
@@ -30,9 +31,14 @@
   laufen = pkgs.writeText "werkzeuge-laufen" (lib.concatMapStrings (f: "${lib.elemAt f 0}\t${programm f}\n") mitHilfe);
   hmNamen = pkgs.writeText "werkzeuge-hm" (lib.concatLines (lib.attrNames hmBin));
   env = "${pkgs.coreutils}/bin/env";
+  # Tools from before the rule (2026-12-18). Only shrink this list: a name leaves it when its --hilfe is ok.
+  altOffen = ["handy-finden" "pc-admin" "botchef" "lage" "ki" "cockpit" "werkbank" "auslagern"];
+  neuOffen = lib.filter (n: !lib.elem n altOffen) (map lib.head (lib.filter (f: lib.elemAt f 5 == "offen") zeilen));
 in
   pkgs.runCommand "werkzeuge-check" {nativeBuildInputs = with pkgs; [bash coreutils gnugrep gnused gawk python3];} ''
     reg=${../tools/werkzeuge.txt} aus=${../tools/werkzeuge.ausnahmen} fail=0
+    # 4) a new tool cannot park itself as hilfe=offen
+    for n in ${lib.escapeShellArgs neuOffen}; do echo "$n: hilfe=offen gilt nur für alte Tools, ein neues braucht --hilfe"; fail=1; done
     # 3) format: wie loads the list and warns on every broken line
     HOME=$TMPDIR WIE_LISTE=$reg python3 ${../tools/wie.py} >/dev/null 2>err
     if [ -s err ]; then cat err; fail=1; fi
