@@ -73,6 +73,7 @@ has " ROT   alpha "
 has "Pausiert: 1 Projekte"
 hasnt "eps"
 out=$(pult alle)
+has "GELB  gamma: ohne Datum"
 has "PAUSIERT (1)"
 has "eps"
 

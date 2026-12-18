@@ -96,14 +96,14 @@ def uebersicht(alle):
         m = re.match(r"(\S+) \(\w+\): (.*?)(?: \([^()]*\))?(?: (LATE )?(\d{4})-(\d\d)-(\d\d))?$", w)
         if m and m.group(3):
             spaet.add(m.group(1))
-        if i >= 5:
+        if i >= 5 and not alle:
             continue
         if not m:
             print(" GELB  " + w)
             continue
         wann = f" – ZU SPÄT seit {m[6]}.{m[5]}." if m[3] else f" – bis {m[6]}.{m[5]}." if m[4] else ""
         print(" " + farbe("ROT " if m[3] else "GELB", "rot" if m[3] else "gelb") + f"  {m[1]}: {m[2]}{wann}")
-    if len(wait) > 5:
+    if len(wait) > 5 and not alle:
         print(farbe(f"      +{len(wait) - 5} weitere: pult alle", "grau"))
     if not wait:
         print(" " + farbe("GRÜN", "gruen") + "  Nichts wartet auf dich.")
