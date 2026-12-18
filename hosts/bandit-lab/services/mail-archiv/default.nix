@@ -86,7 +86,7 @@
         curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: Mail-Archiv" \
           -d "Mail-Abgleich schlägt seit einer Stunde fehl: journalctl -u mail-archiv" "$NTFY_URL/$NTFY_TOPIC" >/dev/null || true
       fi
-      # exit 0 like wohnung: the error is in the journal and on ntfy, and a failed unit would make lab-update roll the whole deploy back
+      # exit 0: the error is in the journal and on ntfy, and a failed unit would make lab-update roll the whole deploy back
       exit 0
     '';
   };

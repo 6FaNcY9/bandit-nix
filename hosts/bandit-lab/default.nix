@@ -43,7 +43,6 @@ in {
       ./services/guest-box
       ./services/werbung-watch
       ./services/angie-watch
-      ./services/wohnung
       ./services/mail-archiv
       "${craft}/ollama"
       "${craft}/llamacpp"

@@ -20,7 +20,7 @@ in {
   sops.secrets."vaultwarden-admin-token" = {
     mode = "0400";
   };
-  # The ik.me mailbox that also sends the wohnung mails; the address stays out of this public repo.
+  # The ik.me mailbox Vaultwarden sends from; the address stays out of this public repo.
   sops.secrets."vaultwarden-smtp-user" = {
     mode = "0400";
   };
