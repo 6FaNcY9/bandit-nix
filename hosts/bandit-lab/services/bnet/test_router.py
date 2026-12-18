@@ -1,6 +1,7 @@
 """Tests for the bnet router: worker choice, Ollama forwarding with retry, auth, fixed device list."""
 import http.server
 import json
+import socket
 import threading
 import time
 import urllib.error
@@ -314,3 +315,44 @@ def test_other_openai_work_paths_go_to_idle_windows_pc(lab, path):
     assert call(base + path, "POST", body={"model": "qwen35-64k"})[1]["served_by"] == "albert"
     assert ("POST", "/ollama" + path) in calls
     assert call(base + path, "POST", body={"model": "other"})[1]["served_by"] == "bandit-lab"
+
+
+def test_odd_agent_answer_does_not_break_polling(lab):
+    class H(http.server.BaseHTTPRequestHandler):
+        body = b"[]"
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(H.body)
+
+    srv, url = serve(H)
+    r, base = make_router([{"host": "albert", "kind": "pc", "agent": url}], lab)
+    r.poll_once()  # a list instead of an object: no state, no crash
+    assert "albert" not in r.states
+    H.body = json.dumps({"job_allowed": True, "models": ["m", None, 3]}).encode()
+    r.poll_once()  # odd model entries are dropped, requests still route
+    assert r.states["albert"]["models"] == ["m"]
+    assert call(base + "/api/chat", "POST", body={"model": "x"})[1]["served_by"] == "bandit-lab"
+
+
+def test_dead_devices_do_not_slow_the_round(lab):
+    # A blackhole accepts TCP but never answers: each request waits the full timeout.
+    bh = socket.socket()
+    bh.bind(("127.0.0.1", 0))
+    bh.listen(50)
+    dead = f"http://127.0.0.1:{bh.getsockname()[1]}"
+    (srv, url), _ = fake_agent("albert")
+    devs = [{"host": "albert", "kind": "pc", "agent": url}, {"host": "slayer", "kind": "pc", "agent": dead},
+            {"host": "slayer-live", "kind": "pc", "llama": dead}]
+    r, _ = make_router(devs, lab)
+    r.timeout = 0.5
+    r.tailnet_online = lambda: {}
+    t0 = time.time()
+    r.poll_once()
+    assert time.time() - t0 < 0.9  # parallel: one timeout, not one per dead device
+    assert r.states["albert"]["fetched"] >= t0
+    bh.close()

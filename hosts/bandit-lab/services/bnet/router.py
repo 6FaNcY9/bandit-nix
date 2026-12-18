@@ -20,6 +20,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 STALE_SEC = 15
 POLL_SEC = 5
@@ -94,28 +95,40 @@ class Router:
             req.add_header("Content-Type", "application/json")
         return urllib.request.urlopen(req, timeout=timeout or self.timeout)
 
+    def _fetch_state(self, d):
+        try:
+            with self._agent(d, "GET", "/state") as r:
+                s = json.loads(r.read())
+        except RELAY_ERRORS + (ValueError,):
+            return None
+        if not isinstance(s, dict):
+            return None
+        # Only names: a number or null in models would crash pick_worker under the lock.
+        models = s.get("models")
+        s["models"] = [m for m in models if isinstance(m, str)] if isinstance(models, list) else []
+        s["fetched"] = time.time()  # per answer, so a slow device does not age the others
+        return s
+
+    def _llama_ok(self, d):
+        try:
+            # Not reachable (PC off or on Windows, tunnel down) or still loading (503): skip it silently.
+            with urllib.request.urlopen(d["llama"].rstrip("/") + "/health", timeout=self.timeout):
+                return True
+        except RELAY_ERRORS:
+            return False
+
     def poll_once(self):
-        online = self.tailnet_online()
+        # All devices at once: a PC that is off costs one timeout per round, not one per device.
+        agents = [d for d in self.devices if d.get("agent")]
+        sticks = [d for d in self.devices if d.get("llama")]
+        with ThreadPoolExecutor(max_workers=len(agents) + len(sticks) + 1) as ex:
+            online = ex.submit(self.tailnet_online)
+            got = ex.map(self._fetch_state, agents)
+            up = ex.map(self._llama_ok, sticks)
+            states = {d["host"]: s for d, s in zip(agents, got) if s}
+            llama_up = {d["host"] for d, ok in zip(sticks, up) if ok}
+            online = online.result()
         now = time.time()
-        states = {}
-        for d in self.devices:
-            if not d.get("agent"):
-                continue
-            try:
-                with self._agent(d, "GET", "/state") as r:
-                    states[d["host"]] = {**json.loads(r.read()), "fetched": now}
-            except RELAY_ERRORS + (ValueError,):
-                pass
-        llama_up = set()
-        for d in self.devices:
-            if not d.get("llama"):
-                continue
-            try:
-                # Not reachable (PC off or on Windows, tunnel down) or still loading (503): skip it silently.
-                with urllib.request.urlopen(d["llama"].rstrip("/") + "/health", timeout=self.timeout):
-                    llama_up.add(d["host"])
-            except RELAY_ERRORS:
-                pass
         with self.lock:
             self.states = states
             self.llama_up = llama_up
@@ -278,7 +291,10 @@ def main():
 
     def poll():
         while True:
-            r.poll_once()
+            try:
+                r.poll_once()
+            except Exception as e:  # a dead poll thread would send every request to the lab, silently
+                print(f"poll failed: {e!r}", flush=True)
             time.sleep(POLL_SEC)
 
     threading.Thread(target=poll, daemon=True).start()
