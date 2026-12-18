@@ -79,6 +79,11 @@ in {
   # systemd-oomd watches no slice here (it did nothing that night); off, so one killer decides.
   systemd.oomd.enable = false;
 
+  # Ollama's llama.cpp runner writes every request's timing to stderr, which the default journald
+  # driver files at priority err (171k lines/24 h on 2026-12-18). Docker's rotated local driver keeps
+  # it out of the journal; read it with `docker logs ollama`. The container is defined in bandit-craft.
+  virtualisation.oci-containers.containers.ollama.log-driver = "local";
+
   services = {
     earlyoom = {
       enable = true;

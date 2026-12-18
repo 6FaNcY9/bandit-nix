@@ -97,7 +97,9 @@ in {
         image = "docker.io/prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc";
         pod = pods.monitoring.ref;
         user = "65534:65534";
-        exec = ["--config.file=/etc/blackbox_exporter/config.yml"];
+        # Probe chatter ("Not following redirect", ~15k lines/24 h) goes to stderr and the journal
+        # files it as err. warn keeps probe failures; http_wan keeps follow_redirects: false on purpose.
+        exec = ["--config.file=/etc/blackbox_exporter/config.yml" "--log.prober=warn"];
         volumes = ["${blackboxYml}:/etc/blackbox_exporter/config.yml:ro"];
       };
       node-exporter.containerConfig = {
