@@ -40,6 +40,7 @@ in {
   # The build log may be a terminal; lage colours a terminal, and the test expects plain stdout.
   test-lage = scriptTest "lage" ../tools "bash lage.test.sh >../lage.out; cat ../lage.out" [pkgs.tmux];
   test-liefern = scriptTest "liefern" ../tools "bash liefern.test.sh" [];
+  test-wie = scriptTest "wie" ../tools "bash wie.test.sh" [];
   test-palette = scriptTest "palette" ../tools "bash palette.test.sh" [];
   test-waybar = scriptTest "waybar" ../tools "bash waybar.test.sh" [];
   test-bnet = scriptTest "bnet" ../tools/bnet "sh test_bnet.sh" [];

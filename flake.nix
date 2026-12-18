@@ -465,6 +465,18 @@
         touch "$out"
       '';
 
+      # The owner's tool registry (tools/werkzeuge.txt): every ~/.local/bin entry known, every hilfe=ok tool's --hilfe runs.
+      werkzeuge = let
+        laptop = self.nixosConfigurations.bandit.config;
+        hm = laptop.home-manager.users.${repoConfig.workstation.username};
+      in
+        import ./ci/werkzeuge.nix {
+          inherit pkgs;
+          inherit (nixpkgs) lib;
+          homeFiles = hm.home.file;
+          packages = laptop.environment.systemPackages ++ hm.home.packages;
+        };
+
       dotdir-tools = import ./ci/dotdir-tools.nix {
         inherit pkgs;
         inherit (nixpkgs) lib;
@@ -486,6 +498,7 @@
         test-dns-guard
         test-lage
         test-liefern
+        test-wie
         test-palette
         test-waybar
         test-bnet

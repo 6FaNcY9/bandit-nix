@@ -5,6 +5,7 @@
 }: let
   lage = pkgs.writers.writePython3Bin "lage" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/lage.py);
   pult = pkgs.writers.writePython3Bin "pult" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/pult.py);
+  wie = pkgs.writers.writePython3Bin "wie" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/wie.py);
   liefern = pkgs.writeShellApplication {
     name = "liefern";
     runtimeInputs = [pkgs.coreutils pkgs.gnused];
@@ -133,6 +134,10 @@ in {
       ".local/bin/mc".source = "${mc}/bin/mc";
       # The owner's control desk: one screen from lagebild + wrappers (tools/pult.py, docs/steuerpult.md).
       ".local/bin/pult".source = "${pult}/bin/pult";
+      # `wie WORT` finds the owner's tool in the registry (tools/wie.py, tools/werkzeuge.txt, checks.werkzeuge).
+      ".local/bin/wie".source = "${wie}/bin/wie";
+      ".config/wie/werkzeuge.txt".source = ../../../../tools/werkzeuge.txt;
+      ".config/wie/werkzeuge.ausnahmen".source = ../../../../tools/werkzeuge.ausnahmen;
       # Headless-Chrome jobs on the first free cluster node (tools/auslagern).
       ".local/bin/auslagern".source = "${auslagern}/bin/auslagern";
 

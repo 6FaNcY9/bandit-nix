@@ -1,0 +1,53 @@
+# Things in ~/.local/bin that are not owner tools, so they need no line in werkzeuge.txt.
+# One per line: NAME-or-glob  reason. Read by `wie --pruefen` and checks.werkzeuge (ci/werkzeuge.nix).
+# Desktop helpers from home-manager (called by keys, menus or the bar)
+cockpit-browser   Mod+Shift+B öffnet ihn
+hypr-cockpit      Taste im Hyprland
+hypr-pong         Taste im Hyprland
+hypr-screenshot   Taste für Screenshot
+keybinds-menu     Menü (Taste)
+lage-zeile        Teil von lage und der Leiste
+mc-keys           Menü (Taste)
+net-menu          Menü (Taste)
+palette           Menü (Taste)
+powermenu         Menü (Taste)
+waybar-*          Leiste oben
+rust-analyzer     Editor-Werkzeug
+# Foreign programs (installed by uv, npm or their own installer)
+claude            Claude Code selbst
+claude-mem        fremdes Paket
+agy               fremdes Paket
+rtk               fremdes Paket
+muse*             fremdes Paket
+os-*              fremdes Paket
+open-surround-ui  fremdes Paket
+pi                fremdes Paket
+oc                OpenCode
+oc-tmux.sh        OpenCode
+uvx               uv
+codex-log         uv-Tool
+graphify*         uv-Tool
+serena*           uv-Tool
+theHarvester      uv-Tool
+harvest*          uv-Tool
+tsc               npm
+tsserver          npm
+*-languageserver  npm, Editor
+typescript-language-server npm, Editor
+yaml-language-server       npm, Editor
+# Wrappers of other projects (their own repos)
+hermes*           ~/src/hermes-agent
+freecode          ~/src/bandit-free-ai
+slayer            ~/src/bandit-free-ai
+lab-bnet-tunnel   ~/src/bandit-free-ai
+lab-ollama-tunnel ~/src/bandit-free-ai
+bandit-qwen       tools/qwen-mcp.mjs, für Claude
+qwen-*            Wrapper für Claude
+daten-import      ~/src/musik-tools
+botlauf           Bot-Projekt
+factorio-*        Factorio-Projekt
+frcon             Factorio-Projekt
+# Only for Claude, not typed by the owner
+claude-bb         startet Claude
+claude-lokal      startet Claude
+pentest-*         nur mit Freigabe in scope.md
