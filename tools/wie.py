@@ -96,8 +96,8 @@ def pruefen(tools, fehler):
     bin_dir = os.path.expanduser("~/.local/bin")
     for n in sorted(os.listdir(bin_dir)) if os.path.isdir(bin_dir) else []:
         p = os.path.join(bin_dir, n)
-        if ".bak" in n or ".hm-backup" in n or n == "__pycache__":
-            continue  # backup junk
+        if n.startswith(".") or ".bak" in n or ".hm-backup" in n or n == "__pycache__":
+            continue  # hidden files and backup junk
         if os.path.islink(p) and os.readlink(p).startswith("/nix/store/"):
             continue
         if n in namen or any(fnmatch.fnmatchcase(n, m) for m in muster):

@@ -51,7 +51,7 @@ for n in $(grep -vE '^\s*(#|$)' "$WIE_LISTE" | awk -F'|' '$5 ~ /hm|paket/ {gsub(
   printf '#!/bin/sh\necho RAN >>%s/ran\n' "$t" >"$t/path/$n"
   chmod +x "$t/path/$n"
 done
-touch "$HOME/.local/bin/idee" "$HOME/.local/bin/qwen-ask" "$HOME/.local/bin/sieb.bak-x" "$HOME/.local/bin/x.hm-backup"
+touch "$HOME/.local/bin/idee" "$HOME/.local/bin/qwen-ask" "$HOME/.local/bin/sieb.bak-x" "$HOME/.local/bin/x.hm-backup" "$HOME/.local/bin/.muse-version"
 ln -s /nix/store/x-home-manager-files/.local/bin/mc "$HOME/.local/bin/mc"
 out=$(PATH=$t/path wie --pruefen)
 [[ $out == "Alles gut"* && ! -e $t/ran ]]
