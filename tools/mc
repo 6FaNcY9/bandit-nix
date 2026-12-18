@@ -82,8 +82,9 @@ schalten() { # schalten an|aus
 #!/usr/bin/env bash
 # mc $wort (bandit-nix branch mc-$wort): switch minecraft = $wert. Sign + push to main, lab-apply.
 set -euo pipefail
-cd "$wt"
-tools/ship-claude --deploy --repo "$wt" $sha
+# From the main checkout: wt sweep keeps a worktree any process stands in, so mc-$wort would never go.
+cd "$repo"
+"$wt/tools/ship-claude" --deploy --repo "$repo" $sha
 EOF
   chmod +x "$skripte/mc-$wort.sh"
   if [[ $wort == an ]]; then

@@ -55,7 +55,8 @@ rm "$t/no-world"
 out=$(mc an) && has 'tippen: liefern'
 git -C "$MC_REPO" show mc-an:hosts/bandit-lab/default.nix | grep -q '^  minecraft = true;$'
 [[ $(git -C "$MC_REPO" diff --numstat origin/main mc-an) == $'1\t1\thosts/bandit-lab/default.nix' ]]
-grep -qF "ship-claude --deploy --repo \"$MC_REPO/.worktrees/mc-an\" $(git -C "$MC_REPO" rev-parse --short mc-an)" "$MC_SKRIPTE/mc-an.sh"
+grep -qF "cd \"$MC_REPO\"" "$MC_SKRIPTE/mc-an.sh"
+grep -qF "ship-claude\" --deploy --repo \"$MC_REPO\" $(git -C "$MC_REPO" rev-parse --short mc-an)" "$MC_SKRIPTE/mc-an.sh"
 out=$(liefern -n) && has 'Minecraft wieder an'
 out=$(mc status) && has '^Vorbereitet: mc-an'
 
