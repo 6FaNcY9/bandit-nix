@@ -4,7 +4,7 @@
 # hilfe: ok = `name --hilfe` passes checks.werkzeuge (ci/werkzeuge.nix); offen = not yet
 # Not a tool (menus, waybar, foreign programs): tools/werkzeuge.ausnahmen
 wie | findet das passende Werkzeug zu einem Wort | suchen finden hilfe werkzeug tool befehl vergessen | wie minecraft | hm | ok
-liefern | liefert die wartenden Skripte aus (Laptop, Lab, Deploy) | deploy ausliefern schlange queue rebuild installieren update | liefern -n | hm | offen
+liefern | liefert die wartenden Skripte aus (Laptop, Lab, Deploy) | deploy ausliefern schlange queue rebuild installieren update | liefern -n | hm | ok
 wt | Branch-Ordner (Worktrees) anlegen, zeigen, aufräumen | git branch worktree ordner aufräumen sweep | wt new mein-thema | hm | offen
 mc | Minecraft auf dem Lab an- und ausschalten | minecraft spiel server welt backup an aus | mc status | hm | offen
 pult | dein Steuerpult: was wartet, welche Projekte laufen | übersicht steuerpult aufgaben projekte stand todo | pult projekt bandit-nix | hm | offen

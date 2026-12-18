@@ -63,4 +63,15 @@ rm "$LIEFERN_DIR"/warten/*
 l add "$t/repo/tool.sh" "Repo-Ding" >/dev/null
 echo j | l >/dev/null
 [[ -e $t/repo/tool.sh && $(l -n | head -1) == "Nichts zu liefern." ]]
+
+# help never runs the queue, even with "j" on stdin; it also creates no queue dir
+mk fuenf
+l add "$HOME/fuenf.sh" "Fünftes Ding" >/dev/null
+rm -f "$t/log"
+for h in --hilfe hilfe -h --help; do
+  out=$(echo j | l "$h")
+  [[ $(head -1 <<<"$out") == "liefern – "* && $out == *"Beispiel: liefern -n"* ]]
+done
+[[ ! -e $t/log && $(l -n) == "1. Fünftes Ding" ]]
+[[ $(echo j | HOME=$t/leer LIEFERN_DIR= l --hilfe | head -1) == "liefern – "* && ! -e $t/leer ]]
 echo ok
