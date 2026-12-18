@@ -63,10 +63,11 @@ in
     grep -rl 'Title: Mrija:' posts-* >/dev/null || { echo "A: no Mrija title"; exit 1; }
     if grep -rq "${pwToken}" posts-*; then echo "D: password token leaked"; exit 1; fi
 
-    # --- Scenario B: an all-clean run with an empty Maildir -> the digest posts
-    # exactly one message that says "ruhig".
+    # --- Scenario B: an all-clean run with one fresh plain mail -> the digest
+    # posts exactly one message that says "ruhig" (an empty Maildir is an error).
     rm -f posts-*
-    mkdir -p emptymail
+    mkdir -p emptymail/info/cur
+    printf 'From: a@b\r\nSubject: hi\r\n\r\nx\r\n' > emptymail/info/cur/1.M1.host
     export STATE_DIR=$PWD/sy MRIJA_MAILDIR=$PWD/emptymail
     RSYNC_MANIFEST=$PWD/manifest1 mrija-watch collect   # quiet baseline, 0 posts
     test "$(posts)" = 0 || { echo "B: baseline should not post"; exit 1; }

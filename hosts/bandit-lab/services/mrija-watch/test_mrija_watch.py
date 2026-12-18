@@ -1,4 +1,6 @@
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -278,3 +280,26 @@ def test_post_ntfy_failure_returns_false(tmp_path, monkeypatch):
     _stub(curl, "exit 7\n")
     monkeypatch.setenv("CURL", str(curl))
     assert mw.post_ntfy("http://127.0.0.1", "mrija", "t", "Mrija: x", "Mrija: y") is False
+
+
+def test_missing_or_stale_maildir_is_an_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(mw, "run_rsync_manifest", lambda *a: "")
+    cfg = {
+        "state_path": tmp_path / "state.json",
+        "maildir": tmp_path / "gone",
+        "geoip": FakeGeoIP(),
+        "remote": "x@host:www/",
+        "keypath": "/dev/null",
+        "ntfy_url": "http://127.0.0.1",
+        "ntfy_topic": "mrija",
+        "ntfy_token": "t",
+    }
+    assert any("Mail-Archiv" in e for e in mw.run_collect(cfg)["errors"])
+    mail = tmp_path / "mail" / "info" / "cur"
+    mail.mkdir(parents=True)
+    (mail / "1.M1.host").write_bytes(b"From: a@b\r\nSubject: hi\r\n\r\nx\r\n")
+    cfg["maildir"] = tmp_path / "mail"
+    assert mw.run_collect(cfg)["errors"] == []
+    old = time.time() - 80 * 3600
+    os.utime(mail / "1.M1.host", (old, old))
+    assert any("Mail-Sync" in e for e in mw.run_collect(cfg)["errors"])

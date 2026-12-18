@@ -335,6 +335,8 @@ def diff_dns(old: dict, new: dict) -> DnsFindings:
 NDR_INSTANT = 20
 # This many authenticated NDRs from outside AT push instantly.
 FOREIGN_NDR_INSTANT = 3
+# Newest mail older than this: the archive sync counts as stuck (a quiet weekend may bring no mail).
+SYNC_STALE_HOURS = 72
 
 
 @dataclass
@@ -591,6 +593,11 @@ def run_collect(cfg) -> dict:
 
     newest = _maildir_newest_mtime(cfg["maildir"])
     sync_age = (time.time() - newest) / 3600.0 if newest else 0.0
+    # No mail seen means nothing was checked: never report that as quiet.
+    if not newest:
+        errors.append("Mail-Archiv leer oder fehlt")
+    elif sync_age > SYNC_STALE_HOURS:
+        errors.append(f"Mail-Sync steht seit {sync_age:.0f} h")
     meta = {
         "sync_age_hours": sync_age,
         "errors": errors,
