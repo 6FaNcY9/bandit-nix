@@ -499,6 +499,7 @@
         test-lage
         test-liefern
         test-aufraeumen
+        test-arbeit
         test-wie
         test-palette
         test-waybar

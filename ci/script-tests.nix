@@ -41,6 +41,7 @@ in {
   test-lage = scriptTest "lage" ../tools "bash lage.test.sh >../lage.out; cat ../lage.out" [pkgs.tmux];
   test-liefern = scriptTest "liefern" ../tools "bash liefern.test.sh" [];
   test-aufraeumen = scriptTest "aufraeumen" ../tools "bash aufraeumen.test.sh" [];
+  test-arbeit = scriptTest "arbeit" ../tools "bash arbeit.test.sh" [];
   test-wie = scriptTest "wie" ../tools "bash wie.test.sh" [];
   test-palette = scriptTest "palette" ../tools "bash palette.test.sh" [];
   test-waybar = scriptTest "waybar" ../tools "bash waybar.test.sh" [];
