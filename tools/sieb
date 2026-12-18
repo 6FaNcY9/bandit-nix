@@ -171,7 +171,21 @@ def selftest():
     print("sieb selftest: OK")
 
 
+HILFE = """sieb – lokale KI sucht die wichtigen Zeilen in langem Text.
+
+  sieb "Frage" DATEI     zeigt die Zeilen aus DATEI, die zur Frage passen
+  befehl | sieb "Frage"  dasselbe mit Text aus einer Pipe
+  sieb -n 20 "Frage" X   höchstens 20 Zeilen
+
+Die Zeilen kommen wörtlich aus dem Text. Findet etwa 95 %:
+leeres Ergebnis heißt nicht "nichts da". Braucht das Lab.
+Beispiel: sieb "Fehler beim Start" /tmp/build.log"""
+
+
 def main():
+    if sys.argv[1:] in (["--hilfe"], ["hilfe"]):
+        print(HILFE)
+        return
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("question", nargs="?")
     ap.add_argument("files", nargs="*")

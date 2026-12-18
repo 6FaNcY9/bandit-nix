@@ -2,6 +2,19 @@
 # Read German text aloud with a Piper neural voice. Text from args or stdin.
 # Stop: vorlesen-stopp.  Voice: VORLESEN_STIMME=de_DE-kerstin-low vorlesen "Hallo"
 set -euo pipefail
+if [ $# = 1 ] && [[ $1 =~ ^(--hilfe|-h|--help)$ ]]; then
+  cat <<'EOF'
+vorlesen – liest deutschen Text laut vor (Piper, Stimme Thorsten).
+
+  vorlesen "Text"          liest den Text vor
+  befehl | vorlesen        liest vor, was aus der Pipe kommt
+  vorlesen-stopp           hört sofort auf
+
+Andere Stimme: VORLESEN_STIMME=de_DE-kerstin-low vorlesen "Hallo"
+Beispiel: vorlesen "Hallo vino"
+EOF
+  exit 0
+fi
 v=${VORLESEN_STIMME:-de_DE-thorsten-high}
 m=$HOME/.local/share/piper-voices/$v.onnx
 text=${*:-$(cat)}

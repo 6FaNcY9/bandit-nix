@@ -7,6 +7,20 @@
 # The owner can type into the window (passwords, y/n) or stop CMD with Ctrl+C.
 # shortcut: one shared window for all sessions; give each session its own tmux window if they collide.
 set -euo pipefail
+if [ $# = 1 ] && [[ $1 =~ ^(--hilfe|-h|--help)$ ]]; then
+  cat <<'EOF'
+zeig – führt einen Befehl im sichtbaren Fenster aus und zeigt das Ergebnis.
+
+  zeig BEFEHL      läuft im Fenster "Claude zeigt", wartet, zeigt die letzten Zeilen
+  zeig -n BEFEHL   läuft dort, wartet nicht
+  zeig             zeigt, was gerade im Fenster steht
+
+Du kannst im Fenster tippen (Passwort, j/n) oder mit Strg+C abbrechen.
+Geheimnisse in der Ausgabe werden geschwärzt.
+Beispiel: zeig "sudo nixos-rebuild switch"
+EOF
+  exit 0
+fi
 s=sicht
 lines=${ZEIG_LINES:-40}
 tmux has-session -t $s 2>/dev/null || tmux new-session -d -s $s -x 200 -y 50
