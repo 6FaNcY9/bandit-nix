@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# idee "text": park an idea as a task in the shared memory (note `ideen`, project main)
+# instead of opening a new Claude session. The main session picks it up later.
+set -euo pipefail
+[ $# -gt 0 ] || { echo 'Nutzung: idee "was du machen willst"' >&2; exit 2; }
+HOST=memory.tail7facc9.ts.net
+ADDR=${MEMORY_ADDR:-100.103.202.198}
+line="- [ ] $* (vino, $(date +%F))"
+mcp() {
+  curl -fsS -m 10 -D - --resolve "$HOST:443:$ADDR" "https://$HOST/mcp" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    ${2:+-H "mcp-session-id: $2"} -d "$1"
+}
+session=$(mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"idee","version":"1"}}}' \
+  | tr -d '\r' | awk 'tolower($1) == "mcp-session-id:" {print $2}')
+[ -n "$session" ] || { echo "Speicher nicht erreichbar, Idee NICHT gespeichert: $*" >&2; exit 1; }
+mcp '{"jsonrpc":"2.0","method":"notifications/initialized"}' "$session" >/dev/null
+# `ideen` ends with ## Tasks, so append lands in the task list.
+reply=$(jq -n --arg l "$line" '{jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"bm_edit",
+  arguments:{project:"main",identifier:"ideen",command:"append",content:$l}}}' | mcp @- "$session")
+grep -q '"isError":false' <<<"$reply" || { echo "Fehler, Idee NICHT gespeichert: $(tail -c 200 <<<"$reply")" >&2; exit 1; }
+echo "geparkt: $line"

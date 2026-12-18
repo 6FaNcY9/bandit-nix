@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# zeig: run a command in a terminal the owner sees and can control (tmux session "sicht",
+# shown in its own kitty window), then print what the terminal shows.
+#   zeig CMD...      run CMD there, wait until it ends, print the last lines
+#   zeig -n CMD...   run CMD there, do not wait
+#   zeig             print the last lines of the terminal
+# The owner can type into the window (passwords, y/n) or stop CMD with Ctrl+C.
+# shortcut: one shared window for all sessions; give each session its own tmux window if they collide.
+set -euo pipefail
+s=sicht
+lines=${ZEIG_LINES:-40}
+tmux has-session -t $s 2>/dev/null || tmux new-session -d -s $s -x 200 -y 50
+# Own window: a Claude session may run in the active window of "sicht" (2026-12-10 collision).
+t=$s:zeig.{bottom} # cockpit window "zeig": a plain shell, or ccraw's shell below Claude
+# Claude inside tmux: use a shell pane below it in its own window (owner 2026-12-15: all in one window).
+if [ -n "${TMUX_PANE:-}" ]; then
+  b=$(tmux display -p -t "$(tmux display -p -t "$TMUX_PANE" '#S:#I').{bottom}" '#D')
+  # never type into Claude's own pane or a pane running something other than a shell
+  if [ "$b" = "$TMUX_PANE" ] || ! tmux display -p -t "$b" '#{pane_current_command}' | grep -qxE 'zsh|bash|sh'; then
+    b=$(tmux split-window -d -v -l "${ZEIG_HEIGHT:-8}" -t "$TMUX_PANE" -P -F '#D')
+    tmux set -p -t "$b" @zeig 1 # ours: closed again after the command (owner 2026-12-15)
+    sleep 0.5 # let the shell print its prompt before keys arrive
+  fi
+  t=$b
+fi
+[ "$t" != "$s:zeig.{bottom}" ] || tmux list-windows -t $s -F "#W" | grep -qx zeig || tmux new-window -d -t $s -n zeig
+# Open a window for the owner when nobody is looking at the terminal.
+if [ "$t" = "$s:zeig.{bottom}" ] && [ -z "$(tmux list-clients -t $s 2>/dev/null)" ] && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+  setsid -f kitty --class claude-zeigt --title "Claude zeigt" tmux attach -t $s >/dev/null 2>&1
+  # Hand focus straight back so the owner's typing stays where it was (owner 2026-12-10).
+  # shortcut: focus flips for a moment; a Hyprland window_rule for class claude-zeigt would avoid it.
+  if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+    for _ in $(seq 30); do
+      hyprctl clients -j | jq -e 'any(.[]; .class == "claude-zeigt")' >/dev/null && break
+      sleep 0.1
+    done
+    hyprctl dispatch 'hl.dsp.focus({ last = true })' >/dev/null
+  else
+    sleep 0.5
+  fi
+fi
+# Secrets never reach Claude: mask key=value secrets, tokens, bearer/private keys before printing (owner 2026-12-10).
+# shortcut: pattern list, not a guarantee; unusual secret formats can slip through.
+redact() {
+  sed -E \
+    -e 's/((pass(word|wd)?|passphrase|secret|token|api[_-]?key|auth|pin|pwd)[^=:[:space:]]*[[:space:]]*[=:][[:space:]]*)[^[:space:]]+/\1[GESCHWAERZT]/Ig' \
+    -e 's/(Bearer|Basic)[[:space:]]+[A-Za-z0-9._~+\/=-]+/\1 [GESCHWAERZT]/g' \
+    -e 's/\b(AGE-SECRET-KEY-|ghp_|gho_|github_pat_|sk-|xox[abp]-|tskey-|glpat-|fc-)[A-Za-z0-9_-]{20,}/\1[GESCHWAERZT]/g' \
+    -e 's/(--password[= ])[^[:space:]]+/\1[GESCHWAERZT]/g' \
+    -e '/-----BEGIN [A-Z ]*PRIVATE KEY-----/,/-----END [A-Z ]*PRIVATE KEY-----/c [PRIVATER SCHLUESSEL GESCHWAERZT]'
+}
+show() { tmux capture-pane -p -t $t -S -"$lines" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | redact; }
+[ $# -gt 0 ] || { show; exit 0; }
+tmux select-window -t $t
+tmux send-keys -t $t C-u # drop anything typed into the prompt by accident
+wait=1
+[ "$1" = -n ] && { wait=0; shift; }
+[ $# -gt 0 ] || { echo 'Nutzung: zeig [-n] BEFEHL' >&2; exit 2; }
+if [ $wait = 1 ]; then
+  ch="zeig-$$"
+  # wait-for fires even after Ctrl+C or an error, so zeig never hangs on a stopped command.
+  tmux send-keys -t $t -l "$*; tmux wait-for -S $ch"
+  tmux send-keys -t $t Enter
+  tmux wait-for $ch
+  show
+  [ "$(tmux display -p -t "$t" '#{@zeig}' 2>/dev/null)" != 1 ] || tmux kill-pane -t "$t"
+else
+  tmux send-keys -t $t -l "$*"
+  tmux send-keys -t $t Enter
+fi

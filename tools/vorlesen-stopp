@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+pkill -f piper-vorlesen; pkill -f "aplay -q -r 22050"; true

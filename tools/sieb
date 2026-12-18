@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""sieb: let the local LLM pick the lines of big text that matter for a question.
+
+  sieb "question" [file ...]      (or text on stdin)
+  sieb --selftest
+
+The model only returns line numbers; sieb prints the ORIGINAL lines, so output is
+verbatim by construction. Numbers outside the chunk are dropped.
+
+Env: SIEB_URL   Ollama base URL. Unset: on-demand `ssh -L` tunnel to bandit-lab:11434.
+     SIEB_MODEL model name (default: gemma4:12b-it-qat, think off; pentest missed lines)
+     SIEB_API   "openai": SIEB_URL is a llama-server (/v1/chat/completions) instead of Ollama
+"""
+import argparse, json, os, socket, subprocess, sys, time, urllib.request
+
+CHUNK_CHARS = int(os.environ.get("SIEB_CHUNK", "3000"))  # logs tokenize denser than chars/3; 18k overflowed num_ctx 8192 and cut the prompt
+TIMEOUT = 180
+PROMPT = (
+    "You get numbered lines of text and a question. Return ONLY JSON "
+    '{"lines":[...]} with the numbers of the lines relevant to the question. '
+    'Return {"lines":[]} if none are relevant. Never return text, only numbers.'
+)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def open_tunnel():
+    # shortcut: bnet router (47810) needs a token and is localhost-only on the lab; use it once a token is set up.
+    port = free_port()
+    p = subprocess.Popen(
+        ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+         "-o", "ConnectTimeout=8", "-L", f"{port}:127.0.0.1:11434", "bandit-lab"],
+        stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    for _ in range(100):
+        if p.poll() is not None:
+            break
+        try:
+            socket.create_connection(("127.0.0.1", port), 0.2).close()
+            return f"http://127.0.0.1:{port}", p
+        except OSError:
+            time.sleep(0.1)
+    p.kill()
+    err = p.stderr.read().decode(errors="replace").strip() if p.stderr else ""
+    print(f"sieb: cannot open ssh tunnel to bandit-lab: {err or 'timeout'}", file=sys.stderr)
+    sys.exit(2)
+
+
+def ask(url, model, question, numbered):
+    messages = [{"role": "system", "content": PROMPT},
+                {"role": "user", "content": f"Question: {question}\n\nLines:\n{numbered}\n\nQuestion again: {question}"}]
+    openai = os.environ.get("SIEB_API") == "openai"
+    if openai:
+        path, body = "/v1/chat/completions", {
+            "model": model, "temperature": 0, "messages": messages,
+            "response_format": {"type": "json_object"},
+            "chat_template_kwargs": {"enable_thinking": False}}
+    else:
+        path, body = "/api/chat", {
+            "model": model, "stream": False, "think": False, "format": "json", "keep_alive": "2m",
+            "options": {"temperature": 0, "num_ctx": 8192}, "messages": messages}
+    req = urllib.request.Request(url.rstrip("/") + path, json.dumps(body).encode(),
+                                 {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        res = json.load(r)
+    content = res["choices"][0]["message"]["content"] if openai else res["message"]["content"]
+    try:
+        nums = json.loads(content).get("lines", [])
+    except (ValueError, AttributeError):
+        return []  # model broke format: treat chunk as no hits
+    out = []
+    for n in nums if isinstance(nums, list) else []:
+        try:
+            out.append(int(n))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def chunks(lines):
+    cur, size = [], 0
+    for i, item in enumerate(lines):
+        n = len(item[2]) + 8
+        if cur and size + n > CHUNK_CHARS:
+            yield cur
+            cur, size = [], 0
+        cur.append(i)
+        size += n
+    if cur:
+        yield cur
+
+
+def run(question, files, limit, url, model):
+    lines = []  # (name, lineno, text)
+    if files:
+        for f in files:
+            with open(f, errors="replace") as fh:
+                lines += [(f, k, t.rstrip("\n")) for k, t in enumerate(fh, 1)]
+    else:
+        lines = [("-", k, t.rstrip("\n")) for k, t in enumerate(sys.stdin.read().splitlines(), 1)]
+
+    tunnel = None
+    if not url:
+        url, tunnel = open_tunnel()
+    t0, hits, nchunks, printed = time.time(), [], 0, 0
+    try:
+        for idx in chunks(lines):
+            nchunks += 1
+            # global index + 1 as the id the model sees; unique across files
+            numbered = "\n".join(f"{i + 1}: {lines[i][2]}" for i in idx)
+            valid = {i + 1 for i in idx}
+            try:
+                got = ask(url, model, question, numbered)
+            except (OSError, ValueError) as e:
+                print(f"sieb: endpoint {url} failed: {e}", file=sys.stderr)
+                sys.exit(2)
+            hits += sorted({n for n in got if n in valid})
+    finally:
+        if tunnel:
+            tunnel.terminate()
+    for n in hits[:limit]:
+        f, k, t = lines[n - 1]
+        print(f"{f}:{k}: {t}")
+        printed += 1
+    print(f"sieb: {nchunks} chunks, {len(hits)} hits ({printed} shown), "
+          f"{time.time() - t0:.1f}s, {url} model={model}", file=sys.stderr)
+
+
+def selftest():
+    import http.server, threading, tempfile, io, contextlib
+
+    class Fake(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            # 2 and 4 valid, 999 out of range, "x" junk
+            msg = {"content": json.dumps({"lines": [4, 2, 999, "x"]})}
+            body = json.dumps({"choices": [{"message": msg}]} if self.path == "/v1/chat/completions"
+                              else {"message": msg} if self.path == "/api/chat" else {})
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    text = ["alpha  one", "beta: two\t", "gamma", "delta 'q' \"x\" ünï"]
+    with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as fh:
+        fh.write("\n".join(text) + "\n")
+    want = [f"{fh.name}:2: {text[1]}", f"{fh.name}:4: {text[3]}"]
+    for api in ("", "openai"):  # Ollama path, then llama-server path
+        os.environ["SIEB_API"] = api
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            run("q", [fh.name], 60, f"http://127.0.0.1:{srv.server_address[1]}", "fake")
+        got = out.getvalue().splitlines()
+        assert got == want, f"selftest FAILED api={api!r}\n got={got!r}\nwant={want!r}"
+    os.unlink(fh.name)
+
+    # unreachable endpoint -> exit 2
+    try:
+        run("q", [__file__], 1, f"http://127.0.0.1:{free_port()}", "fake")
+        raise AssertionError("no exit on unreachable endpoint")
+    except SystemExit as e:
+        assert e.code == 2, e.code
+    srv.shutdown()
+    print("sieb selftest: OK")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("question", nargs="?")
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("-n", type=int, default=60, help="max output lines (default 60)")
+    ap.add_argument("--selftest", action="store_true")
+    a = ap.parse_args()
+    if a.selftest:
+        return selftest()
+    if not a.question:
+        ap.error("question required")
+    run(a.question, a.files, a.n, os.environ.get("SIEB_URL"), os.environ.get("SIEB_MODEL", "gemma4:12b-it-qat"))
+
+
+if __name__ == "__main__":
+    main()

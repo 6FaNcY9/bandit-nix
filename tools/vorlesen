@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Read German text aloud with a Piper neural voice. Text from args or stdin.
+# Stop: vorlesen-stopp.  Voice: VORLESEN_STIMME=de_DE-kerstin-low vorlesen "Hallo"
+set -euo pipefail
+v=${VORLESEN_STIMME:-de_DE-thorsten-high}
+m=$HOME/.local/share/piper-voices/$v.onnx
+text=${*:-$(cat)}
+pkill -f 'piper-vorlesen' 2>/dev/null || true
+exec -a piper-vorlesen bash -c 'printf "%s" "$1" | nix shell nixpkgs#piper-tts -c piper -q -m "$2" --length-scale 0.9 --output-raw | aplay -q -r 22050 -f S16_LE -c 1 -t raw' _ "$text" "$m"
