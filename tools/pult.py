@@ -126,7 +126,30 @@ def uebersicht(alle):
             print(f"       {r['project'][:22]:<22} {r['status']}")
     else:
         print(f"\nPausiert: {len(rest)} Projekte (pult alle)")
+    werkbank()
     print("Als Nächstes: pult projekt NAME")
+
+
+def still(*cmd):
+    """stdout of a helper, or None when it is missing, slow or fails (pult never breaks on it)."""
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def werkbank():
+    """The named Claude sessions (arbeit) and the home inbox line (aufraeumen)."""
+    sitz = still("arbeit", "liste", "--kurz")
+    if sitz is not None:
+        lines = [x for x in sitz.splitlines() if x.strip()]
+        print("\n" + farbe(f"SITZUNGEN ({len(lines)})", "fett") + "   Alt+s wählt, arbeit liste zeigt alle")
+        for x in lines[:8]:
+            print("       " + x)
+    z = still("aufraeumen", "--zahl")
+    if z and z.strip():
+        print("\n" + z.strip())
 
 
 def note(name):

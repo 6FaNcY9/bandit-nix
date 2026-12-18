@@ -5,6 +5,7 @@
 # Not a tool (menus, waybar, foreign programs): tools/werkzeuge.ausnahmen
 wie | findet das passende Werkzeug zu einem Wort | suchen finden hilfe werkzeug tool befehl vergessen | wie minecraft | hm | ok
 liefern | liefert die wartenden Skripte aus (Laptop, Lab, Deploy) | deploy ausliefern schlange queue rebuild installieren update | liefern -n | hm | ok
+arbeit | startet eine Claude-Sitzung pro Projekt, mit Namen in tmux | arbeit sitzung claude projekt tmux head auftrag delegieren | arbeit bandit-nix "Prüfe den Flake-Check" | hm | ok
 aufraeumen | räumt lose Dateien aus ~ nach ~/Eingang, mit Rückweg | aufräumen home ordner dateien ordnung eingang zurück | aufraeumen | hm | ok
 wt | Branch-Ordner (Worktrees) anlegen, zeigen, aufräumen | git branch worktree ordner aufräumen sweep | wt new mein-thema | hm | ok
 mc | Minecraft auf dem Lab an- und ausschalten | minecraft spiel server welt backup an aus | mc status | hm | ok

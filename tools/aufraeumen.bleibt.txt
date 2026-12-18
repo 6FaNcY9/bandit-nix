@@ -1,0 +1,36 @@
+# aufraeumen: names in ~ that always stay (one per line, # comments). Seeded once into
+# ~/.config/aufraeumen/bleibt.txt, then the owner's file. Seed: every entry of the home inventory
+# (2026-12-18) that something references. The folders of spec 3.1 are built into the tool.
+AGENTS.md
+Archive
+basic-memory
+bin
+claude-standard
+cluster
+Desktop
+Documents
+Dokumente
+Downloads
+handoff-prompt-gate.md
+handy-kamera.sh
+lab-pflege-deploy.sh
+liefern-skripte
+logs
+loot
+Media
+nuclei-templates
+open-surround-bauen.sh
+p
+pentest
+Pictures
+Projects
+re
+slayer-notify.sh
+src
+Switch
+tmp
+tools
+Videos
+vms
+win-vm
+wohnung-weg-deploy.sh

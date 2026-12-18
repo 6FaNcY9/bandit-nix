@@ -22,6 +22,12 @@
     runtimeInputs = with pkgs; [coreutils findutils gnugrep gnused gawk git];
     text = builtins.readFile ../../../../tools/aufraeumen;
   };
+  # One named Claude session per folder in tmux, HEAD that delegates (tools/arbeit, same spec).
+  arbeit = pkgs.writeShellApplication {
+    name = "arbeit";
+    runtimeInputs = with pkgs; [coreutils findutils gnugrep gnused gawk git jq fzf tmux util-linux];
+    text = builtins.readFile ../../../../tools/arbeit;
+  };
   mc = pkgs.writeShellApplication {
     name = "mc";
     runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnused pkgs.gawk pkgs.openssh];
@@ -138,6 +144,8 @@ in {
       ".local/bin/wt".source = "${wt}/bin/wt";
       # Loose files out of ~ into ~/Eingang/<date>, dry run by default (tools/aufraeumen).
       ".local/bin/aufraeumen".source = "${aufraeumen}/bin/aufraeumen";
+      # Named Claude sessions per project in tmux, HEAD, picker (tools/arbeit; keys in modules/shared/tmux.conf).
+      ".local/bin/arbeit".source = "${arbeit}/bin/arbeit";
       # Minecraft on bandit-lab on/off through liefern (tools/mc, docs/minecraft-pause.md).
       ".local/bin/mc".source = "${mc}/bin/mc";
       # The owner's control desk: one screen from lagebild + wrappers (tools/pult.py, docs/steuerpult.md).

@@ -26,5 +26,6 @@
     ./keyring-unlock.nix
     ./menu-entries.nix
     ./keychron-laptop-kbd.nix
+    ./aufraeumen.nix
   ];
 }

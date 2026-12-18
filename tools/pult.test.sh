@@ -90,6 +90,21 @@ try pult
 has "Memory nicht erreichbar"
 rm "$t/bm-down"
 
+# werkbank: the sessions block (arbeit liste --kurz) and the Eingang line (aufraeumen --zahl)
+printf '#!%s\n[[ "$*" == "liste --kurz" ]] && printf "alpha · wartet · 5 min\\nbeta/x · arbeitet · jetzt\\n"\n' "$BASH" >"$t/bin/arbeit"
+printf '#!%s\n[[ "$*" == "--zahl" ]] && echo "Eingang: 3 · lose in ~: 1"\n' "$BASH" >"$t/bin/aufraeumen"
+chmod +x "$t/bin/arbeit" "$t/bin/aufraeumen"
+out=$(pult)
+has "SITZUNGEN (2)"
+has "alpha · wartet · 5 min"
+has "Eingang: 3 · lose in ~: 1"
+# tools missing: no crash, no block
+rm "$t/bin/arbeit" "$t/bin/aufraeumen"
+PATH="$t/bin:$(dirname "$(command -v python3)"):$(dirname "$(command -v cat)")" try pult # never the installed ones
+((r == 0))
+hasnt "SITZUNGEN"
+hasnt "Eingang:"
+
 # projekt: Stand + open tasks of ## Tasks only
 out=$(pult projekt x)
 has "alles gut"
