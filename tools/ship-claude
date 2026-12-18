@@ -167,10 +167,12 @@ if ((deploy)); then
   snd=/run/current-system/sw/share/sounds/freedesktop/stereo/bell.oga
   [[ -r $snd ]] && command -v pw-play >/dev/null && { pw-play "$snd" >/dev/null 2>&1 & }
   # The finger first (sudo -v), so the sticky notice goes once it is done; lab-apply's sudo then reuses the ticket.
-  auth=0
-  sudo -v || auth=$?
-  [[ -z $id ]] || makoctl dismiss -n "$id" 2>/dev/null || true
-  ((auth == 0)) || exit "$auth"
+  # A critical notice never times out in mako, so it goes on every way out: also Ctrl-C or a closed pane during
+  # sudo (the EXIT trap; the worktree trap it replaces has nothing left to do, ok=1) and before exec, which skips it.
+  dismiss() { [[ -z $id ]] || makoctl dismiss -n "$id" 2>/dev/null || true; }
+  trap dismiss EXIT
+  sudo -v || exit
+  dismiss
   exec lab-apply
 fi
 echo "ready: $(git -C "$wt" rev-parse --short HEAD) on $remote/main in $wt"
