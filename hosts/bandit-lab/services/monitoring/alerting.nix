@@ -329,6 +329,18 @@
         noData = "Alerting";
       })}
       ${rule {
+        uid = "bandit-lab-blocky-down";
+        title = "Tailnet DNS (Blocky) down";
+        for = "5m";
+        severity = "critical";
+        summary = "Prometheus cannot scrape Blocky ({{ $labels.instance }}): tailnet DNS is likely down";
+        # Restart=always keeps the unit out of "failed", so no OnFailure push: watch the scrape instead.
+        expr = ''up{job="blocky"}'';
+        op = "lt";
+        threshold = 1;
+        noData = "Alerting";
+      }}
+      ${rule {
         uid = "bandit-lab-gpu-metrics-absent";
         title = "GPU metrics missing";
         for = "10m";

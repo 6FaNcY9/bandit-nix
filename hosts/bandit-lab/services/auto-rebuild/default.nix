@@ -287,6 +287,8 @@ in {
         serviceConfig = {
           Type = "oneshot";
           ExecStart = "${labUpdate}/bin/lab-update check";
+          # A hung fetch or build must not block every later run; SIGTERM runs the rollback trap.
+          TimeoutStartSec = "3h";
           User = "root";
           Environment = ["HOME=/root"];
         };
@@ -308,6 +310,8 @@ in {
         serviceConfig = {
           Type = "oneshot";
           ExecStart = "${labUpdate}/bin/lab-update apply";
+          # A hung fetch or build must not block every later run; SIGTERM runs the rollback trap.
+          TimeoutStartSec = "3h";
           User = "root";
           Environment = ["HOME=/root"];
         };

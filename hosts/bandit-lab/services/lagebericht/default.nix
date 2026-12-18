@@ -7,7 +7,7 @@
   pkgs,
   ...
 }: let
-  backupUnits = import ../monitoring/backup-units.nix config.bandit-lab.minecraft.enable ++ ["restic-backups-lab"];
+  backupUnits = import ../monitoring/backup-units.nix config.bandit-lab.minecraft.enable;
 in {
   systemd.services.lagebericht = {
     description = "Daily lab digest to ntfy";

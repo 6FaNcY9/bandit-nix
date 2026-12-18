@@ -40,11 +40,18 @@ for file in "$store"/inbox/*.md; do
     continue
   fi
   tags=$(awk '/^tags:/ {t=1; next} t && /^- / {print; next} t {exit}' "$file" | grep -v '^- inbox$' || true)
-  {
-    printf -- '---\ntitle: %s\ntype: session\ntags:\n- session\n' "$name"
-    [ -z "$tags" ] || printf '%s\n' "$tags"
-    printf -- '---\n\n%s\n' "$summary"
-  } > "$store/sessions/$name.md"
+  # Write to a temp file and rename: the inbox file goes only once the note is safely in place.
+  out="$store/sessions/$name.md"
+  tmp="$store/sessions/.$name.tmp"
+  if ! {
+    printf -- '---\ntitle: %s\ntype: session\ntags:\n- session\n' "$name" &&
+      { [ -z "$tags" ] || printf '%s\n' "$tags"; } &&
+      printf -- '---\n\n%s\n' "$summary"
+  } > "$tmp" || ! mv -f "$tmp" "$out"; then
+    rm -f "$tmp"
+    echo "write failed for $name, will retry" >&2
+    continue
+  fi
   rm -f "$file"
   echo "summarised $name"
 done

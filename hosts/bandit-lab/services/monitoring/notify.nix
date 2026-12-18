@@ -28,11 +28,11 @@
       down=$STATE_DIRECTORY/grafana-down
       touch "$state"
       send() { # title priority body
-        curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: $1" -H "Priority: $2" \
+        curl -fsS -m 20 -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: $1" -H "Priority: $2" \
           -d "$3" "$NTFY_URL/$NTFY_TOPIC" >/dev/null
       }
       auth() { printf 'user = "admin:%s"\n' "$(cat ${passwordFile})"; }
-      if ! alerts=$(curl -fsS -K <(auth) \
+      if ! alerts=$(curl -fsS -m 20 -K <(auth) \
         "http://127.0.0.1:3000/api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false"); then
         # the pod starts after this timer's first run at boot: only page once the lab has been up 10 minutes
         [ -e "$down" ] || [ "$(cut -d. -f1 /proc/uptime)" -lt 600 ] || { send "Grafana unreachable" high "Alert polling failed; the monitoring pod may be down." && touch "$down"; }
@@ -66,14 +66,14 @@
     # a restart loop fails the unit every few seconds: one push per unit per 10 minutes
     stamp=/run/notify-failure-$1
     [ -n "$(${pkgs.findutils}/bin/find "$stamp" -mmin -10 2>/dev/null)" ] && exit 0
-    ${pkgs.curl}/bin/curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: Unit failed: $1" -H "Priority: high" \
+    ${pkgs.curl}/bin/curl -fsS -m 20 -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: Unit failed: $1" -H "Priority: high" \
       -d "$(${pkgs.systemd}/bin/systemctl status --no-pager -n 5 "$1" 2>&1 | head -c 1500)" "$NTFY_URL/$NTFY_TOPIC" &&
       touch "$stamp"
   '';
   criticalUnits =
     lib.optionals mc ["minecraft-server-paper" "minecraft-server-velocity"]
     ++ import ./backup-units.nix mc
-    ++ ["memory-web" "memory-albert-web" "memory-firma-web" "memory-summarise" "memory-mirror" "memory-index"]
+    ++ ["restic-check" "memory-web" "memory-albert-web" "memory-firma-web" "memory-summarise" "memory-mirror" "memory-index"]
     ++ lib.optional (mc && config.bandit-lab.mcbots.enable) "docker-mcbots";
 in {
   # The memory*.service units come from the podman quadlet generator, so their OnFailure goes in the .container file.
@@ -91,13 +91,18 @@ in {
               Type = "oneshot";
               StateDirectory = "grafana-ntfy";
               ExecStart = "${grafanaNotify}/bin/grafana-ntfy";
+              # oneshot has no start limit by default: a hung run would stop every later alert
+              TimeoutStartSec = "2min";
             };
         };
       "notify-failure@" =
         ntfy
         // {
           description = "ntfy: %i failed";
-          serviceConfig = ntfyEnv // {ExecStart = "${failureNotify} %i";};
+          serviceConfig = ntfyEnv // {
+            ExecStart = "${failureNotify} %i";
+            TimeoutStartSec = "2min";
+          };
         };
     }
     // lib.genAttrs criticalUnits (_: {unitConfig.OnFailure = "notify-failure@%n.service";});
