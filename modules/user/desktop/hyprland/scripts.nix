@@ -16,6 +16,12 @@
     runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnugrep];
     text = builtins.readFile ../../../../tools/wt;
   };
+  # Home sweep with manifest and undo (tools/aufraeumen, spec docs/specs/2026-12-18-werkbank-arbeit-design.md).
+  aufraeumen = pkgs.writeShellApplication {
+    name = "aufraeumen";
+    runtimeInputs = with pkgs; [coreutils findutils gnugrep gnused gawk git];
+    text = builtins.readFile ../../../../tools/aufraeumen;
+  };
   mc = pkgs.writeShellApplication {
     name = "mc";
     runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnused pkgs.gawk pkgs.openssh];
@@ -130,6 +136,8 @@ in {
       };
       # Branch worktrees under <repo>/.worktrees and the sweep of shipped branches (tools/wt), for every repo.
       ".local/bin/wt".source = "${wt}/bin/wt";
+      # Loose files out of ~ into ~/Eingang/<date>, dry run by default (tools/aufraeumen).
+      ".local/bin/aufraeumen".source = "${aufraeumen}/bin/aufraeumen";
       # Minecraft on bandit-lab on/off through liefern (tools/mc, docs/minecraft-pause.md).
       ".local/bin/mc".source = "${mc}/bin/mc";
       # The owner's control desk: one screen from lagebild + wrappers (tools/pult.py, docs/steuerpult.md).

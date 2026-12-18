@@ -1,0 +1,355 @@
+#!/usr/bin/env bash
+# aufraeumen: moves loose entries out of ~ into <ziel>/<klasse>/, with a manifest and an undo script.
+# Dry run by default. Nothing is ever deleted; a move is `mv -n` on the same filesystem.
+# Spec: docs/specs/2026-12-18-werkbank-arbeit-design.md, section 4.
+#   aufraeumen [--apply] [--tage N] [--ziel DIR] [--ordner] [--inventar FILE]
+#   aufraeumen zurueck ID      undo one run
+#   aufraeumen --zahl          one line for pult
+# State: $AUFRAEUMEN_STATE (default ~/.local/state/aufraeumen): plan-<id>.tsv, <id>.tsv, zurueck-<id>.sh, log.
+# Test hooks: AUFRAEUMEN_HOME, AUFRAEUMEN_PROC, AUFRAEUMEN_NIX, AUFRAEUMEN_BLEIBT, LIEFERN_DIR.
+set -euo pipefail
+if [[ $# == 1 && $1 =~ ^(--hilfe|hilfe|-h|--help)$ ]]; then
+  cat <<'EOF'
+aufraeumen – räumt lose Dateien aus ~ nach ~/Eingang/<Datum>.
+
+  aufraeumen               zeigt nur, was wandern würde (bewegt nichts)
+  aufraeumen --apply       verschiebt wirklich, mit Liste und Rückweg
+  aufraeumen zurueck ID    holt einen Lauf zurück
+  aufraeumen --zahl        eine Zeile für pult
+
+Nichts wird gelöscht. Optionen: --tage N, --ziel ORDNER, --ordner, --inventar DATEI
+Beispiel: aufraeumen
+EOF
+  exit 0
+fi
+die() {
+  echo "aufraeumen: $*" >&2
+  exit 2
+}
+H=${AUFRAEUMEN_HOME:-${HOME:-}}
+[[ -n $H && -d $H ]] || die "kein Home-Ordner"
+H=$(realpath -- "$H")
+[[ $H != / ]] || die "Home ist /, abgebrochen"
+xstate=${XDG_STATE_HOME:-$H/.local/state}
+state=${AUFRAEUMEN_STATE:-$xstate/aufraeumen}
+proc=${AUFRAEUMEN_PROC:-/proc}
+lief=${LIEFERN_DIR:-$xstate/liefern}
+bleibt=${AUFRAEUMEN_BLEIBT:-${XDG_CONFIG_HOME:-$H/.config}/aufraeumen/bleibt.txt}
+nix=${AUFRAEUMEN_NIX:-$H/src/bandit-nix}
+# Spec 3.1: the target folders and what stays in ~ on purpose.
+fest=(src Ablage Eingang liefern-skripte tmp Archive Desktop Documents Downloads Pictures Videos Music Media Public Templates
+  claude-standard basic-memory bin tools logs cluster pentest loot re nuclei-templates vms AGENTS.md NOTFALL-OHNE-CLAUDE.md
+  p nixcfg bandit-linux-system)
+GEHEIM='secret|schluessel|key|keyring|token|passw|-pw-|credential|loot|backup|sicher'
+GIB=1073741824
+LIMIT=40
+
+# TSV fields stay one line: \ → \\, tab → \t, newline → \n; printf %b reverses it.
+enc() {
+  local s=${1//\\/\\\\}
+  s=${s//$'\t'/\\t}
+  printf '%s' "${s//$'\n'/\\n}"
+}
+declare -A keep=()
+load_keep() {
+  local n
+  for n in "${fest[@]}"; do keep[$n]=1; done
+  if [[ -f $bleibt ]]; then
+    while IFS= read -r n || [[ -n $n ]]; do
+      n=${n%%#*}
+      n=${n%"${n##*[![:space:]]}"}
+      [[ -n $n ]] && keep[$n]=1
+    done <"$bleibt"
+  fi
+  return 0
+}
+
+# ── --zahl ──
+if [[ ${1:-} == --zahl ]]; then
+  load_keep
+  e=$(find "$H/Eingang" -type f 2>/dev/null | wc -l) || true # missing folder: 0
+  m=0
+  for p in "$H"/*; do
+    [[ -f $p && ! -L $p && -z ${keep[${p##*/}]:-} ]] && m=$((m + 1))
+  done
+  line="Eingang: $e · lose in ~: $m"
+  k=$(find "$H/liefern-skripte" -maxdepth 1 -type f 2>/dev/null | wc -l) || true
+  ((k > 40)) && line+=" · liefern-skripte: $k"
+  [[ -f $state/log ]] && [[ $(tail -1 "$state/log") == *"ZU VIELE"* ]] && line+=" · ZU VIELE, nichts verschoben"
+  echo "$line"
+  exit 0
+fi
+
+mkdir -p "$state"
+newid() {
+  local id n=1
+  id=$(date +%Y%m%d-%H%M%S)
+  local base=$id
+  while [[ -e $state/$id.tsv || -e $state/plan-$id.tsv ]]; do
+    n=$((n + 1))
+    id=$base-$n
+  done
+  echo "$id"
+}
+logline() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$state/log"; }
+
+# ── zurueck ID ──
+if [[ ${1:-} == zurueck ]]; then
+  id=${2:-}
+  [[ $id =~ ^[0-9]{8}-[0-9]{6}(-[0-9]+)?$ ]] || die "Aufruf: aufraeumen zurueck JJJJMMTT-HHMMSS"
+  m=$state/$id.tsv
+  [[ -f $m ]] || die "kein Lauf $id"
+  alts=() neus=()
+  while IFS=$'\t' read -r _ st a n _; do
+    [[ $st == UMZUG ]] || continue
+    printf -v a '%b' "$a"
+    printf -v n '%b' "$n"
+    alts+=("$a") neus+=("$n")
+  done <"$m"
+  ok=0 bad=0
+  for ((i = ${#alts[@]} - 1; i >= 0; i--)); do
+    a=${alts[i]} n=${neus[i]}
+    if [[ -e $a || -L $a ]]; then
+      echo "Nicht zurück, dort liegt schon etwas: $a"
+      bad=$((bad + 1))
+    elif [[ ! -e $n && ! -L $n ]]; then
+      echo "Nicht zurück, fehlt: $n"
+      bad=$((bad + 1))
+    elif mv -n -- "$n" "$a" && [[ -e $a || -L $a ]]; then
+      ok=$((ok + 1))
+      rmdir -- "${n%/*}" "${n%/*/*}" 2>/dev/null || true
+    else
+      echo "Nicht zurück: $n"
+      bad=$((bad + 1))
+    fi
+  done
+  logline "$id zurueck ok=$ok fehler=$bad"
+  echo "Zurück: $ok, nicht zurück: $bad."
+  ((bad == 0)) || exit 1
+  exit 0
+fi
+
+# ── plan / apply ──
+apply=0 tage=3 ziel="" ordner=0 inventar=""
+while (($#)); do
+  case $1 in
+  --apply) apply=1 ;;
+  --ordner) ordner=1 ;;
+  --tage)
+    [[ ${2:-} =~ ^[0-9]+$ ]] || die "--tage braucht eine Zahl"
+    tage=$2
+    shift
+    ;;
+  --ziel)
+    [[ -n ${2:-} ]] || die "--ziel braucht einen Ordner"
+    ziel=$2
+    shift
+    ;;
+  --inventar)
+    [[ -f ${2:-} ]] || die "--inventar braucht eine Datei"
+    inventar=$2
+    shift
+    ;;
+  *) die "unbekannt: $1 (aufraeumen --hilfe)" ;;
+  esac
+  shift
+done
+[[ -n $ziel ]] || ziel=$H/Eingang/$(date +%F)
+ziel=$(realpath -m -- "$ziel")
+load_keep
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+now=$(date +%s)
+cut=$((now - tage * 86400))
+me=$(id -u)
+# the filesystem of the target: its nearest existing parent
+zp=$ziel
+until [[ -d $zp ]]; do zp=${zp%/*}; done
+zdev=$(stat -c %d -- "${zp:-/}")
+
+# In use: the same links lsof reads (cwd and open files of the user's processes).
+find "$proc"/[0-9]*/cwd "$proc"/[0-9]*/fd -maxdepth 1 -user "$me" -type l -printf '%l\n' 2>/dev/null >"$tmp/inuse" || true
+# The liefern queue: line 1 of every waiting, parked or deferred entry.
+for e in "$lief"/{warten,geparkt,zurueckgestellt}/*.eintrag; do
+  [[ -f $e ]] && head -n1 -- "$e"
+done >"$tmp/queue" 2>/dev/null || true
+under() { # under FILE PATH: a line of FILE is PATH or lies inside it
+  P=$2 awk 'BEGIN{p=ENVIRON["P"]; l=length(p)} substr($0,1,l)==p && (length($0)==l || substr($0,l+1,1)=="/") {f=1; exit} END{exit !f}' "$1"
+}
+# Reference set (file contents read only here, never of candidates, except the loose scripts' text).
+TOK='[A-Za-z0-9_.+-]+'
+{
+  for d in "$H/.claude/hooks" "$H/.claude/agents" "$H/.claude/skills" "$H/.config/systemd/user" "$H/.config/hypr" "$H/.local/bin"; do
+    [[ -e $d ]] && grep -RIh --exclude-dir=.git --exclude-dir=.trash --exclude-dir=synced -e '' -- "$d" 2>/dev/null || true
+  done
+  [[ -d $H/claude-standard ]] && grep -rIh --exclude-dir=.git --exclude-dir=.worktrees -e '' -- "$H/claude-standard" 2>/dev/null || true
+  for f in "$H/.claude/settings.json" "$H/.zshrc" "$H/.zshenv"; do [[ -f $f ]] && cat -- "$f"; done
+  command -v crontab >/dev/null && crontab -l 2>/dev/null || true
+  # bandit-nix code on origin/main; docs/ left out, they quote home file names without using them
+  [[ -d $nix ]] && git -C "$nix" grep -I -h -e '' origin/main -- modules hosts lib tools ci flake.nix 2>/dev/null || true
+} >"$tmp/corpus"
+{ grep -oE "$TOK" "$tmp/corpus" || true; } | sed 's/\.*$//' | sort -u >"$tmp/tokens"
+# Loose scripts in ~ and ~/liefern-skripte name other entries: a script naming itself does not count.
+: >"$tmp/sib"
+for f in "$H"/*.sh "$H"/*.py "$H"/liefern-skripte/*.sh; do
+  [[ -f $f && ! -L $f ]] || continue
+  b=${f##*/}
+  [[ ${b,,} =~ $GEHEIM ]] && continue # never opened
+  [[ $f == "$H/liefern-skripte/"* ]] && b=""
+  { grep -oE "$TOK" -- "$f" || true; } | sed 's/\.*$//' | sort -u | { grep -vxF -- "$b" || true; } >>"$tmp/sib"
+  [[ $f == "$H/liefern-skripte/"* ]] || printf '%s\n' "$f" >>"$tmp/sibfiles"
+done
+named() { # named NAME LIST CORPUS...: whole-token hit; names with other characters fall back to a plain substring
+  local n=$1
+  shift
+  if [[ $n =~ ^${TOK}$ ]]; then grep -qxF -- "$n" "$1"; else shift && (($#)) && grep -qF -- "$n" "$@" </dev/null 2>/dev/null; fi
+}
+declare -A inv=()
+if [[ -n $inventar ]]; then
+  while IFS='|' read -r _ n _ _ _ _ r _; do
+    n=$(xargs <<<"$n" 2>/dev/null) || continue
+    r=$(xargs <<<"$r" 2>/dev/null) || r=x
+    [[ -n $n && $n != Name && $n != ---* ]] && inv[$n]=${r:-x}
+  done < <(grep '^|' "$inventar")
+fi
+klasse() {
+  if [[ -d $1 && ! -L $1 ]]; then
+    echo ordner
+    return
+  fi
+  case ${2,,} in
+  *.sh | *.py | *.bash | *.sh.bak | *.py.bak) echo skripte ;;
+  *.patch | *.diff) echo patches ;;
+  *.md | *.pdf | *.html) echo berichte ;;
+  *.zip | *.tar | *.tar.* | *.tgz | *.img | *.iso | *.gz | *.xz | *.zst | *.7z) echo pakete ;;
+  *.txt | *.log | *.tsv | *.json | *.jsonl | *.csv) echo daten ;;
+  *.*) echo sonstiges ;;
+  *) echo daten ;;
+  esac
+}
+declare -A taken=()
+ziel_frei() { # ziel_frei DIR NAME → free target path, or nothing
+  local c=$1/$2
+  if [[ -e $c || -L $c || -n ${taken[$c]:-} ]]; then
+    if [[ $2 == ?*.* ]]; then c=$1/${2%.*}-2.${2##*.}; else c=$1/$2-2; fi
+    [[ -e $c || -L $c || -n ${taken[$c]:-} ]] && return 0
+  fi
+  echo "$c"
+}
+
+# Decide every entry: first matching rule is the reason (spec 4.1).
+st=() al=() ne=() kl=() by=() gr=()
+while IFS= read -r -d '' p; do
+  n=${p##*/} g="" b="-" k="-" z="-"
+  if [[ $n == .* ]]; then
+    g=dotfile
+  elif [[ -L $p ]]; then
+    g=symlink
+  elif [[ ! -O $p ]]; then
+    g=fremd
+  elif [[ -d $p && $ordner == 0 ]]; then
+    g=ordner
+  elif [[ $ziel == "$p" || $ziel == "$p/"* ]]; then
+    g=ziel
+  elif [[ -n ${keep[$n]:-} ]]; then
+    g=bleibt
+  elif ((${#n} < 4)); then
+    g=kurz
+  elif [[ ${n,,} =~ $GEHEIM ]]; then
+    g='geheim?'
+  elif [[ -d $p && -n $(find -P "$p" -maxdepth 2 -name .git -print -quit 2>/dev/null) ]]; then
+    g=git
+  else
+    if [[ -d $p ]]; then b=$(du -sb -- "$p" 2>/dev/null | cut -f1) || b=0; else b=$(stat -c %s -- "$p"); fi
+    if ((b >= GIB)); then
+      g=gross
+    elif [[ $(stat -c %Y -- "$p") -gt $cut || (-d $p && -n $(find -P "$p" -newermt "@$cut" -print -quit 2>/dev/null)) ]]; then
+      g=jung
+    elif under "$tmp/queue" "$p"; then
+      g=liefern
+    elif named "$n" "$tmp/tokens" "$tmp/corpus"; then
+      g=referenz
+    elif sibs=(); [[ -s $tmp/sibfiles ]] && mapfile -t sibs < <(grep -vxF -- "$p" "$tmp/sibfiles"); named "$n" "$tmp/sib" "${sibs[@]}"; then
+      g=skript
+    elif under "$tmp/inuse" "$p"; then
+      g=benutzt
+    else
+      k=$(klasse "$p" "$n")
+      z=$(ziel_frei "$ziel/$k" "$n")
+      if [[ -z $z || $(stat -c %d -- "$p") != "$zdev" ]]; then
+        g=ziel z=-
+      elif [[ -n $inventar && -z ${inv[$n]:-} ]]; then
+        g='inventar?' z=-
+      elif [[ -n $inventar && ${inv[$n]} != free ]]; then
+        g=inventar z=-
+      else
+        taken[$z]=1
+      fi
+    fi
+  fi
+  st+=("$([[ -n $g ]] && echo BLEIBT || echo UMZUG)") al+=("$p") ne+=("$z") kl+=("$k") by+=("$b") gr+=("${g:-frei}")
+done < <(find "$H" -mindepth 1 -maxdepth 1 -print0 | sort -z)
+
+umzug=0
+for s in "${st[@]}"; do [[ $s == UMZUG ]] && umzug=$((umzug + 1)); done
+bleib=$((${#st[@]} - umzug))
+id=$(newid)
+zeile() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$1" "$(enc "${al[$2]}")" "$(enc "$3")" "${kl[$2]}" "${by[$2]}" "${gr[$2]}"; }
+zuviele=0
+if ((apply && umzug > LIMIT)) && [[ -z $inventar ]]; then zuviele=1; fi
+
+if ((apply == 0 || zuviele)); then
+  out=$state/plan-$id.tsv
+  for i in "${!st[@]}"; do zeile "${st[i]}" "$i" "${ne[i]}"; done >"$out"
+  if ((zuviele)); then
+    logline "$id apply umzug=0 bleibt=${#st[@]} ZU VIELE ($umzug > $LIMIT)"
+    echo "ZU VIELE: $umzug Einträge (Grenze $LIMIT). Nichts verschoben. Plan: $out"
+    exit 0
+  fi
+  logline "$id plan umzug=$umzug bleibt=$bleib"
+else
+  out=$state/$id.tsv
+  : >"$out"
+  for i in "${!st[@]}"; do
+    s=${st[i]}
+    if [[ $s == UMZUG ]]; then
+      mkdir -p -- "${ne[i]%/*}"
+      if ! { mv -n -- "${al[i]}" "${ne[i]}" && [[ -e ${ne[i]} && ! -e ${al[i]} && ! -L ${al[i]} ]]; }; then
+        s=FEHLER
+        umzug=$((umzug - 1))
+      fi
+    fi
+    zeile "$s" "$i" "${ne[i]}" >>"$out"
+  done
+  undo=$state/zurueck-$id.sh
+  {
+    echo '#!/usr/bin/env bash'
+    echo "# Undo of aufraeumen run $id: moves every entry back, never overwrites (mv -n)."
+    for ((i = ${#st[@]} - 1; i >= 0; i--)); do
+      [[ ${st[i]} == UMZUG ]] && printf 'mv -n -- %q %q\n' "${ne[i]}" "${al[i]}"
+    done
+    printf 'rmdir -- %q/* %q 2>/dev/null || true\n' "$ziel" "$ziel"
+  } >"$undo"
+  chmod +x "$undo"
+  logline "$id apply umzug=$umzug bleibt=$bleib"
+fi
+
+# Summary in simple German (spec 4.4: counts per class, the "geheim?" list, the big ones).
+declare -A pk=() pg=()
+geheim=() gross=()
+for i in "${!st[@]}"; do
+  if [[ ${st[i]} == UMZUG ]]; then pk[${kl[i]}]=$((${pk[${kl[i]}]:-0} + 1)); else pg[${gr[i]}]=$((${pg[${gr[i]}]:-0} + 1)); fi
+  [[ ${gr[i]} == 'geheim?' ]] && geheim+=("${al[i]##*/}")
+  [[ ${gr[i]} == gross ]] && gross+=("${al[i]##*/} ($((by[i] / GIB)) GiB)")
+done
+if ((apply)); then echo "Verschoben: $umzug, geblieben: $bleib. Zurück: aufraeumen zurueck $id"; else echo "Plan: $umzug würden wandern, $bleib bleiben. Nichts verschoben."; fi
+line=""
+for k in "${!pk[@]}"; do line+="$k ${pk[$k]} · "; done
+[[ -n $line ]] && echo "Wandern nach $ziel: ${line% · }"
+line=""
+for k in "${!pg[@]}"; do line+="$k ${pg[$k]} · "; done
+[[ -n $line ]] && echo "Bleiben (Grund): ${line% · }"
+((${#geheim[@]})) && echo "Geheim? (nicht geöffnet, für vino): ${geheim[*]}"
+((${#gross[@]})) && echo "Groß (bleibt): ${gross[*]}"
+echo "Liste: $out"
+exit 0

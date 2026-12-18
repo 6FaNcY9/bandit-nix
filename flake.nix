@@ -498,6 +498,7 @@
         test-dns-guard
         test-lage
         test-liefern
+        test-aufraeumen
         test-wie
         test-palette
         test-waybar
