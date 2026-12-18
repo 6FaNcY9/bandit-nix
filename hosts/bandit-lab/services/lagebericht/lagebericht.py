@@ -19,6 +19,7 @@ GRAFANA = os.environ.get("GRAFANA_URL", "http://127.0.0.1:3000")
 LLM_URL = os.environ.get("LLM_URL", "http://127.0.0.1:47810/v1")
 MODEL = "gemma4:12b-it-qat"
 IFACES = "en.*|wl.*|eth.*"  # physical uplinks; bridges, veths and tailscale0 are noise
+BACKUP_MAX_AGE_H = 36  # all BACKUP_UNITS run daily; a success older than this means the timer stopped
 TRAFFIC_FACTOR, TRAFFIC_FLOOR = 3, 1 << 30  # under 1 GiB a day a 3x jump is not worth a push
 
 
@@ -79,15 +80,18 @@ def tailscale_facts(status, now):
     return sorted(offline), sorted(new)
 
 
-def backup_facts(units):
+def backup_facts(units, now):
     out = []
     for u in units:
-        props = dict(l.split("=", 1) for l in run("systemctl", "show", u, "-p", "LoadState,Result,ActiveState,"
+        props = dict(l.split("=", 1) for l in run("systemctl", "show", u, "--timestamp=unix", "-p", "LoadState,Result,ActiveState,"
                                                   "ExecMainExitTimestamp,InactiveEnterTimestamp").splitlines() if "=" in l)
         if props.get("LoadState") != "loaded":
             raise RuntimeError("%s nicht geladen" % u)
-        last = props.get("ExecMainExitTimestamp") or props.get("InactiveEnterTimestamp") or ""
-        out.append({"unit": u, "result": props.get("Result"), "state": props.get("ActiveState"), "last": last})
+        ts = props.get("ExecMainExitTimestamp") or props.get("InactiveEnterTimestamp") or ""  # "@<unix>" or empty
+        when = datetime.datetime.fromtimestamp(int(ts[1:]), datetime.timezone.utc) if ts.startswith("@") else None
+        out.append({"unit": u, "result": props.get("Result"), "state": props.get("ActiveState"),
+                    "last": when.astimezone().strftime("%d.%m. %H:%M") if when else "",
+                    "age_h": (now - when).total_seconds() / 3600 if when else None})
     return out
 
 
@@ -97,6 +101,8 @@ def problems(f):
     for b in f.get("backups", []):
         if b["result"] != "success" or b["state"] == "failed":
             p.append("Backup %s: %s (zuletzt %s)" % (b["unit"], b["result"], b["last"] or "unbekannt"))
+        elif (b.get("age_h") or 0) > BACKUP_MAX_AGE_H:  # unknown age (not run since boot) stays quiet
+            p.append("Backup %s: zu alt (zuletzt %s)" % (b["unit"], b["last"]))
     p += ["Alarm: %s" % a for a in f.get("grafana_alerts", [])]
     p += ["Ziel down: %s" % t for t in f.get("prometheus_down", [])]
     p += ["Prüfung fehlgeschlagen: %s" % t for t in f.get("probes_failed", [])]
@@ -122,7 +128,7 @@ def collect():
         f["failed_units"] = sorted(l.split()[0] for l in run("systemctl", "--failed", "--plain", "--no-legend").splitlines() if l.strip())
 
     def backups():
-        f["backups"] = backup_facts(os.environ.get("BACKUP_UNITS", "").split())
+        f["backups"] = backup_facts(os.environ.get("BACKUP_UNITS", "").split(), now)
 
     def tailscale():
         f["tailscale_offline"], f["tailscale_new"] = tailscale_facts(json.loads(run("tailscale", "status", "--json")), now)
@@ -208,6 +214,10 @@ def selftest():
     p = problems(f)
     assert p == ["Dienst ausgefallen: restic-backups-peer.service", "Backup restic-backups-peer: start-limit-hit (zuletzt x)",
                  "nicht prüfbar: Verkehr"], p
+    old = {"backups": [{"unit": "restic-backups-lab", "result": "success", "state": "inactive", "last": "16.11. 03:00", "age_h": 30 * 24},
+                       {"unit": "postgresqlBackup", "result": "success", "state": "inactive", "last": "08.12. 03:15", "age_h": 4},
+                       {"unit": "minecraft-backup", "result": "success", "state": "inactive", "last": "", "age_h": None}]}
+    assert problems(old) == ["Backup restic-backups-lab: zu alt (zuletzt 16.11. 03:00)"], problems(old)
     assert message({}, None) == "Fakten:\n- keine Probleme"
     assert message(f, "Hallo.").startswith("Hallo.\n\nFakten:\n- Dienst")
 
