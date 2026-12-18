@@ -7,7 +7,7 @@ wie | findet das passende Werkzeug zu einem Wort | suchen finden hilfe werkzeug 
 liefern | liefert die wartenden Skripte aus (Laptop, Lab, Deploy) | deploy ausliefern schlange queue rebuild installieren update | liefern -n | hm | ok
 wt | Branch-Ordner (Worktrees) anlegen, zeigen, aufräumen | git branch worktree ordner aufräumen sweep | wt new mein-thema | hm | ok
 mc | Minecraft auf dem Lab an- und ausschalten | minecraft spiel server welt backup an aus | mc status | hm | ok
-pult | dein Steuerpult: was wartet, welche Projekte laufen | übersicht steuerpult aufgaben projekte stand todo | pult projekt bandit-nix | hm | offen
+pult | dein Steuerpult: was wartet, welche Projekte laufen | übersicht steuerpult aufgaben projekte stand todo | pult projekt bandit-nix | hm | ok
 bm | liest und schreibt das gemeinsame Gedächtnis (Notizen) | memory gedächtnis notiz notizen lagebild speichern lesen | bm read lagebild | hm | offen
 idee | parkt eine Idee als Aufgabe in der Notiz ideen | idee merken notiz aufgabe später parken | idee "Handy als Fernbedienung" | hm | offen
 zeig | führt einen Befehl im sichtbaren Fenster aus und zeigt das Ergebnis | terminal fenster sudo passwort anzeigen tmux sicht | zeig "sudo nixos-rebuild switch" | hm | offen

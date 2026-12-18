@@ -27,6 +27,7 @@ Du siehst eine Seite:
 | `pult liefern` | Zeigt, was zum Ausliefern wartet. Ausführen: `liefern` |
 | `pult branches` | Zeigt die Branches vom Repo, in dem du gerade bist |
 | `pult hilfe` | Hilfe. Jeder Befehl kennt auch `--hilfe` |
+| `wie WORT` | Findet das passende Werkzeug mit Beispiel (Liste: `tools/werkzeuge.txt`) |
 
 ## Wo dein Wissen liegt
 

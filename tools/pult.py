@@ -24,8 +24,10 @@ HILFE = {
   pult liefern             Zeigt, was zum Ausliefern wartet (ausführen: liefern)
   pult branches            Zeigt die Branches vom Repo, in dem du gerade bist
   pult hilfe               Dieser Text. Jeder Befehl kennt auch --hilfe.
+  wie WORT                 findet das passende Werkzeug
 
-Ampel: ROT = zu spät, GELB = alte Aufgaben offen, GRÜN = alles im Plan.""",
+Ampel: ROT = zu spät, GELB = alte Aufgaben offen, GRÜN = alles im Plan.
+Beispiel: pult projekt bandit-nix""",
     "projekt": "pult projekt NAME\n  Zeigt Stand und offene Aufgaben.\n  Beispiel: pult projekt bandit-nix",
     "fertig": 'pult fertig NAME "Wort"\n  Hakt die offene Aufgabe ab, in der "Wort" vorkommt.\n'
               '  Passt keine oder mehr als eine, ändert es nichts und zeigt die Liste.\n  Beispiel: pult fertig steuerpult "Plan"',
