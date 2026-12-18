@@ -16,6 +16,7 @@ in {
     wants = ["network-online.target"];
     serviceConfig = {
       Type = "oneshot";
+      TimeoutStartSec = "5min"; # curl has -m 20; a hung run must not block the next timer tick
       DynamicUser = true;
       StateDirectory = "lab-netwatch";
       EnvironmentFile = "/var/lib/mcbots/ntfy/publisher.env";

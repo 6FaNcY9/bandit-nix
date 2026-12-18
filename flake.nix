@@ -459,6 +459,7 @@
           inherit pkgs;
           hyprCockpit = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/hypr-cockpit".source;
           cockpit = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/cockpit".source;
+          hmScript = name: self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/${name}".source;
         })
         test-ship-claude
         test-memory-save
@@ -484,6 +485,10 @@
         test-pkt
         test-bt-log
         test-sysmenu
+        test-mc-archive
+        test-ki
+        test-lage-zeile
+        test-werkbank
         ;
     };
 

@@ -6,6 +6,8 @@
   pkgs,
   hyprCockpit,
   cockpit,
+  # hmScript <name>: the laptop's built ~/.local/bin/<name> (a home.file text).
+  hmScript,
 }: let
   env = "${pkgs.coreutils}/bin/env";
   tools = with pkgs; [bash coreutils findutils gnugrep gnused gawk diffutils procps util-linux jq git python3];
@@ -22,6 +24,14 @@
       touch "$out"
     '';
   services = ../hosts/bandit-lab/services;
+  # builtTest <name> [extra inputs]: tools/<name>.test.sh against the built home.file script.
+  builtTest = name:
+    scriptTest name ../tools ''
+      cp ${hmScript name} ${name}
+      chmod u+w ${name}
+      sed -i 's|/usr/bin/env|${env}|' ${name}
+      bash ${name}.test.sh ${name}
+    '';
 in {
   test-ship-claude = scriptTest "ship-claude" ../tools "bash ship-claude.test.sh" [];
   test-memory-save = scriptTest "memory-save" ../tools "bash memory-save.test.sh" [];
@@ -60,6 +70,10 @@ in {
   # pkt runs its unittest suite in checkPhase.
   test-pkt = pkgs.callPackage ../pkgs/pkt {};
   test-bt-log = scriptTest "bt-log" ../tools "bash bt-log.test.sh" [];
+  test-mc-archive = scriptTest "mc-archive" ../tools "bash mc-archive.test.sh" [pkgs.gnutar pkgs.zstd];
+  test-ki = builtTest "ki" [];
+  test-lage-zeile = builtTest "lage-zeile" [];
+  test-werkbank = builtTest "werkbank" [];
   # sysmenu (bt-menu) runs its unittest suite in checkPhase: translator, dbusmock BlueZ, Textual pilot.
   test-sysmenu = (pkgs.callPackage ../pkgs/sysmenu {}).overrideAttrs {doCheck = true;};
 }

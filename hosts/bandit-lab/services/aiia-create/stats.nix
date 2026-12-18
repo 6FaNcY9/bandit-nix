@@ -10,6 +10,7 @@
     environment.AIIA_TEXTFILE_DIR = "/var/lib/node-exporter-textfile";
     serviceConfig = {
       Type = "oneshot";
+      TimeoutStartSec = "2min"; # podman exec can hang; the next 5-min tick retries
       ExecStart = pkgs.writeShellScript "aiia-create-stats" (builtins.readFile ./stats.sh);
       NoNewPrivileges = true;
       ProtectHome = true;

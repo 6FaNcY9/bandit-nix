@@ -34,7 +34,7 @@ body=$(printf '%s\n' "$rows" |
 total=$(printf '%s\n' "$rows" | wc -l)
 
 # CURL overrides the binary so tests can inject a stub.
-if printf '%s\n' "$body" | "${CURL:-curl}" -fsS -H "Authorization: Bearer ${NTFY_TOKEN:-}" \
+if printf '%s\n' "$body" | "${CURL:-curl}" -fsS -m 20 -H "Authorization: Bearer ${NTFY_TOKEN:-}" \
   -H "Title: Jerry box: $total processes" --data-binary @- "$NTFY_URL/$NTFY_TOPIC"; then
   mkdir -p "$(dirname "$STATE_FILE")"
   printf '%s\n' "$cursor" >"$STATE_FILE"

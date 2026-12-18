@@ -49,6 +49,7 @@
           env
           // {
             Type = "oneshot";
+            TimeoutStartSec = "5min"; # curl has -m 20; a hung run must not block the next hourly report
             StateDirectory = "${name}-report";
             ExecStart = "${report name}/bin/${name}-report";
           };

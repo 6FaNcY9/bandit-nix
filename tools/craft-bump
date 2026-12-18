@@ -15,7 +15,9 @@ want=${1:-$(git ls-remote https://github.com/6FaNcY9/bandit-craft.git refs/heads
   exit 1
 }
 git -C "$repo" fetch -q origin
-wt=$(mktemp -d /tmp/craft-bump-XXXX)
+# Worktrees live in the main checkout's .worktrees (owner rule 2026-12-13), also when run from a worktree.
+main=$(dirname "$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)")
+wt=$main/.worktrees/craft-bump-$(date +%Y%m%d-%H%M%S)
 git -C "$repo" worktree add -q --detach "$wt" origin/main
 cd "$wt"
 
@@ -41,7 +43,10 @@ nix build --no-link --inputs-from "git+file://$wt?rev=$sha" bandit-craft#checks.
   echo "bandit-craft ${new:0:7}: checks.x86_64-linux.mcbots-tests failed or does not exist; not bumping (remove $wt with: git -C $repo worktree remove --force $wt)" >&2
   exit 1
 }
-nix build --no-link "git+file://$wt?rev=$sha#nixosConfigurations.bandit-lab.config.system.build.toplevel"
+nix build --no-link "git+file://$wt?rev=$sha#nixosConfigurations.bandit-lab.config.system.build.toplevel" || {
+  echo "bandit-lab does not build with bandit-craft ${new:0:7}; not bumping (remove $wt with: git -C $repo worktree remove --force $wt)" >&2
+  exit 1
+}
 
 echo "ready: ${sha:0:7} in $wt (bandit-lab builds). Ship it with:"
 echo "  tools/ship-claude ${sha:0:7}"

@@ -23,7 +23,7 @@ printf '%s\n' "$current" | while read -r mac dst; do
   [ -n "$mac" ] || continue
   grep -qxF "$mac" "$state" && continue
   # Record only on a successful send, so a failed push is retried next run.
-  if curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: Neues Gerät" \
+  if curl -fsS -m 20 -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: Neues Gerät" \
     -d "Neues Gerät im Heimnetz: $mac $dst" "$NTFY_URL/$NTFY_TOPIC" >/dev/null; then
     echo "$mac" >>"$state"
   fi

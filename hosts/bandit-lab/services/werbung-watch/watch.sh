@@ -9,14 +9,14 @@ INVITE=${INVITE:-gztQRPwkvj}
 STOP_AT=${STOP_AT:-8}
 
 # CURL overrides the binary so tests can inject a stub.
-if ! count=$("${CURL:-curl}" -fsS -A "werbung-watch (bandit-lab)" \
+if ! count=$("${CURL:-curl}" -fsS -m 20 -A "werbung-watch (bandit-lab)" \
   "https://discord.com/api/v10/invites/$INVITE?with_counts=true" | jq -er '.approximate_member_count'); then
   echo "werbung-watch: invite lookup failed, next run tries again" >&2
   exit 0
 fi
 
 send() {
-  "${CURL:-curl}" -fsS -H "Authorization: Bearer ${NTFY_TOKEN:-}" -H "Title: $1" \
+  "${CURL:-curl}" -fsS -m 20 -H "Authorization: Bearer ${NTFY_TOKEN:-}" -H "Title: $1" \
     --data-raw "$2" "$NTFY_URL/$NTFY_TOPIC" >/dev/null
 }
 
