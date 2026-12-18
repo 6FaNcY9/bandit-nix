@@ -36,6 +36,7 @@ out=$(mc)
 has '^  mc an '
 out=$(mc --hilfe)
 has 'Welt wird nie gelöscht'
+has '^Beispiel: mc status'
 rc=0 && mc kaputt 2>/dev/null || rc=$?
 ((rc == 2))
 

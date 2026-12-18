@@ -24,6 +24,7 @@ mc – Minecraft auf bandit-lab an- und ausschalten.
 
 Die Welt wird nie gelöscht. Aus heißt: der Server startet nicht mehr.
 Anleitung: docs/minecraft-pause.md in bandit-nix.
+Beispiel: mc status
 EOF
 }
 
