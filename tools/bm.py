@@ -44,6 +44,17 @@ STORES = {
 URL = os.environ.get("BM_URL") or STORES["main"]
 PROJECT = os.environ.get("BM_PROJECT", "main")
 _session = None
+# The owner's short German help; agents keep the full English one (bm help).
+HILFE = """bm – liest und schreibt das gemeinsame Gedächtnis (Notizen auf dem Lab).
+
+  bm                     zeigt die offenen Aufgaben aus dem lagebild
+  bm read NOTIZ          zeigt eine Notiz
+  bm search "Wort"       sucht in allen Notizen
+  bm list ORDNER         zeigt die Notizen in einem Ordner
+  bm --store firma ...   dasselbe im Firmen-Gedächtnis
+  bm help                alle Befehle (englisch)
+
+Beispiel: bm read lagebild"""
 
 
 def _post(payload):
@@ -160,6 +171,9 @@ def main():
     argv = sys.argv[1:]
     if not argv:
         overview()
+        return
+    if argv[0] in ("--hilfe", "hilfe"):
+        print(HILFE)
         return
     if argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())

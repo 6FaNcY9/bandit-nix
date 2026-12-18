@@ -15,4 +15,9 @@ out=$(printf ' \n' | python3 -I bm.py write projects/x 2>&1) && { echo "FAIL: ex
 out=$(python3 -I bm.py edit projects/x replace_section --section Stand </dev/null 2>&1) && { echo "FAIL: exit 0" >&2; exit 1; }
 [[ $out == "bm: empty text, nothing written" ]] || { echo "FAIL: $out" >&2; exit 1; }
 
+# test_hilfe: German help, no network (BM_URL is closed); bm help stays the English one
+out=$(python3 -I bm.py --hilfe)
+[[ $out == "bm – "* && $out == *"Beispiel: bm read lagebild"* ]] || { echo "FAIL: $out" >&2; exit 1; }
+[[ $(python3 -I bm.py help) == "bm - small stdio"* ]] || { echo "FAIL: bm help" >&2; exit 1; }
+
 echo ok
