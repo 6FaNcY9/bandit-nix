@@ -136,4 +136,8 @@ git update-ref refs/archive/2000-01-01/picked origin/main # an older archive of 
 out=$(wt restore picked)
 [[ $(git rev-parse picked) == "$picked" && $out == "restored picked from refs/archive/"*"/picked;"* ]]
 no wt restore nope 2>/dev/null
+
+# help works outside any git repo and changes nothing
+out=$(cd / && wt --hilfe)
+[[ $(head -1 <<<"$out") == "wt – "* && $out == *"Beispiel: wt new"* ]]
 echo ok

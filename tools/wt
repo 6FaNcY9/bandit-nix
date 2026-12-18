@@ -24,6 +24,21 @@ die() {
   echo "wt: $*" >&2
   exit 1
 }
+# Help first: it works outside a git repo too.
+if [[ $# == 1 && $1 =~ ^(--hilfe|hilfe|-h|--help)$ ]]; then
+  cat <<'EOF'
+wt – Branch-Ordner (Worktrees) anlegen, zeigen, aufräumen.
+
+  wt new NAME        neuer Branch NAME in <repo>/.worktrees/NAME
+  wt list            alle Branches mit Stand (fertig, offen, dirty)
+  wt sweep           zeigt, was weg kann; wt sweep --apply räumt auf
+  wt restore NAME    holt einen aufgeräumten Branch zurück
+
+Nichts geht verloren: jeder Branch bleibt unter refs/archive/.
+Beispiel: wt new mein-thema
+EOF
+  exit 0
+fi
 
 # Always the absolute git dir: a relative one once wrote the ignore rule into the wrong place.
 gitdir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "not in a git repository"
