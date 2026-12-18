@@ -539,8 +539,10 @@ def read_seed(seed):
 
 
 def seed_num(v):
-    """Hand-typed seed number: 750, 750,-, 560 €, 49,5; empty is None."""
+    """Hand-typed seed number: 750, 750,-, 560 €, 49,5, 1.050; empty is None."""
     v = v.replace("€", "").strip().removesuffix(",-")
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+", v):  # German thousands dot: 1.050 is 1050, not 1.05
+        v = v.replace(".", "")
     return float(v.replace(",", ".")) if v else None
 
 
@@ -571,7 +573,7 @@ def apply_seed(state, seen, seed):
         ntfy_once(state / "seed-error", f"seed.tsv: Preis/Fläche nicht lesbar: {' '.join(bad)}")
     else:
         (state / "seed-error").unlink(missing_ok=True)
-    fresh = [u for u in seeded if u not in seen]
+    fresh = [u for u in seeded if u not in seen and u not in bad]  # a broken row must not hide a later mail
     if fresh:
         with (state / "seen.txt").open("a") as f:
             f.write("".join(u + "\n" for u in fresh))
@@ -777,6 +779,8 @@ def selftest():
         apply_seed(state, set(), seed)
         assert [(r["url"][-1], r["price"], r["area"]) for r in load_found(state)] == [("5", 750.0, 49.5)], load_found(state)
         assert "adId=6" in (state / "seed-error").read_text()
+        assert "https://www.willhaben.at/iad/object?adId=6" not in (state / "seen.txt").read_text()
+    assert seed_num("1.050") == 1050.0 and seed_num("49,5") == 49.5 and seed_num("750,-") == 750.0
     print("selftest ok")
 
 
