@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# mc: the owner's one switch for the Minecraft stack on bandit-lab (Paper, Velocity, sandbox, bots).
+#   mc status   is it on? (switch on origin/main, what runs on the lab, archive)
+#   mc an|aus   commit the switch `minecraft = true|false` (hosts/bandit-lab/default.nix) on branch mc-an|mc-aus
+#               and queue its deploy in liefern; the owner then types `liefern` (sign, push, lab-apply)
+#   mc pruefen  check the archive in /srv/archiv/minecraft with sha256sum (sudo on the lab)
+# Test: tools/mc.test.sh. MC_REPO, MC_SSH and MC_SKRIPTE are for the test.
+set -euo pipefail
+
+repo=${MC_REPO:-$HOME/src/bandit-nix}
+skripte=${MC_SKRIPTE:-$HOME/.local/share/liefern-skripte}
+file=hosts/bandit-lab/default.nix
+lab() { ${MC_SSH:-ssh} bandit-lab "$@"; }
+
+hilfe() {
+  cat <<'EOF'
+mc – Minecraft auf bandit-lab an- und ausschalten.
+
+  mc status    Zeigt: ist Minecraft an oder aus? Läuft etwas? Gibt es das Backup?
+  mc an        Bereitet das Einschalten vor. Danach tippst du: liefern
+  mc aus       Bereitet das Ausschalten vor. Danach tippst du: liefern
+  mc pruefen   Prüft das Backup auf dem Lab. Fragt nach deinem Passwort.
+  mc hilfe     Zeigt diesen Text.
+
+Die Welt wird nie gelöscht. Aus heißt: der Server startet nicht mehr.
+Anleitung: docs/minecraft-pause.md in bandit-nix.
+EOF
+}
+
+# The switch on origin/main = what the lab runs (a push to main deploys it).
+schalter() {
+  git -C "$repo" fetch -q origin main
+  git -C "$repo" show "origin/main:$file" | sed -nE 's/^ *minecraft = (true|false);.*/\1/p'
+}
+
+status() {
+  local s laeuft
+  s=$(schalter)
+  case $s in
+    true) echo "Minecraft: AN (Schalter minecraft = true)" ;;
+    false) echo "Minecraft: AUS (Schalter minecraft = false)" ;;
+    *) echo "Minecraft: unklar, Schalter in $file nicht gefunden" >&2 && return 1 ;;
+  esac
+  laeuft=$(lab "systemctl list-units --no-legend --plain --state=active 'minecraft*' 'mcbots*' 'docker-mcbots*' '*velocity*' | awk '{print \$1}'") ||
+    laeuft="(Lab nicht erreichbar)"
+  echo "Auf dem Lab läuft: ${laeuft:-nichts}"
+  echo "Backup: $(lab "ls -ld --time-style=+%d.%m.%Y /srv/archiv/minecraft 2>/dev/null | awk '{print \"/srv/archiv/minecraft vom \" \$6}'" || true)"
+  for b in mc-an mc-aus; do
+    git -C "$repo" rev-parse -q --verify "refs/heads/$b" >/dev/null && echo "Vorbereitet: $b – tipp liefern"
+  done
+  return 0
+}
+
+schalten() { # schalten an|aus
+  local wort=$1 wert=false gegen=mc-an wt sha s
+  [[ $wort == an ]] && wert=true gegen=mc-aus
+  s=$(schalter)
+  [[ $s == "$wert" ]] && echo "Minecraft ist schon $wort. Nichts zu tun." && return 0
+  [[ $s == true || $s == false ]] || { echo "mc: Schalter in $file nicht gefunden" >&2 && return 1; }
+  for b in "mc-$wort" "$gegen"; do
+    if git -C "$repo" rev-parse -q --verify "refs/heads/$b" >/dev/null; then
+      echo "mc: $b ist schon vorbereitet. Erst liefern (oder Zweig $b entfernen)." >&2
+      return 1
+    fi
+  done
+  # mc-archive.sh never deletes the world, so switching on needs no restore while /srv/minecraft is there.
+  if [[ $wort == an ]] && ! lab test -d /srv/minecraft; then
+    echo "mc: /srv/minecraft fehlt auf dem Lab. Erst das Backup zurückspielen (tools/mc-archive.sh, Kopf)." >&2
+    return 1
+  fi
+  wt=$repo/.worktrees/mc-$wort
+  git -C "$repo" worktree add -q -b "mc-$wort" "$wt" origin/main
+  sed -i -E "s/^( *minecraft = )(true|false);/\1$wert;/" "$wt/$file"
+  [[ $(git -C "$wt" diff --numstat | awk '{print $1+$2}') == 2 ]] || {
+    echo "mc: unerwartete Änderung in $file, nichts eingereiht (Zweig mc-$wort bleibt)" >&2
+    return 1
+  }
+  git -C "$wt" commit -q --no-gpg-sign -am "bandit-lab: minecraft $wort (mc $wort)"
+  sha=$(git -C "$wt" rev-parse --short HEAD)
+  mkdir -p "$skripte"
+  cat >"$skripte/mc-$wort.sh" <<EOF
+#!/usr/bin/env bash
+# mc $wort (bandit-nix branch mc-$wort): switch minecraft = $wert. Sign + push to main, lab-apply.
+set -euo pipefail
+cd "$wt"
+tools/ship-claude --deploy --repo "$wt" $sha
+EOF
+  chmod +x "$skripte/mc-$wort.sh"
+  if [[ $wort == an ]]; then
+    liefern add "$skripte/mc-an.sh" "Lab: Minecraft wieder an. Server, Velocity, Sandbox und Bots starten, das Lab braucht danach mehr RAM."
+  else
+    liefern add "$skripte/mc-aus.sh" "Lab: Minecraft aus. Server, Velocity, Sandbox und Bots stoppen und starten nicht mehr von selbst. Die Welt bleibt."
+  fi
+  echo "Vorbereitet. Jetzt tippen: liefern"
+}
+
+case ${1:-hilfe} in
+  status) status ;;
+  an | aus) schalten "$1" ;;
+  pruefen) lab -t "sudo sh -c 'cd /srv/archiv/minecraft && ls -lh && sha256sum -c ./*.sha256'" ;;
+  hilfe | --hilfe | -h | --help) hilfe ;;
+  *) hilfe >&2 && exit 2 ;;
+esac

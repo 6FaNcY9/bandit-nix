@@ -446,6 +446,15 @@
         touch "$out"
       '';
 
+      # tools/mc against a throw-away repo, a fake lab and the real liefern (both next to the test).
+      mc = pkgs.runCommand "mc-test" {nativeBuildInputs = [pkgs.git];} ''
+        cp ${./tools/mc} mc
+        cp ${./tools/liefern} liefern
+        cp ${./tools/mc.test.sh} mc.test.sh
+        bash mc.test.sh
+        touch "$out"
+      '';
+
       dotdir-tools = import ./ci/dotdir-tools.nix {
         inherit pkgs;
         inherit (nixpkgs) lib;

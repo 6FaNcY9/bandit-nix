@@ -14,6 +14,11 @@
     runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnugrep];
     text = builtins.readFile ../../../../tools/wt;
   };
+  mc = pkgs.writeShellApplication {
+    name = "mc";
+    runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnused pkgs.gawk pkgs.openssh];
+    text = builtins.readFile ../../../../tools/mc;
+  };
   auslagern = pkgs.writeShellApplication {
     name = "auslagern";
     runtimeInputs = with pkgs; [openssh curl jq gnutar rsync coreutils gawk gnugrep];
@@ -123,6 +128,8 @@ in {
       };
       # Branch worktrees under <repo>/.worktrees and the sweep of shipped branches (tools/wt), for every repo.
       ".local/bin/wt".source = "${wt}/bin/wt";
+      # Minecraft on bandit-lab on/off through liefern (tools/mc, docs/minecraft-pause.md).
+      ".local/bin/mc".source = "${mc}/bin/mc";
       # Headless-Chrome jobs on the first free cluster node (tools/auslagern).
       ".local/bin/auslagern".source = "${auslagern}/bin/auslagern";
 
