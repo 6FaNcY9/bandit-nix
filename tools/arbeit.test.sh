@@ -203,4 +203,60 @@ a alpha "gleich" >/dev/null &
 wait "$p1" $!
 [[ $(sess | sort) == $'alpha\nalpha/gleich' ]] || die "race: $(sess)"
 
+
+# ── liste (spec 6) ──
+# setz NAME KEY VALUE...: change claim fields (strings; numbers with --argjson semantics via jq)
+setz() {
+  local f=$t/state/sitzungen/${1//\//__}.json
+  shift
+  while (($#)); do
+    jq --arg k "$1" --arg v "$2" '.[$k] = ($v | tonumber? // $v)' "$f" >"$f.n" && mv "$f.n" "$f"
+    shift 2
+  done
+}
+reset
+a alpha "erster Auftrag mit einem sehr langen Text, der nach sechzig Zeichen abgeschnitten wird, ja" >/dev/null
+a beta-repo "b" >/dev/null
+a plain "p" >/dev/null
+a my.proj "m" >/dev/null
+a boxy "x" >/dev/null
+n=$(date +%s)
+setz alpha zustand arbeitet zustand_seit $((n - 600))
+setz beta-repo zustand wartet zustand_seit $((n - 7200))
+setz plain zustand fragt zustand_seit "$n"
+setz my.proj zustand fertig ergebnis "alles gut"
+setz boxy zustand zu
+out=$(a liste)
+# sorted_by_need: fragt, wartet, fertig, arbeitet, zu
+[[ $(awk '{print $1}' <<<"$out" | head -5 | paste -sd' ') == "plain beta-repo my.proj alpha boxy" ]] || die "order: $out"
+# shows_seit_and_auftrag_60
+grep -E '^alpha +arbeitet +10 min +erster Auftrag' <<<"$out" >/dev/null || die "seit: $out"
+[[ $(grep '^alpha' <<<"$out" | sed 's/.*min  *//') == "erster Auftrag mit einem sehr langen Text, der nach sechzig…" ]] || die "auftrag 60: $out"
+grep -E '^beta-repo +wartet +2 h ' <<<"$out" >/dev/null
+# --kurz: one line per session
+[[ $(a liste --kurz | wc -l) == 5 && $(a liste --kurz | head -1) == "plain · fragt · jetzt" ]] || die "kurz: $(a liste --kurz)"
+# zeile: the status word
+[[ $(a zeile) == "1 arbeitet · 1 wartet · 1 fragt · 1 fertig" ]] || die "zeile: $(a zeile)"
+[[ $(a zeile --tmux) == *"#[fg=red]1 fragt#[default]"* ]]
+# pid_gone_shows_zu: a known sid with no live session file, after the first minute
+setz alpha sid sid-alpha start $((n - 120))
+[[ $(a liste | grep '^alpha' | awk '{print $2}') == zu ]] || die "pid gone"
+live alpha "$S/alpha"
+setz alpha sid sid-alpha-0000
+[[ $(a liste | grep '^alpha' | awk '{print $2}') == arbeitet ]] || die "pid alive"
+# stale_claim_moves_to_alt: no tmux session → moved, never deleted
+grep -vx plain "$TS" >"$TS.n"; mv "$TS.n" "$TS"
+a liste >/dev/null
+[[ ! -e $t/state/sitzungen/plain.json && -f $t/state/sitzungen/alt/plain.json && -f $t/state/sitzungen/alt/plain.auftrag ]]
+# wild_sessions_listed: a live interactive session without a claim, with its folder
+live wild1 "$S/beta-repo/sub"
+a liste | grep -E "^wild +- +- +$S/beta-repo/sub$" >/dev/null || die "wild: $(a liste)"
+# empty: zeile prints nothing; liste says so
+reset
+[[ -z $(a zeile) && $(a liste) == "Keine Sitzungen." ]]
+# selfcheck: a sessions file without kind → warning, exit 0
+echo '{"pid": 1, "cwd": "/"}' >"$ARBEIT_SESSIONS/1.json"
+out=$(a liste)
+[[ $out == *"Warnung"*"kind"* ]] || die "selfcheck: $out"
+
 echo "arbeit: all tests passed"

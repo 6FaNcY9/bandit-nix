@@ -263,11 +263,97 @@ projekt() { # projekt QUERY [AUFTRAG]
   zeigen "$(tname "$name/$n")"
 }
 
+# ── 6 liste ──
+dauer() {
+  local s=$(($(now) - $1))
+  if ((s < 60)); then
+    echo jetzt
+  elif ((s < 3600)); then
+    echo "$((s / 60)) min"
+  elif ((s < 86400)); then
+    echo "$((s / 3600)) h"
+  else
+    echo "$((s / 86400)) T"
+  fi
+}
+# zeilen: rank<TAB>name<TAB>zustand<TAB>seit<TAB>auftrag, sorted by need; moves stale claims to alt/
+zeilen() {
+  local live sids c f n z zs a sid o st r post
+  live=$(live_sessions)
+  sids=$(cut -f2 <<<"$live")
+  for c in "$sitz"/*.json; do
+    [[ -f $c ]] || continue
+    # \x1f, not tab: read collapses empty tab fields (sid is empty until the hook runs)
+    IFS=$'\x1f' read -r n z zs sid o st < <(jq -r '[.name, .zustand, .zustand_seit, .sid, .ordner, .start] | map(tostring) | join("\u001f")' "$c" 2>/dev/null) || continue
+    f=${c%.json}
+    if ! has "$(tname "$n")"; then # stale: no tmux session; kept, never deleted
+      mkdir -p "$sitz/alt"
+      mv -f -- "$f".* "$sitz/alt/" 2>/dev/null || true
+      continue
+    fi
+    if [[ -n $sid && $z =~ ^(arbeitet|fragt|wartet)$ ]] && (($(now) - st > 60)) && ! grep -qxF -- "$sid" <<<"$sids"; then
+      z=zu
+    fi
+    case $z in fragt) r=1 ;; wartet) r=2 ;; fertig) r=3 ;; arbeitet) r=4 ;; *) r=5 ;; esac
+    post=""
+    [[ -f $f.post && $(stat -c %Y -- "$f.post") -ge $zs ]] && post=" ✉"
+    a=$(jq -r '.auftrag' "$c")
+    a=${a//$'\n'/ }
+    ((${#a} > 60)) && a=${a:0:59}…
+    printf '%s\t%s\t%s\t%s\t%s\n' "$r" "$n" "$z$post" "$(dauer "$zs")" "$a"
+  done | sort -t$'\t' -k1,1n -k2,2
+  # wild: live interactive sessions that arbeit did not start
+  local known pid cwd
+  known=$(jq -r '.sid' "$sitz"/*.json 2>/dev/null) || known=""
+  while IFS=$'\t' read -r pid sid cwd; do
+    [[ -n $pid ]] || continue
+    grep -qxF -- "$sid" <<<"$known" && continue
+    [[ $(tmux_of_pid "$pid") == HEAD ]] && continue
+    printf '6\twild\t-\t-\t%s\n' "$cwd"
+  done <<<"$live"
+}
+selbstcheck() { # A1: the internal sessions format still has the fields the lock reads
+  local f
+  for f in "$sessions"/*.json; do
+    [[ -f $f ]] || continue
+    jq -e 'has("pid") and has("cwd") and has("kind") and has("procStart") and has("sessionId")' "$f" >/dev/null 2>&1 || {
+      echo "Warnung: $f hat kein Feld kind/procStart/sessionId mehr. Die Ordner-Sperre sieht Sitzungen nicht."
+      return 0
+    }
+  done
+}
+liste() {
+  local out
+  out=$(zeilen)
+  case ${1:-} in
+  --kurz) [[ -z $out ]] || awk -F'\t' '{print $2 " · " $3 " · " $4}' <<<"$out" ;;
+  *)
+    if [[ -z $out ]]; then echo "Keine Sitzungen."; else awk -F'\t' '{printf "%-28s %-10s %-7s %s\n", $2, $3, $4, $5}' <<<"$out"; fi
+    selbstcheck
+    ;;
+  esac
+}
+zeile() { # 2 arbeiten · 1 wartet · 1 fragt (red with --tmux when someone asks)
+  local out w line="" n
+  out=$(zeilen | cut -f3 | sed 's/ ✉$//')
+  for w in arbeitet:arbeiten wartet:warten fragt:fragen fertig:fertig; do
+    n=$(grep -cx "${w%%:*}" <<<"$out") || true
+    ((n)) || continue
+    if ((n == 1)); then w=${w%%:*}; else w=${w#*:}; fi
+    [[ $w =~ ^frag && ${1:-} == --tmux ]] && w="$w#[default]" && n="#[fg=red]$n"
+    line+="$n $w · "
+  done
+  printf '%s' "${line% · }"
+  [[ -z $line ]] || echo
+}
+
 case ${1:-} in
 _lauf)
   [[ $# == 2 ]] || die "Aufruf: arbeit _lauf NAME"
   lauf "$2"
   ;;
+liste) liste "${2:-}" ;;
+zeile) zeile "${2:-}" ;;
 "") die "Aufruf: arbeit PROJEKT [\"Auftrag\"] (arbeit --hilfe)" ;;
 -*) die "unbekannt: $1 (arbeit --hilfe)" ;;
 *)
