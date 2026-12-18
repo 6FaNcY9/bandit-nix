@@ -39,9 +39,13 @@ in {
       extraConfig =
         builtins.readFile ../../shared/tmux.conf
         + ''
-          # a fixed key hint instead of hover tips (a terminal has none)
-          set -g status-right-length 90
-          set -g status-right "Alt+hjkl Bereich · Alt+←/→ Fenster · Super+h alle Tasten · %H:%M "
+          # left: session name + branch of the pane's folder; right: what the arbeit sessions do (red when one asks),
+          # then a fixed key hint instead of hover tips (a terminal has none). #{q:} quotes the path for the shell.
+          set -g status-interval 5
+          set -g status-left-length 40
+          set -g status-left "#S #(git -C #{q:pane_current_path} branch --show-current 2>/dev/null) "
+          set -g status-right-length 120
+          set -g status-right "#(arbeit zeile --tmux 2>/dev/null)Alt+s Sitzungen · Alt+0 HEAD · Super+h alle Tasten · %H:%M "
           # divider line over the full width, no arrows marking the active pane
           set -g pane-border-indicators off
           # plain line on top of each pane; Claude's HUD sits in Claude's own status row (owner 2026-12-17)

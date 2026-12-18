@@ -82,7 +82,7 @@ in {
         '';
       };
 
-      # ─── Cockpit (Mod+C): one kitty on tmux session "sicht" with a plain zsh; ccraw there adds Claude above
+      # ─── Cockpit (fallback by hand; Mod+C is arbeit head since 2026-12-18): one kitty on tmux session "sicht" with a plain zsh; ccraw there adds Claude above
       # and keeps the shell below for zeig (zeig types into its {bottom} pane) ───
       ".local/bin/cockpit" = {
         executable = true;

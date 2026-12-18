@@ -500,6 +500,7 @@
         test-liefern
         test-aufraeumen
         test-arbeit
+        test-tmux-conf
         test-wie
         test-palette
         test-waybar

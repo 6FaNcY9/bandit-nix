@@ -42,6 +42,7 @@ in {
   test-liefern = scriptTest "liefern" ../tools "bash liefern.test.sh" [];
   test-aufraeumen = scriptTest "aufraeumen" ../tools "bash aufraeumen.test.sh" [];
   test-arbeit = scriptTest "arbeit" ../tools "bash arbeit.test.sh" [];
+  test-tmux-conf = scriptTest "tmux-conf" ../tools "bash tmux-conf.test.sh ${../modules/shared/tmux.conf}" [pkgs.tmux];
   test-wie = scriptTest "wie" ../tools "bash wie.test.sh" [];
   test-palette = scriptTest "palette" ../tools "bash palette.test.sh" [];
   test-waybar = scriptTest "waybar" ../tools "bash waybar.test.sh" [];

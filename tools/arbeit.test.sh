@@ -361,4 +361,56 @@ for bad in a/b .. -x "a b" ""; do
 done
 [[ ! -e $S/a && ! -e $S/-x ]]
 
+
+# ── picker and next (spec 7) ──
+cat >"$t/bin/fzf" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$LOG.fzf-args"
+cat >"$LOG.fzf"
+[[ -n ${PICK:-} ]] || exit 130
+grep -m1 "^$PICK " "$LOG.fzf"
+FAKE
+chmod +x "$t/bin/fzf"
+reset
+for p in alpha beta-repo plain my.proj; do a "$p" >/dev/null; done
+setz alpha zustand arbeitet
+setz beta-repo zustand wartet
+setz plain zustand fragt
+setz my.proj zustand wartet
+# wahl_lists_sorted: fzf gets the lines of liste, need first; a preview of the pane
+: >"$LOG"
+TMUX=x PICK='' a wahl >/dev/null || true
+[[ $(awk '{print $1}' "$LOG.fzf" | paste -sd' ') == "plain beta-repo my.proj alpha" ]] || die "wahl order: $(cat "$LOG.fzf")"
+grep -q -- '--preview' "$LOG.fzf-args"
+# wahl_escape_no_switch
+calls | grep -q '^switch-client' && die "escape switched"
+# wahl_enter_switches_exact
+TMUX=x CLAUDECODE=1 PICK=my.proj a wahl >/dev/null # CLAUDECODE from tmux's env must not block the owner
+calls | grep -qxF 'switch-client -t =my_proj'
+# a Claude delegating never switches the owner's screen
+: >"$LOG"
+TMUX=x CLAUDECODE=1 a alpha "noch einer" >/dev/null
+calls | grep -q '^switch-client' && die "delegation switched the screen"
+# the preview shows the last lines of that session's Claude pane
+[[ $(a _vorschau my.proj) == "pane text" ]] && calls | grep -q '^capture-pane -p -t %4'
+# next_waiting_cycles: fragt/wartet in need order, wraps, a client given by the key binding
+: >"$LOG"
+CURSESSION=plain ARBEIT_CLIENT=/dev/pts/9 a naechste
+calls | grep -qxF 'switch-client -c /dev/pts/9 -t =beta-repo'
+: >"$LOG"
+CURSESSION=my_proj ARBEIT_CLIENT=/dev/pts/9 a naechste
+calls | grep -qxF 'switch-client -c /dev/pts/9 -t =plain' || die "wrap: $(calls)"
+: >"$LOG"
+CURSESSION=alpha ARBEIT_CLIENT=/dev/pts/9 a naechste
+calls | grep -qxF 'switch-client -c /dev/pts/9 -t =plain' || die "from a busy one: $(calls)"
+for p in plain beta-repo my.proj; do setz "$p" zustand arbeitet; done
+: >"$LOG"
+CURSESSION=alpha ARBEIT_CLIENT=/dev/pts/9 a naechste
+calls | grep -q '^switch-client' && die "next with nobody waiting"
+# odd folder names never reach a tmux name or a key binding unescaped
+reset
+mkdir -p "$S/we'ird;x"
+a "we'ird" >/dev/null
+[[ $(sess) == "we_ird_x" ]] || die "odd name: $(sess)"
+
 echo "arbeit: all tests passed"
