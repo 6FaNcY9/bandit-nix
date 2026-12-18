@@ -22,9 +22,9 @@ in {
   stylix =
     stylixTheme
     // {
-      # Laptop default "Pipeline" (owner approved the mini-win mockup, 2026-12-10);
+      # Laptop default "Vino" (owner picked it in the palette vote, 2026-12-18);
       # Signature Dark and Grey Console (mkStylixTheme, still the phone's look) are boot entries.
-      base16Scheme = ../../themes/chinoiserie-midnight.yaml;
+      base16Scheme = ../../themes/vino.yaml;
       targets = {
         gtk.enable = true;
         grub.enable = true;
