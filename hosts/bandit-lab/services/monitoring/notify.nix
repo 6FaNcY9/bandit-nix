@@ -91,7 +91,7 @@ in {
               Type = "oneshot";
               StateDirectory = "grafana-ntfy";
               ExecStart = "${grafanaNotify}/bin/grafana-ntfy";
-              # oneshot has no start limit by default: a hung run would stop every later alert
+              # oneshot has no start timeout by default: a hung run would stop every later alert
               TimeoutStartSec = "2min";
             };
         };
@@ -99,10 +99,11 @@ in {
         ntfy
         // {
           description = "ntfy: %i failed";
-          serviceConfig = ntfyEnv // {
-            ExecStart = "${failureNotify} %i";
-            TimeoutStartSec = "2min";
-          };
+          serviceConfig =
+            ntfyEnv
+            // {
+              ExecStart = "${failureNotify} %i";
+            };
         };
     }
     // lib.genAttrs criticalUnits (_: {unitConfig.OnFailure = "notify-failure@%n.service";});

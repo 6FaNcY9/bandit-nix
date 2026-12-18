@@ -312,6 +312,8 @@ in {
           ExecStart = "${labUpdate}/bin/lab-update apply";
           # A hung fetch or build must not block every later run; SIGTERM runs the rollback trap.
           TimeoutStartSec = "3h";
+          # The rollback trap runs after SIGTERM; the default 90 s would SIGKILL it mid-switch.
+          TimeoutStopSec = "20min";
           User = "root";
           Environment = ["HOME=/root"];
         };
