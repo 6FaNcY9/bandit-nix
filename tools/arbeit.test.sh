@@ -259,4 +259,106 @@ echo '{"pid": 1, "cwd": "/"}' >"$ARBEIT_SESSIONS/1.json"
 out=$(a liste)
 [[ $out == *"Warnung"*"kind"* ]] || die "selfcheck: $out"
 
+
+# ── head, sag, fertig, zu, neu (spec 6) ──
+cat >"$t/bin/bm" <<'FAKE'
+#!/usr/bin/env bash
+{ echo "bm $*"; cat; echo; } >>"$LOG.bm"
+FAKE
+cat >"$t/bin/egress" <<'FAKE'
+#!/usr/bin/env bash
+[[ $1 == */sec/live/* || $1 == */sec/live ]]
+FAKE
+chmod +x "$t/bin/bm" "$t/bin/egress"
+export ARBEIT_EGRESS=$t/bin/egress MEMORY_DEVICE=TestDev
+calls() { awk '/^--call$/{if (c) print c; c=""; next} {c = c (c ? " " : "") $0} END{if (c) print c}' "$LOG"; }
+
+# head_starts_once, head_cwd_home_agent_head
+reset
+a head >/dev/null
+a head >/dev/null
+[[ $(sess) == HEAD && $(calls | grep -c '^new-session') == 1 ]] || die "head: $(sess)"
+calls | grep -q "^new-session .* -c $HOME .*-e ARBEIT_NAME=HEAD "
+a _lauf HEAD
+mapfile -d '' args <"$LOG.claude-args"
+[[ "${args[*]}" == "--agent head --name HEAD --permission-mode auto" ]] || die "head args: ${args[*]}"
+grep -qx ARBEIT_NAME=HEAD "$LOG.claude-env"
+
+# sag_wartet_types_once: literal keys into the exact pane, then Enter; the chat note too
+reset
+a alpha >/dev/null
+setz alpha zustand wartet sid abcdef12345
+: >"$LOG"
+PANECMD=claude ARBEIT_NAME=HEAD a sag alpha $'hallo "du"\nzweite; $(id) Zeile' >/dev/null
+[[ $(calls | grep -c '^send-keys') == 2 ]] || die "sag: $(calls)"
+# shellcheck disable=SC2016 # literal text
+calls | grep -qxF 'send-keys -t %1 -l [HEAD] hallo "du" zweite; $(id) Zeile'
+calls | grep -qxF 'send-keys -t %1 Enter'
+calls | grep -q '^display -p -t %1 #{pane_current_command}$'
+grep -qE '^bm write chat/testdev-abcdef12/[0-9]{8}-[0-9]{6}-HEAD\.md$' "$LOG.bm"
+# sag_arbeitet_types_nothing, sag_fragt_types_nothing: the chat hook delivers it, liste shows ✉
+for z in arbeitet fragt; do
+  setz alpha zustand "$z" zustand_seit $(($(date +%s) - 5))
+  : >"$LOG"
+  PANECMD=claude a sag alpha "später" >/dev/null
+  calls | grep -q '^send-keys' && die "typed in state $z"
+  a liste | grep -q "^alpha .*$z ✉" || die "no ✉ in $z"
+done
+# wartet, but the pane does not run claude: nothing typed
+setz alpha zustand wartet
+: >"$LOG"
+PANECMD=zsh a sag alpha "x" >/dev/null
+calls | grep -q '^send-keys' && die "typed into a shell"
+# sag_no_egress_skips_bm
+mkdir -p "$S/sec/live/eng"
+a eng >/dev/null
+setz eng sid 1234567890
+: >"$LOG.bm"
+PANECMD=claude a sag eng "geheim" >/dev/null
+[[ ! -s $LOG.bm ]] || die "bm for no-egress"
+# sag_unknown_name_exit2
+rc=0; a sag niemand "x" 2>/dev/null || rc=$?
+[[ $rc == 2 ]]
+
+# fertig_sets_state_and_tells_von
+reset
+a head >/dev/null
+setz HEAD sid 99887766554433
+ARBEIT_NAME=HEAD a alpha "tu was" >/dev/null
+[[ $(claim alpha von) == HEAD ]]
+: >"$LOG.bm"
+ARBEIT_NAME=alpha a fertig "Alles erledigt." >/dev/null
+[[ $(claim alpha zustand) == fertig && $(claim alpha ergebnis) == "Alles erledigt." ]]
+grep -qE '^bm write chat/testdev-99887766/[0-9]{8}-[0-9]{6}-alpha\.md$' "$LOG.bm" && grep -q 'Alles erledigt.' "$LOG.bm"
+# fertig_outside_arbeit_session_exit2
+rc=0; a fertig "x" 2>/dev/null || rc=$?
+[[ $rc == 2 ]]
+
+# zu_refuses_while_arbeitet, zu_kills_only_exact_session, claim goes to alt/
+reset
+a alpha >/dev/null
+a alpha "zweites" >/dev/null
+setz alpha zustand arbeitet
+rc=0; echo j | a zu alpha >/dev/null || rc=$?
+[[ $rc == 1 && $(sess) == *alpha* ]]
+setz alpha zustand fertig
+echo n | a zu alpha >/dev/null
+grep -qx alpha "$TS"
+: >"$LOG"
+echo j | a zu alpha >/dev/null
+[[ $(sess) == alpha/zweites ]] && calls | grep -qxF 'kill-session -t =alpha'
+[[ -f $t/state/sitzungen/alt/alpha.json && ! -e $t/state/sitzungen/alpha.json ]]
+
+# neu_creates_git_repo_in_src, neu_refuses_existing, neu_rejects_bad_name
+reset
+a neu frisch >/dev/null
+[[ -d $S/frisch/.git && $(sess) == frisch ]]
+rc=0; a neu frisch >/dev/null 2>&1 || rc=$?
+[[ $rc == 1 ]]
+for bad in a/b .. -x "a b" ""; do
+  rc=0; a neu "$bad" >/dev/null 2>&1 || rc=$?
+  [[ $rc == 2 ]] || die "neu accepted '$bad'"
+done
+[[ ! -e $S/a && ! -e $S/-x ]]
+
 echo "arbeit: all tests passed"
