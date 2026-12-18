@@ -538,23 +538,39 @@ def read_seed(seed):
     return rows
 
 
+def seed_num(v):
+    """Hand-typed seed number: 750, 750,-, 560 €, 49,5; empty is None."""
+    v = v.replace("€", "").strip().removesuffix(",-")
+    return float(v.replace(",", ".")) if v else None
+
+
 def apply_seed(state, seen, seed):
     """Hand-checked listings (SEED_FILE) go on the page without a mail. The seed is authoritative for its URLs:
     every run copies its fields over (so corrections reach the page); text WEG takes the row off the page."""
     seeded = {c[1]: c for c in read_seed(seed)}
     rows = [r for r in load_found(state) if seeded.get(r["url"], ("", "", ""))[2] != "WEG"]
     have = {r["url"]: r for r in rows}
+    bad = []
     for date, url, t, price, area, district, img in seeded.values():
         if t == "WEG":
             continue
-        row = new_row(url, date=date, text=t, price=float(price.replace(",", ".")) if price else None,
-                      area=float(area.replace(",", ".")) if area else None, district=district or None,
+        try:
+            price, area = seed_num(price), seed_num(area)
+        except ValueError:  # one hand-typed row must not stop the mails
+            bad.append(url)
+            continue
+        row = new_row(url, date=date, text=t, price=price, area=area, district=district or None,
                       img=img if img.startswith("https://") else None, source="seed", mailed=False)
         if url in have:
             have[url].update(row)
         else:
             rows.append(row)
     save_found(state, rows)
+    if bad:
+        print(f"seed.tsv: Zahl nicht lesbar, Zeile übersprungen: {' '.join(bad)}", file=sys.stderr)
+        ntfy_once(state / "seed-error", f"seed.tsv: Preis/Fläche nicht lesbar: {' '.join(bad)}")
+    else:
+        (state / "seed-error").unlink(missing_ok=True)
     fresh = [u for u in seeded if u not in seen]
     if fresh:
         with (state / "seen.txt").open("a") as f:
@@ -753,6 +769,14 @@ def selftest():
         seen = set((state / "seen.txt").read_text().split())
         assert check_pages(state, seen, False, get) == ["https://www.moritz-immobilien.at/objekt/2"]
         assert (state / "error-gesiba.at").read_text() == "Seite gesiba.at: weg"
+    # seed: hand-typed "750,-" parses, a row with a broken number is skipped alone (with a warning)
+    with tempfile.TemporaryDirectory() as d:
+        state, seed = Path(d), Path(d) / "seed.tsv"
+        seed.write_text("2026-12-05 05:10\thttps://www.willhaben.at/iad/object?adId=5\tx\t750,-\t49,5\t1120\t\n"
+                        "2026-12-05 05:10\thttps://www.willhaben.at/iad/object?adId=6\ty\tab 700\t40\t1100\t\n")
+        apply_seed(state, set(), seed)
+        assert [(r["url"][-1], r["price"], r["area"]) for r in load_found(state)] == [("5", 750.0, 49.5)], load_found(state)
+        assert "adId=6" in (state / "seed-error").read_text()
     print("selftest ok")
 
 
