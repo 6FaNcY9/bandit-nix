@@ -1,0 +1,270 @@
+# Werkbank: tidy home, one HEAD, one session per folder
+
+Date: 2026-12-18. Author: planner (Fable), owner asleep, full authority given. Assumptions are marked **A1…**.
+Plan: `~/tmp/werkbank/plan.md`. Facts: `~/tmp/werkbank/home-inventar.md`, `~/tmp/werkbank/werkzeuge.md`.
+
+## Kurz (für vino)
+
+- Du brauchst 2 Befehle: `arbeit` (Sitzungen) und `aufraeumen` (Home). Dazu `pult` wie bisher.
+- 4 Tasten in tmux: `Alt+s` Sitzungen, `Alt+0` HEAD, `Alt+z` zurück, `Alt+n` nächste, die auf dich wartet.
+- Idee? In den HEAD-Chat tippen. HEAD startet dafür eine benannte Sitzung im richtigen Ordner.
+- Zwei Sitzungen im selben Ordner gehen nicht mehr: die zweite bekommt einen eigenen Worktree oder darf nicht schreiben.
+- Lose Dateien in `~` wandern von selbst nach `~/Eingang/<Datum>/`. Nichts wird gelöscht. Alles geht zurück.
+
+## 1. Why
+
+- 5 live Claude sessions, all with cwd `/home/vino` (`~/.claude/sessions/*.json`, 2026-12-18). No tool names a session or checks the folder (werkzeuge.md "Lücken").
+- `~` has 224 visible entries, 191 unreferenced; 88 loose scripts, 39 documents, 30 data files (home-inventar.md "Zahlen").
+- The owner loses track of which session does what. He wants one HEAD that delegates, named sessions in tmux, few German commands, one overview.
+
+## 2. Decisions at a glance
+
+| # | Decision | Why |
+|---|---|---|
+| D1 | New tool `arbeit` (bash, bandit-nix `tools/arbeit`) is the only way to start a work session. The name `werkbank` is taken (Mod+W kitty layout, scripts.nix:343). | one entry point |
+| D2 | One Claude session = one tmux session named `<projekt>` or `<projekt>/<wt>`; HEAD is tmux session `HEAD`. One kitty window shows them all. | matches "one task, one worktree, one branch, one tmux session" (R2) |
+| D3 | Lock = live interactive session with the same checkout root. Source: `~/.claude/sessions/*.json` (pid, cwd, kind; already used by session-zahl.sh:10-17) plus `arbeit`'s own claim files. | no new daemon |
+| D4 | Enforcement by hook: SessionStart cannot block (R5), so it flags the session and a PreToolUse hook denies Write/Edit while the other session lives. | only PreToolUse can block |
+| D5 | State (arbeitet / fragt / wartet / fertig / zu) comes from official hooks (UserPromptSubmit, Notification, Stop, SessionEnd), not from the internal `.status` field. | documented interface (R5) |
+| D6 | Registry = small JSON files in `~/.local/state/arbeit/sitzungen/`. Local, works for no-egress projects. `memory-aktiv.sh` keeps writing `aktiv/…` to bm unchanged. | no network needed to list sessions |
+| D7 | Follow-ups: `arbeit sag <name> "text"` writes the existing bm chat and, only when the target is in state `wartet`, wakes it with one line through `tmux send-keys`. | chat hook shows messages only on the next prompt (memory-chat.sh) |
+| D8 | One tool `aufraeumen` does the first cleanup and the daily sweep. Dry run is the default. Manifest TSV + undo for every run. | one mechanism to trust |
+| D9 | Delegated sessions run in `--permission-mode auto`, never with `--dangerously-skip-permissions`. `ccraw` stays untouched for now (owner habit), see 9.3. | unattended + bypass is the worst mix |
+| D10 | No new dependency: no sesh, tmuxinator, zoxide wiring, tmux-resurrect. fzf, flock, jq, tmux are installed. | ~250 lines of bash do the job |
+
+## 3. Home layout
+
+### 3.1 Target top level
+
+| Folder | What goes in | Who writes |
+|---|---|---|
+| `~/src/<repo>` | every project and repo; worktrees only in `~/src/<repo>/.worktrees/<name>` (existing rule) | owner, agents |
+| `~/Ablage/<projekt>/` | reports, handoffs, audits, exports, long outputs of a project: `<JJJJ-MM-TT>-<thema>.md` | agents |
+| `~/Ablage/alt-2026-12/<klasse>/` | everything the first cleanup moves | `aufraeumen` only |
+| `~/Eingang/<JJJJ-MM-TT>/` | loose files the daily sweep found in `~` | `aufraeumen` only |
+| `~/liefern-skripte/` | deploy scripts for `liefern add` (exists, 2 queue entries point into it) | agents |
+| `~/tmp/<thema>/` | scratch, intermediate results (exists, referenced by hooks) | agents |
+| `~/Archive` | old material, 145 GB. Not touched. | owner |
+| `Desktop Documents Downloads Pictures Videos Media` | XDG. Not touched. | owner |
+
+Stays where it is, because referenced or outside this plan: `claude-standard` (outside `~/src`, referenced by settings.json; exception to the "every repo in ~/src" rule stays), `basic-memory`, `bin`, `tools`, `logs`, `cluster`, `pentest`, `loot`, `re`, `nuclei-templates`, `vms`, `AGENTS.md`, `NOTFALL-OHNE-CLAUDE.md` (must stay visible), symlinks `p`, `nixcfg`, `bandit-linux-system`.
+
+Noted only, never moved (≥ 1 GiB or media/VM): `Archive` 148 GB, `Projects` 100 GB, `win-vm` 66 GB, `Switch` 23 GB, `Downloads` 22 GB, `win10-analysis` 21 GB, `Documents` 10 GB, `payload-library` 4.4 GB, `mini-win` 3.8 GB, `pi-small-2026-12-16.img` 3.7 GB, `pentest` 1.6 GB.
+
+For the owner later (not in this plan): `Dokumente` duplicates `Documents`; `beszel-pcs` is an unreferenced git repo in `~` (candidate for `~/src`); `win10-analysis`, `mini-win`, `payload-*`, `llm-test` are large and unreferenced.
+
+### 3.2 Rules for agents (go into `claude-standard/core/AGENTS.md`)
+
+1. Never create a file or folder directly in `~`.
+2. Deploy script: `~/liefern-skripte/<ziel>-<thema>.sh`, then `liefern add`. `liefern` stores the realpath (tools/liefern:56), so the queue keeps working.
+3. Report, handoff, audit, long result: `~/Ablage/<projekt>/<JJJJ-MM-TT>-<thema>.md`. No-egress projects (`~/src/sec/live`, pentest): inside the project folder, `notizen/`.
+4. Scratch: `~/tmp/<thema>/`.
+5. Docs that belong to the code: the repo's `docs/`.
+6. New project: `arbeit neu <name>` (creates `~/src/<name>` with `git init`), then work there.
+7. Project work never runs in `~`. A session in `~` delegates with `arbeit <projekt> "auftrag"`.
+
+Enforced, not only written: `write-path-guard.sh` gets one more rule: Write/Edit of a new non-dot file whose parent is exactly `$HOME` → deny, with the four target folders in the reason. Existing files in `~` stay editable (AGENTS.md etc.). Bash redirects are not caught; the daily sweep catches those.
+
+## 4. Cleanup tool `aufraeumen`
+
+```
+aufraeumen                  dry run: shows what would move, writes plan-<id>.tsv, moves nothing
+aufraeumen --apply          moves, writes <id>.tsv and zurueck-<id>.sh
+aufraeumen zurueck <id>     undoes one run (reverse order, never overwrites)
+aufraeumen --zahl           one line for pult: "Eingang: 12 · lose in ~: 3"
+Options: --tage N (default 3) · --ziel DIR (default ~/Eingang/<today>) · --ordner (also move folders)
+         --inventar FILE (only entries marked "free" there are candidates)
+```
+
+### 4.1 An entry STAYS if any of these is true (first match is the reason in the plan)
+
+1. dotfile, symlink, or not owned by the user;
+2. listed in `~/.config/aufraeumen/bleibt.txt` (seed: every folder of 3.1, every inventory entry whose Referenz is not `free`);
+3. name shorter than 4 characters (false-hit names: `p`, `re`, `tmp`, `bin`, `src`);
+4. name matches `secret|schluessel|key|keyring|token|passw|-pw-|credential|loot|backup|sicher` (case-insensitive) → reason `geheim?`, goes on the "für vino" list. The tool never opens these files;
+5. folder with a `.git` in it (depth ≤ 2);
+6. size ≥ 1 GiB;
+7. younger than N days (file mtime; for folders the newest mtime inside);
+8. referenced: realpath is line 1 of any `*.eintrag` in `liefern/{warten,geparkt,zurueckgestellt}`; or the name is found as a whole word in the reference set (`~/.claude/{hooks,agents,skills,settings.json}` without `.trash` and `synced`, `~/claude-standard`, bandit-nix `origin/main` via `git grep`, `~/.config/systemd/user`, `crontab -l`, `~/.local/bin`, `.zshrc`, `.zshenv`, `~/.config/hypr`); or another top-level loose script or any `~/liefern-skripte/*.sh` names it;
+9. in use: any `/proc/<pid>/cwd` or `/proc/<pid>/fd/*` of the user points to it or into it (same data `lsof` reads; `lsof` is not installed, `wt` does the same at tools/wt:179);
+10. target is on another filesystem, or the target name exists (then suffix `-2`; if still taken, stays);
+11. with `--inventar`: not marked `free` there, or not in the file at all.
+
+Folders move only with `--ordner`. The daily timer never passes it.
+
+### 4.2 Where a moved entry goes
+
+`<ziel>/<klasse>/<name>`; class by extension: `skripte` (.sh .py .bak of those), `patches` (.patch .diff), `berichte` (.md .pdf .html), `daten` (.txt .log .tsv .json, no extension), `pakete` (.zip .tar.* .img .iso), `ordner` (folders). Move = `mv -n` on the same filesystem (a rename; no copy, no data path).
+
+### 4.3 Manifest and undo
+
+- `~/.local/state/aufraeumen/plan-<id>.tsv` (dry run) and `<id>.tsv` (apply): `zeit  status  alt  neu  klasse  bytes  grund`, status `UMZUG` or `BLEIBT`. `<id>` = `JJJJMMTT-HHMMSS`.
+- `zurueck-<id>.sh`: plain `mv -n -- neu alt` lines in reverse order, so undo works without the tool. `aufraeumen zurueck <id>` runs the same logic and reports what could not go back.
+- `~/.local/state/aufraeumen/log`: one line per run.
+
+### 4.4 First cleanup (one time)
+
+1. Dry run: `aufraeumen --inventar ~/tmp/werkbank/home-inventar.md --tage 7 --ordner --ziel ~/Ablage/alt-2026-12`. Result: `~/tmp/werkbank/umzug-plan.tsv` + a 10-line German summary (counts per class, the "geheim?" list, the big ones).
+2. Architect reviews the TSV. Owner says yes.
+3. Same command with `--apply`. Then `ls ~ | wc -l` before/after, `liefern -n` still lists the same entries, spot-check 3 undo lines with a dry `zurueck`.
+
+Expected: about 150 small entries move; everything from 2026-12-11 on stays and is picked up by the daily sweep later.
+
+### 4.5 Daily sweep
+
+- systemd user timer `aufraeumen.timer` (home-manager, bandit-nix), `OnCalendar=daily`, `Persistent=true`, runs `aufraeumen --apply --tage 3`.
+- Files only. Circuit breaker: more than 40 candidates in one run → move nothing, log `ZU VIELE`, pult shows it.
+- `pult` shows one line from `aufraeumen --zahl`. Over 20 files in `~/Eingang`: HEAD offers once to sort them into `~/Ablage/<projekt>/`.
+
+## 5. Launcher `arbeit`
+
+```
+arbeit                          picker (same as Alt+s)
+arbeit <projekt>                jump to the project's session; none there: start one
+arbeit <projekt> "auftrag"      start a session with this task; folder busy: new worktree
+arbeit liste                    all sessions: Name · Zustand · seit · Auftrag  (+ "wild": sessions not started by arbeit)
+arbeit head                     open/jump to HEAD
+arbeit sag <name> "text"        follow-up to a session
+arbeit fertig "satz"            (called by a delegated session) mark done, tell HEAD
+arbeit neu <name>               new project ~/src/<name> (git init), then start there
+arbeit zu <name>                close a finished session (asks; refuses while it works)
+```
+
+### 5.1 Resolve the project
+
+Candidates: `~/src/*/` , `~/src/sec/{re,ctf,live}/*/`, `~/claude-standard`. Exact name wins, then unique prefix, then unique substring. Several hits: fzf when a terminal is there, else exit 2 with the list. No hit: exit 2, hint `arbeit neu`.
+
+### 5.2 Lock
+
+- Key of a folder = `git rev-parse --show-toplevel` (a worktree has its own), else realpath.
+- Busy = a `~/.claude/sessions/*.json` with a live pid (`kill -0` and `procStart` equal to field 22 of `/proc/<pid>/stat`), `kind == "interactive"`, same key; or a claim file younger than 60 s whose tmux session exists (covers the seconds before Claude writes its file).
+- Check and start run under `flock ~/.local/state/arbeit/lock`.
+
+| Situation | What `arbeit` does |
+|---|---|
+| free | start in the main checkout, tmux session `<projekt>` |
+| busy, no auftrag | jump to the running session |
+| busy, auftrag, git repo | `wt new <slug>` (slug: first words of the auftrag, a-z0-9-, ≤ 24 chars, `-2` on clash), start there, tmux session `<projekt>/<slug>` |
+| busy, auftrag, no git | refuse, jump to the running session, print one line why |
+
+### 5.3 Start
+
+- tmux session (exact targets `-t "=name"`, tmux matches prefixes otherwise; `.` and `:` become `_` as in cockpit, scripts.nix:112). Window 1: Claude on top, 8-line shell below (what `ccraw` does today, zsh.nix:215-217; `zeig` uses that pane, tools/zeig:29-37).
+- The auftrag is written to `sitzungen/<name>.auftrag`; the pane runs `arbeit _lauf <name>`, which reads the file and execs Claude with it as one argument. No task text ever passes through a shell command string.
+- Command: the env scrub of `ccraw` (zsh.nix:218) + `claude --name <name> --permission-mode auto [--model opus] "<auftrag>"`. Extra flags from `ARBEIT_CLAUDE_ARGS`.
+- Environment for the session: `ARBEIT_NAME`, `ARBEIT_VON` (who delegated).
+- Claim file `sitzungen/<name>.json`: `name, projekt, ordner, branch, auftrag (200 chars), von, start, zustand, zustand_seit, ergebnis, sid`. File name: `/` → `__`.
+- Client: a kitty window of class `cockpit` exists → `tmux switch-client`; else open one attached to the session.
+- The auftrag text gets a fixed tail: "Wenn du fertig bist: `arbeit fertig "<ein Satz Ergebnis>"`."
+
+### 5.4 Hook `ordner-sperre.sh` (claude-standard)
+
+- SessionStart: finds another live interactive session with the same key (own session excluded by `sessionId`). Found → writes flag `~/.local/state/arbeit/doppelt/<sid>` (content: other pid and name) and prints context: "STOPP. In diesem Ordner arbeitet schon »X«. Ändere hier keine Dateien. Starte `arbeit <projekt> "<auftrag>"` und nenne dem Owner den Namen."
+- cwd is `$HOME`: the same flag for every session except `ARBEIT_NAME=HEAD`. Text: "In ~ arbeitet nur HEAD. Projektarbeit: `arbeit <projekt> "auftrag"`."
+- PreToolUse (Write, Edit, MultiEdit, NotebookEdit): flag exists and the other pid still lives (for `~`: always) → `permissionDecision: deny` with the same sentence. Other session gone → flag removed, allow.
+- Not flagged, never blocked: non-interactive sessions (`claude -p`, timers, bg jobs), subagents (same session id), HEAD.
+- Fails open: any error in the hook → allow. Switch: `~/.config/arbeit/sperre` = `block` (default) | `warn` | `aus`.
+- Limit: Bash writes are not blocked. The lock stops the common case, not a determined session.
+
+### 5.5 "Claude started in ~ with a project task"
+
+It cannot move a running session to another folder in a clean way (the registered cwd stays `~`). So it hands over: the hook text above makes it call `arbeit <projekt> "<auftrag>"` and tell the owner the session name. That is the same one step HEAD uses.
+
+## 6. HEAD and delegation
+
+- `arbeit head`: tmux session `HEAD`, cwd `~`, `claude --agent head --name HEAD`. Agent file `claude-standard/agents/head.md` (Opus, medium, per the existing "main session" rule): you talk, decide, delegate; at most 3 small lookups yourself; never edit project files.
+- Skill `delegier` (`claude-standard/skills/delegier/SKILL.md`): (1) pick the project (`pult`, `ls ~/src`), (2) write the auftrag: goal, paths, check, limits, "report with `arbeit fertig`", (3) `arbeit <projekt> "<auftrag>"`, (4) tell the owner one line: name + `Alt+s`.
+- An idea typed into HEAD ("Idee: …" or plain) → HEAD runs `delegier` at once when the project is clear; unclear → parks it with `idee` as today.
+- List: `arbeit liste`. States:
+
+| Zustand | Set by | Meaning |
+|---|---|---|
+| `arbeitet` | UserPromptSubmit hook | Claude is busy |
+| `fragt` | Notification hook (`permission_prompt`, `elicitation_dialog`, `agent_needs_input`) | needs a click or answer |
+| `wartet` | Stop hook | turn ended, your move |
+| `fertig` | `arbeit fertig "satz"` | task done, sentence stored in `ergebnis` |
+| `zu` | SessionEnd hook, or pid gone | Claude closed, shell remains |
+
+  One hook script `arbeit-zustand.sh` for all four events; exits at once when `ARBEIT_NAME` is empty. It also stores `session_id` as `sid` in the claim file.
+- Follow-up: `arbeit sag <name> "text"` → `bm write chat/<device>-<sid8>/<ts>-<von>.md` (skipped for no-egress folders, lib-egress.sh) and, only in state `wartet`, types `[<von>] <text>` + Enter into the Claude pane. State `arbeitet`/`fragt`: nothing is typed; the chat hook delivers it with the next prompt, and `arbeit liste` shows `✉`.
+- `arbeit fertig`: sets state, writes `chat/<ARBEIT_VON>/…` with the sentence. HEAD sees it before its next prompt (memory-chat.sh).
+- Stale claim (no tmux session): moved to `sitzungen/alt/`, never deleted.
+
+## 7. tmux interface
+
+- Picker `arbeit wahl` in `display-popup -E -w 80% -h 60%`: fzf over `arbeit liste`, sorted `fragt`, `wartet`, `fertig`, `arbeitet`, `zu`; preview = last 15 lines of that session's Claude pane; Enter = switch.
+- Keys without prefix (added to `modules/shared/tmux.conf`; all existing Alt keys stay):
+
+| Key | Does |
+|---|---|
+| `Alt+s` | Sitzungen (picker) |
+| `Alt+0` | HEAD |
+| `Alt+z` | zurück (last session) |
+| `Alt+n` | nächste Sitzung, die `fragt` oder `wartet` |
+
+- Status line (tools.nix:43-44, two-line status stays): left `#S` + branch of the pane's folder; right `arbeit zeile` → `2 arbeiten · 1 wartet · 1 fragt` (red when someone asks), then `Alt+s Sitzungen · Alt+0 HEAD · %H:%M`. Refresh 5 s.
+- `zeig` / `sicht`: no code change. Every `arbeit` session has its own shell pane, and `zeig` already uses the pane below its own Claude (tools/zeig:29-37). The shared session `sicht` remains only as the fallback for a Claude outside tmux.
+- Hyprland: `Mod+C` → `arbeit head`, `Mod+Ctrl+C` → `arbeit` (picker). The `cockpit` script stays installed for one week as fallback, then the owner decides. `Mod+W` werkbank (code view) stays.
+- Tiling: yes, it can shrink to "one full-screen terminal + browser on the next workspace". Nothing in Hyprland has to be removed for that; this plan changes two bindings only.
+
+## 8. Research
+
+Bounded: 4 searches, 6 page fetches. Search results were weak; four sources were fetched directly.
+
+| # | Source | What it says |
+|---|---|---|
+| R1 | https://github.com/joshmedeski/sesh | session manager: connect creates the session, fzf popup picker, "last session" toggle, frecency list, and an agent skill so coding agents start work through it instead of raw tmux |
+| R2 | http://amirahmadzadeh.com/blog/worktrees-tmux-and-parallel-tasks | "One task. One worktree. One branch. One instance. One clean diff." Per task a worktree, a branch and a tmux session; several agents in one folder collide |
+| R3 | https://github.com/x-motemen/ghq | all clones under one root as `host/user/repo`; `list` for pickers; `migrate` moves an existing repo into the layout |
+| R4 | https://fortelabs.com/blog/para/ | organise by actionability: Projects, Areas, Resources, Archives; the system must be simpler than the work |
+| R5 | https://code.claude.com/docs/en/hooks | SessionStart: "No blocking or decision control", context only (also `sessionTitle`); PreToolUse can deny; Notification has `permission_prompt`, `idle_prompt`, `agent_needs_input` |
+| R6 | `claude --help` (2.1.345, local) | `--dangerously-skip-permissions`: "Recommended only for sandboxes with no internet access"; `--permission-mode auto` exists; `--name` sets the session name |
+
+Not found in budget: a citable source for pentest engagement folder templates. The statement in 9.4 about it is from general practice and **unverified**.
+
+## 9. Review of the current setup
+
+### 9.1 Good, keep
+
+- `liefern` (queue, owner runs it), `wt` (one place for worktrees, sweep with archive refs), `zeig` (visible commands, redaction), `pult` (one page), bm notes and chat, `write-path-guard` (prevention before the write), tests next to every tool, everything in Nix.
+- `~/src/scope.md` and the no-egress rules: clear separation of security work.
+
+### 9.2 Redundant
+
+- Three ways to open a work window: `cockpit` (Mod+C), `werkbank` (Mod+W), plain kitty + `ccraw`. After this plan: `arbeit` starts sessions, `werkbank` only shows code, `cockpit` retires.
+- `session-zahl.sh` (warns over 3 sessions) overlaps with the picker and the status line. Keep it; change nothing now.
+- `idee` vs HEAD: both stay. `idee` = park for later, HEAD = do it now.
+- The old spec `docs/specs/2026-12-11-werkbank-design.md` rejected a tmux-only layout; the owner now asks for tmux. This spec replaces that point only.
+
+### 9.3 Risky
+
+- `ccraw` = `claude --dangerously-skip-permissions` on the host as the daily default (zsh.nix:218). It skips every prompt including the `ask` rules; only hooks and deny rules remain. A prompt injection from a web page or tool result then runs as vino with tailnet, SSH agent and the liefern queue in reach. The CLI itself recommends it only for sandboxes without internet (R6). Proposal: `arbeit` uses `auto`; keep `ccraw` for lab VMs; let the owner decide after a week whether `ccraw` loses the flag. Not changed in this plan.
+- `arbeit sag` types into a pane. Guard: state `wartet` only, exact tmux target, pane command is `claude`. Needs architect review.
+- A hook that can deny all writes (`ordner-sperre`) can lock the owner out of work when wrong. Guard: fails open, switch file, never for HEAD.
+- Local bandit-nix checkout is 206 commits behind with uncommitted changes: all work in worktrees from `origin/main`.
+
+### 9.4 Top 5 to adopt
+
+1. One task = one worktree = one branch = one tmux session = one agent (R2). → `arbeit` + lock.
+2. A session manager with a popup picker and a "last session" key, and agents that start work through it (R1). → `arbeit wahl`, `Alt+s`/`Alt+z`, skill `delegier`.
+3. One root for all code, predictable paths (R3). → `~/src/<repo>` flat; host/org nesting is not worth it for one owner with ~37 repos.
+4. Organise by actionability with an archive and an inbox (R4). → `src` / `Ablage/<projekt>` / `Archive` / `Eingang`.
+5. Permission bypass only in sandboxes; enforce rules with hooks that can really block (R5, R6). → `auto` mode, PreToolUse lock.
+
+Unverified addition: pentesters keep one folder per engagement with scope, notes, scans, loot and report inside, tools outside. The owner's `~/src/sec/{re,ctf,live}` + `scope.md` + loot rules already do this.
+
+## 10. Assumptions
+
+- **A1** `~/.claude/sessions/*.json` keeps `pid`, `cwd`, `kind`, `sessionId`, `procStart`. Internal format; `arbeit` self-checks the fields and `pult` warns when they are gone.
+- **A2** `claude -p` and background jobs have `kind != "interactive"`. Verified in plan task 4, step 1, before the hook is written.
+- **A3** `ARBEIT_NAME` set in the tmux session reaches Claude's hooks (hooks inherit Claude's environment).
+- **A4** `Alt+s`, `Alt+0`, `Alt+z`, `Alt+n` are free in Claude Code and kitty. Checked in plan task 7.
+- **A5** kitty class `cockpit` can be reused for the one terminal window.
+- **A6** HEAD runs on Opus; delegated sessions on Opus (as `ccraw` today).
+- **A7** Blocking Write/Edit for every non-HEAD session in `~` is what the owner wants. One-line switch to `warn`.
+- **A8** `~/Ablage` and `~/Eingang` are acceptable names and are on the same filesystem as `~` (`/home`, checked).
+- **A9** Files younger than 7 days stay in the first cleanup, because live sessions still use them.
+
+## 11. Not built (on purpose)
+
+sesh/tmuxinator/zoxide, tmux-resurrect, per-project pane layouts, desktop notifications, moving referenced folders, changing `ccraw`, removing `cockpit`, sorting `~/Ablage/alt-2026-12` by project, a `liefern` change (scripts in `~/liefern-skripte` stay after delivery; the folder is listed by `aufraeumen --zahl` when it passes 40 files).
