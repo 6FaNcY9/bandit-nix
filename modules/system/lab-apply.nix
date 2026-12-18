@@ -11,6 +11,17 @@
   dir = "/var/lib/lab-apply";
   labApply = pkgs.writeShellScriptBin "lab-apply" ''
     set -euo pipefail
+    if [[ $# -eq 1 && $1 =~ ^(--hilfe|hilfe|-h|--help)$ ]]; then
+      cat <<'EOF'
+    lab-apply – spielt den signierten main jetzt auf bandit-lab ein.
+
+      lab-apply   fragt nach deinem Finger (oder Passwort), dann läuft das Update auf dem Lab
+
+    Es spielt nur ein, was du signiert nach main geschoben hast. Sonst kommt es von selbst in einer Stunde.
+    Beispiel: lab-apply
+    EOF
+      exit 0
+    fi
     [[ $# -eq 0 ]] || { echo "usage: lab-apply   (deploys the signed main to bandit-lab now)" >&2; exit 2; }
     [[ $EUID -eq 0 ]] || exec /run/wrappers/bin/sudo "$0"
     exec ${pkgs.openssh}/bin/ssh -i ${dir}/key -o IdentitiesOnly=yes -o BatchMode=yes \

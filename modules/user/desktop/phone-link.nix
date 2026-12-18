@@ -11,6 +11,18 @@
   # `handy`: the phone's screen as a window, over the tailnet (LAN fallback).
   # handy2 greps the adb and scrcpy store paths out of this script: keep both literal.
   handy = pkgs.writeShellScriptBin "handy" ''
+    if [[ $# -eq 1 && $1 =~ ^(--hilfe|hilfe|-h|--help)$ ]]; then
+      cat <<'EOF'
+    handy – zeigt den Bildschirm vom Handy als Fenster (scrcpy).
+
+      handy                  verbindet übers Tailnet, sonst übers WLAN
+      HANDY_DPI=300 handy    kleinere Schrift am Handy, nur solange das Fenster offen ist
+
+    Geht nicht? Am Handy "USB-Debugging erlauben" antippen oder einmal per USB: adb tcpip 5555
+    Beispiel: handy
+    EOF
+      exit 0
+    fi
     adb=${pkgs.android-tools}/bin/adb
     # adb connect exits 0 even on failure: trust only get-state
     up() { out=$(timeout 5 $adb connect "$1" 2>&1); st=$(timeout 5 $adb -s "$1" get-state 2>&1); [ "$st" = device ]; }
