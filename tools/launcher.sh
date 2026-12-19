@@ -8,7 +8,7 @@ set -euo pipefail
 PATH=$PATH:$HOME/.local/bin # Hyprland's PATH lacks it; appended so Nix inputs and test stubs win
 
 if [[ -z ${ROFI_RETV:-} ]]; then
-  exec rofi -show drun -modi "drun,werkzeuge:$0" -theme "${LAUNCHER_THEME:-retro-launcher}" -no-show-icons
+  exec rofi -show drun -modi "drun,werkzeuge:$0" -theme "${LAUNCHER_THEME:-retro-launcher}"
 fi
 
 run() { setsid -f "$@" >/dev/null 2>&1 </dev/null; } # detach, so rofi can close

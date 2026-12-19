@@ -1,5 +1,6 @@
 {
   config,
+  lib,
   pkgs,
   ...
 }: let
@@ -73,7 +74,7 @@ in {
   };
 
   # Super+D launcher (launcher.nix): terminal feel in the Stylix mono font, `>` prompt,
-  # uppercase tabs (Tab switches APPS / WERKZEUGE), rounded frame, compact rows, no icons.
+  # uppercase tabs (Tab switches APPS / WERKZEUGE), rounded frame, compact rows, app icons (GTK icon theme).
   xdg.configFile."rofi/themes/retro-launcher.rasi".text =
     menuTheme {
       accent = focus;
@@ -119,6 +120,8 @@ in {
       inherit font;
       modi = "drun,run,window";
       show-icons = true;
+      # rofi wants the theme's folder name ("Gruvbox-Plus-Dark"), not the GTK display name.
+      icon-theme = lib.replaceStrings [" "] ["-"] config.gtk.gtk3.extraConfig.gtk-icon-theme-name;
       drun-display-format = "{name}";
       display-drun = "❯";
       display-run = " run";
