@@ -1,5 +1,6 @@
 {
   config,
+  lib,
   pkgs,
   ...
 }: let
@@ -13,6 +14,23 @@
       <value>${value}</value>
     </item>
   '';
+
+  fuse = path: name: value: ''
+    <item oor:path="${path}"><prop oor:name="${name}" oor:op="fuse"><value>${value}</value></prop></item>
+  '';
+
+  # Calc/Writer look: "Tabbed" notebookbar, dark, Sifr icons, document colours from Stylix.
+  # The notebookbar is picked by its .ui file: Application['X']/Active must equal the mode's CommandArg.
+  toolbarMode = "/org.openoffice.Office.UI.ToolbarMode";
+  tabbed = app: ''
+    ${fuse toolbarMode "Active${app}" "notebookbar.ui"}
+    ${fuse "${toolbarMode}/Applications/org.openoffice.Office.UI.ToolbarMode:Application['${app}']" "Active" "notebookbar.ui"}
+  '';
+  c = config.lib.stylix.colors;
+  # Colour scheme values are decimal ints of 0xRRGGBB.
+  schemeColor = entry: hex:
+    fuse "/org.openoffice.Office.UI/ColorScheme/ColorSchemes/org.openoffice.Office.UI:ColorScheme['Bandit']/${entry}" "Color"
+    (toString (lib.fromHexString (lib.removePrefix "#" hex)));
 in {
   # Home Manager has no programs.libreoffice module — the previous version of
   # this file declared one anyway (dead code) and, worse, the file was never
@@ -75,6 +93,28 @@ in {
         ${ooxmlDefault "com.sun.star.text.TextDocument" "writer8"}
         ${ooxmlDefault "com.sun.star.sheet.SpreadsheetDocument" "Calc MS Excel 2007 XML"}
         ${ooxmlDefault "com.sun.star.presentation.PresentationDocument" "Impress MS PowerPoint 2007 XML"}
+
+        <!-- Calm UI (owner picked variant A, 2026-12-19): tabbed bar, dark, monochrome icons. -->
+        ${tabbed "Calc"}
+        ${tabbed "Writer"}
+        ${fuse "/org.openoffice.Office.Common/Misc" "SymbolStyle" "sifr_dark"}
+        ${fuse "/org.openoffice.Office.Common/Misc" "ShowTipOfTheDay" "false"}
+        ${fuse "/org.openoffice.Office.Common/Appearance" "ApplicationAppearance" "2"}
+        ${fuse "/org.openoffice.Office.Common/Appearance" "UseOnlyWhiteDocBackground" "false"}
+        ${fuse "/org.openoffice.Office.UI/ColorScheme" "CurrentColorScheme" "Bandit"}
+        ${schemeColor "DocColor" c.base00}
+        ${schemeColor "AppBackground" c.base01}
+        ${schemeColor "DocBoundaries" c.base02}
+        ${schemeColor "FontColor" c.base05}
+        ${schemeColor "CalcGrid" c.base02}
+        ${schemeColor "CalcCellFocus" config.look.focus}
+        ${schemeColor "CalcPageBreak" c.base03}
+        ${schemeColor "CalcNotesBackground" c.base02}
+        ${schemeColor "CalcValue" c.base0D}
+        ${schemeColor "CalcText" c.base05}
+        ${schemeColor "CalcFormula" c.base0B}
+        ${schemeColor "CalcReference" c.base0A}
+        ${schemeColor "Links" c.base0D}
       </oor:items>
     '';
   };
