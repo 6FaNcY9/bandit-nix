@@ -70,7 +70,7 @@ if [[ -n $vpn ]]; then row "waybar-target copy vpn" Hacken "VPN-IP kopieren" "$(
 if [[ -n $target ]]; then row "pt target clear" Hacken "Ziel entfernen"; fi
 sw "waybar-stream toggle" Stream "$stream"
 sw "makoctl mode -t dnd" Ruhe "$dnd"
-row "rofi -show drun" Menüs Programme Super+D
+row launcher Menüs Programme Super+D
 row keybinds-menu Menüs Tasten Super+H
 row net-menu Menüs Netz
 row clip Menüs Ablage Super+Shift+V

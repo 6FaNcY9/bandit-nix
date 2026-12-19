@@ -503,6 +503,7 @@
         test-tmux-conf
         test-wie
         test-palette
+        test-launcher
         test-waybar
         test-bnet
         test-auslagern

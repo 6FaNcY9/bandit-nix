@@ -10,6 +10,7 @@ lage-zeile        Teil von lage und der Leiste
 mc-keys           Menü (Taste)
 net-menu          Menü (Taste)
 palette           Menü (Taste)
+launcher          Menü (Taste Super+D)
 powermenu         Menü (Taste)
 waybar-*          Leiste oben
 rust-analyzer     Editor-Werkzeug

@@ -45,6 +45,7 @@ in {
   test-tmux-conf = scriptTest "tmux-conf" ../tools "bash tmux-conf.test.sh ${../modules/shared/tmux.conf}" [pkgs.tmux];
   test-wie = scriptTest "wie" ../tools "bash wie.test.sh" [];
   test-palette = scriptTest "palette" ../tools "bash palette.test.sh" [];
+  test-launcher = scriptTest "launcher" ../tools "bash launcher.test.sh" [];
   test-waybar = scriptTest "waybar" ../tools "bash waybar.test.sh" [];
   test-bnet = scriptTest "bnet" ../tools/bnet "sh test_bnet.sh" [];
   test-auslagern = scriptTest "auslagern" ../tools/auslagern "sh test_auslagern.sh" [pkgs.gnutar];

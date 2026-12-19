@@ -72,6 +72,29 @@ in {
     placeholder = "Wort tippen …";
   };
 
+  # Super+D launcher (launcher.nix): terminal feel in the Stylix mono font, `>` prompt,
+  # uppercase tabs (Tab switches APPS / WERKZEUGE), rounded frame, compact rows, no icons.
+  xdg.configFile."rofi/themes/retro-launcher.rasi".text =
+    menuTheme {
+      accent = focus;
+      width = "36em";
+      lines = 12;
+      placeholder = "_";
+    }
+    + ''
+      * { font: "${config.stylix.fonts.monospace.name} ${toString config.stylix.fonts.sizes.popups}"; }
+      window { border: 2px; border-radius: 10px; location: center; anchor: center; }
+      mainbox { children: [ mode-switcher, inputbar, listview ]; }
+      mode-switcher { padding: 6px 10px 0; spacing: 2px; background-color: ${bg1}; border: 0 0 1px 0; border-color: ${bg2}; }
+      button { padding: 3px 10px; text-color: ${colors.base04}; text-transform: uppercase; border: 0 0 2px 0; border-color: transparent; }
+      button selected { text-color: ${config.look.focusText}; border-color: ${focus}; }
+      inputbar { padding: 8px 14px; children: [ textbox-prompt-colon, entry ]; }
+      textbox-prompt-colon { expand: false; str: ">"; text-color: ${config.look.focusText}; }
+      listview { padding: 4px; }
+      element { padding: 3px 10px; }
+      element-text { highlight: bold underline ${text.base0A}; }
+    '';
+
   # Power menu: narrow, red frame as a warning, no search field.
   xdg.configFile."rofi/themes/retro-power.rasi".text =
     menuTheme {
