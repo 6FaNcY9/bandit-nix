@@ -40,7 +40,7 @@ nix=${AUFRAEUMEN_NIX:-$H/src/bandit-nix}
 fest=(src Ablage Eingang liefern-skripte tmp Archive Desktop Documents Downloads Pictures Videos Music Media Public Templates
   claude-standard basic-memory bin tools logs cluster pentest loot re nuclei-templates vms AGENTS.md NOTFALL-OHNE-CLAUDE.md
   p nixcfg bandit-linux-system)
-GEHEIM='secret|schluessel|key|keyring|token|passw|-pw-|credential|loot|backup|sicher'
+GEHEIM='secret|schluessel|key|keyring|token|passw|-pw-|credential|loot|backup|sicher|\.pem|kdbx|\.age|id_|wallet|\.conf'
 GIB=1073741824
 LIMIT=40
 

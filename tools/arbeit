@@ -93,7 +93,7 @@ live_sessions() {
   local f
   for f in "$sessions"/*.json; do
     [[ -f $f ]] || continue
-    jq -r 'select(.kind == "interactive") | [.pid, .procStart, .sessionId, .cwd] | @tsv' "$f" 2>/dev/null
+    jq -r 'select(.kind == "interactive" and ((.entrypoint // "cli") | startswith("sdk") | not)) | [.pid, .procStart, .sessionId, .cwd] | @tsv' "$f" 2>/dev/null
   done | while IFS=$'\t' read -r pid ps sid cwd; do
     lebt "$pid" "$ps" && printf '%s\t%s\t%s\n' "$pid" "$sid" "$cwd"
   done
@@ -226,7 +226,7 @@ projekt() { # projekt QUERY [AUFTRAG]
   hit=$(aufloesen "$q")
   name=${hit%%$'\t'*} dir=${hit#*$'\t'}
   exec 9>"$state/lock"
-  flock 9
+  flock -w 10 9 || die "Sperre seit 10 s belegt – anderes arbeit läuft"
   main=$(schluessel "$dir")
   if ! busy=$(belegt "$main") && ! has "$(tname "$name")"; then
     starten "$name" "$name" "$dir" "$auftrag"
@@ -365,7 +365,7 @@ ablegen() { # move a claim to alt/ (never deleted); explicit suffixes, so "my" n
 }
 kopf() {
   exec 9>"$state/lock"
-  flock 9
+  flock -w 10 9 || die "Sperre seit 10 s belegt – anderes arbeit läuft"
   if has HEAD; then
     exec 9>&-
     zeigen HEAD

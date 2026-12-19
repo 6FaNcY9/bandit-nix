@@ -68,8 +68,8 @@ live() {
   pids+=("$p")
   local ps
   ps=$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$p/stat")
-  jq -n --argjson pid "$p" --arg ps "${4:-$ps}" --arg cwd "$2" --arg k "${3:-interactive}" --arg sid "sid-$1-0000" \
-    '{pid: $pid, procStart: $ps, sessionId: $sid, cwd: $cwd, kind: $k}' >"$ARBEIT_SESSIONS/$p.json"
+  jq -n --argjson pid "$p" --arg ps "${4:-$ps}" --arg cwd "$2" --arg k "${3:-interactive}" --arg sid "sid-$1-0000" --arg ep "${5:-cli}" \
+    '{pid: $pid, procStart: $ps, sessionId: $sid, cwd: $cwd, kind: $k, entrypoint: $ep}' >"$ARBEIT_SESSIONS/$p.json"
 }
 sess() { [[ -f $TS ]] && cat "$TS"; true; }
 claim() { jq -r ".$2" "$t/state/sitzungen/${1//\//__}.json"; }
@@ -251,6 +251,9 @@ a liste >/dev/null
 # wild_sessions_listed: a live interactive session without a claim, with its folder
 live wild1 "$S/beta-repo/sub"
 a liste | grep -E "^wild +- +- +$S/beta-repo/sub$" >/dev/null || die "wild: $(a liste)"
+# sdk_run_not_wild: `claude -p` writes kind interactive + entrypoint sdk-cli; it never makes a folder busy
+live sdk1 "$S/beta-repo/sdk" interactive "" sdk-cli
+! a liste | grep -qF "$S/beta-repo/sdk" || die "sdk run listed: $(a liste)"
 # empty: zeile prints nothing; liste says so
 reset
 [[ -z $(a zeile) && $(a liste) == "Keine Sitzungen." ]]
