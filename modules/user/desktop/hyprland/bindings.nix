@@ -122,7 +122,6 @@
     (execBinding "${mod} + SHIFT + e" "${pkgs.thunderbird}/bin/thunderbird" "open Thunderbird")
     (execBinding "${mod} + SHIFT + f" "${pkgs.pcmanfm}/bin/pcmanfm" "open file manager")
     (execBinding "${mod} + d" "~/.local/bin/launcher" "app launcher (rofi retro, Tab: werkzeuge)")
-    (execBinding "${mod} + CTRL + d" "${config.programs.vicinae.package}/bin/vicinae toggle" "app launcher (vicinae, to compare)")
     (execBinding "${mod} + o" "${config.programs.rofi.package}/bin/rofi -show window" "window switcher (all open windows)")
     (execBinding "${mod} + SPACE" "~/.local/bin/palette" "command palette")
     (execBinding "${mod} + SHIFT + v" "${pkgs.cliphist}/bin/cliphist list | ${config.programs.rofi.package}/bin/rofi -dmenu | ${pkgs.cliphist}/bin/cliphist decode | ${pkgs.wl-clipboard}/bin/wl-copy" "clipboard history picker")

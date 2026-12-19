@@ -8,7 +8,6 @@
     ./mako.nix
     ./rofi-wayland.nix
     ./launcher.nix
-    ./vicinae.nix
     ./firefox
     ./librewolf.nix
     ./thunderbird.nix
