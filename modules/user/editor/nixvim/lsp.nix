@@ -17,6 +17,7 @@
       bashls.enable = true;
       lua_ls.enable = true;
       ts_ls.enable = true;
+      marksman.enable = true;
     };
   };
 }

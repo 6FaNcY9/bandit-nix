@@ -16,6 +16,8 @@
     defaultEditor = true;
     viAlias = true;
     vimAlias = true;
+    # claudecode uses the installed `claude` (native installer), not a second copy from nixpkgs.
+    dependencies.claude-code.enable = false;
     nixpkgs = {
       source = inputs.nixpkgs;
       # Same predicate as modules/system/core.nix; nixvim evaluates its own nixpkgs.

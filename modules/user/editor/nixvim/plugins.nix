@@ -32,6 +32,16 @@ _: {
       settings = {
         preset = "modern";
         delay = 300;
+        spec = [
+          {
+            __unkeyed-1 = "<leader>g";
+            group = "Git";
+          }
+          {
+            __unkeyed-1 = "<leader>c";
+            group = "Claude";
+          }
+        ];
       };
     };
 
@@ -82,6 +92,35 @@ _: {
 
     # Git signs in gutter
     gitsigns.enable = true;
+
+    # File tree on the left (Oil stays for editing folders as text)
+    neo-tree = {
+      enable = true;
+      settings = {
+        close_if_last_window = true;
+        filesystem = {
+          follow_current_file.enabled = true;
+          use_libuv_file_watcher = true; # shows files Claude creates
+          filtered_items.visible = true;
+        };
+      };
+    };
+
+    # Terminal in a floating window, toggled with Ctrl+T
+    toggleterm = {
+      enable = true;
+      settings = {
+        direction = "float";
+        float_opts.border = "rounded";
+      };
+    };
+
+    # Claude Code bridge (coder/claudecode.nvim): same protocol as the VS Code extension,
+    # Claude's diffs open in nvim, selections go to Claude. Local websocket only.
+    claudecode = {
+      enable = true;
+      settings.terminal.split_width_percentage = 0.4;
+    };
 
     # Icons
     web-devicons.enable = true;
