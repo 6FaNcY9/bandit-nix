@@ -34,6 +34,9 @@
       pkgs.bitwarden-cli
       pkgs.gruvbox-plus-icons
       pkgs.brave
+      # Google Gemini CLI. `-bin` is the prebuilt release (newer than the
+      # source-built gemini-cli); key via GEMINI_API_KEY or `gemini` Google login.
+      pkgs.gemini-cli-bin
     ];
   };
 }
