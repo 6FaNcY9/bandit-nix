@@ -190,6 +190,11 @@ def main():
     cmd = argv[0]
     args_rest = argv[1:]
 
+    if cmd in ("read", "write", "context") and len(args_rest) < 1:
+        sys.exit("bm: %s needs a note" % cmd)
+    if cmd == "edit" and len(args_rest) < 2:
+        sys.exit("bm: edit needs a note and a command")
+
     if cmd == "tools":
         res = rpc("tools/list", {})
         for t in res["result"]["tools"]:
