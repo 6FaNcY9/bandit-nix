@@ -19,6 +19,15 @@
     pkgs.biome
   ];
 
-  # Make npm-global bins (e.g. from npm install -g) available in PATH
-  home.sessionPath = ["${config.xdg.dataHome}/npm-global/bin"];
+  # pnpm's own installer (get.pnpm.io) appends a PATH block to .zshrc, which
+  # Home Manager owns and replaces on the next switch. Own the entry here so it
+  # survives. sessionPath comes before the profile, so a standalone pnpm wins;
+  # pkgs.pnpm above stays as the fallback on hosts without one.
+  home.sessionVariables.PNPM_HOME = "${config.xdg.dataHome}/pnpm";
+
+  home.sessionPath = [
+    # Make npm-global bins (e.g. from npm install -g) available in PATH
+    "${config.xdg.dataHome}/npm-global/bin"
+    "${config.xdg.dataHome}/pnpm/bin"
+  ];
 }
