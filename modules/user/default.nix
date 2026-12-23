@@ -21,6 +21,7 @@
     ./terminal
     ./node.nix
     ./deepseek.nix
+    ./claude-rw.nix
   ];
 
   home = {
