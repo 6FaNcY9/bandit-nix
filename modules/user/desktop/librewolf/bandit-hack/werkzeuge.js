@@ -43,8 +43,11 @@ function base64Schreiben(text) {
 
 function hexBytes(text) {
   // Accepts "48 65", "48:65", "0x48,0x65" and "\x48\x65".
-  const rein = text.replace(/0x|\\x|[\s:,]/gi, "");
-  if (rein.length % 2 || !/^[0-9a-f]*$/i.test(rein)) throw new Error("Das ist kein gültiges Hex.");
+  const gruppen = text.split(/0x|\\x|[\s:,]/i).filter(Boolean);
+  if (!gruppen.every((g) => /^[0-9a-f]+$/i.test(g))) throw new Error("Das ist kein gültiges Hex.");
+  // Joining "4:8" would silently make the one byte 48.
+  if (gruppen.some((g) => g.length % 2)) throw new Error("Jedes Byte braucht zwei Stellen: 04 statt 4.");
+  const rein = gruppen.join("");
   return Uint8Array.from(rein.match(/../g) ?? [], (paar) => parseInt(paar, 16));
 }
 
@@ -71,8 +74,9 @@ const jwtZeiten = {iat: "ausgestellt", nbf: "gültig ab", exp: "läuft ab"};
 
 function jwtTeil(teil, was) {
   try {
-    const wert = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(base64Bytes(teil)));
-    if (wert && typeof wert === "object") return wert;
+    const roh = new TextDecoder("utf-8", {fatal: true}).decode(base64Bytes(teil));
+    const wert = JSON.parse(roh);
+    if (wert && typeof wert === "object") return [wert, roh];
   } catch {
     // same message for bad Base64, bad UTF-8 and bad JSON
   }
@@ -83,8 +87,8 @@ export function jwtLesen(text, jetzt = Date.now()) {
   const teile = text.trim().replace(/^Bearer\s+/i, "").split(".");
   if (teile.length === 5) throw new Error("Das ist ein verschlüsseltes Token (JWE). Ohne Schlüssel nicht lesbar.");
   if (teile.length !== 3) throw new Error("Ein JWT hat drei Teile mit Punkten dazwischen: aaa.bbb.ccc");
-  const kopf = jwtTeil(teile[0], "Header");
-  const inhalt = jwtTeil(teile[1], "Payload");
+  const [kopf, kopfRoh] = jwtTeil(teile[0], "Header");
+  const [inhalt, inhaltRoh] = jwtTeil(teile[1], "Payload");
   const zeiten = Object.entries(jwtZeiten)
     .filter(([feld]) => feld in inhalt)
     .map(([feld, wort]) => {
@@ -98,6 +102,8 @@ export function jwtLesen(text, jetzt = Date.now()) {
     `Header:\n${JSON.stringify(kopf, null, 2)}`,
     `Payload:\n${JSON.stringify(inhalt, null, 2)}`,
     ...(zeiten.length ? [zeiten.join("\n")] : []),
+    // JSON.parse rounds big numbers, turns 1.0 into 1 and keeps only the last of two equal keys.
+    `Roh, genau so steht es im Token:\n${kopfRoh}\n${inhaltRoh}`,
     `Signatur-Teil: ${teile[2] || "(leer)"}`,
   ].join("\n\n");
 }

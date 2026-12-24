@@ -31,12 +31,13 @@ test("known values", () => {
   assert.equal(lauf("URL schreiben", "a b&c=1/ü"), "a%20b%26c%3D1%2F%C3%BC");
   assert.equal(lauf("Hex lesen", "0x48, 0x69"), "Hi");
   assert.equal(lauf("Hex lesen", "\\x48\\x69"), "Hi");
+  assert.equal(lauf("Hex lesen", "4869 48:69\n"), "HiHi");
   assert.equal(lauf("HTML schreiben", `<a href="x">'&`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;");
   assert.equal(lauf("HTML lesen", "&lt;&#60;&#x3C;&amp;lt; &unbekannt; &#x110000;"), "<<<&lt; &unbekannt; &#x110000;");
 });
 
 test("bad input gives a German sentence", () => {
-  for (const [name, text] of [["Base64 lesen", "a*b"], ["Base64 lesen", "abcde"], ["URL lesen", "%zz"], ["Hex lesen", "abc"], ["JWT lesen", "a.b"], ["JWT lesen", "a.b.c.d.e"], ["JWT lesen", "e30.bm8.x"]]) {
+  for (const [name, text] of [["Base64 lesen", "a*b"], ["Base64 lesen", "abcde"], ["URL lesen", "%zz"], ["Hex lesen", "abc"], ["Hex lesen", "0x4, 0x8"], ["Hex lesen", "4:8"], ["Hex lesen", "zz"], ["JWT lesen", "a.b"], ["JWT lesen", "a.b.c.d.e"], ["JWT lesen", "e30.bm8.x"]]) {
     assert.throws(() => lauf(name, text), Error, `${name} ${text}`);
   }
 });
@@ -49,6 +50,9 @@ test("JWT: header, payload, dates, and the signature is not checked", () => {
   assert.match(alt, /"alg": "none"/);
   assert.match(alt, /"sub": "grüße"/);
   assert.match(alt, /exp \(läuft ab\): 2023-11-14 22:13:20 UTC → abgelaufen/);
+  // JSON.parse would lose all three; the raw line keeps them.
+  const roh = '{"id":12345678901234567890,"rolle":"user","rolle":"admin","v":1.0}';
+  assert.ok(jwtLesen(token(roh), jetzt).includes(roh));
   assert.match(jwtLesen(token({exp: 4000000000}), jetzt), /→ noch gültig/);
   assert.match(jwtLesen(token({exp: 1e20}), jetzt), /exp .*kein lesbares Datum/);
   assert.match(jwtLesen(token({exp: "x"}), jetzt), /exp .*kein lesbares Datum/);
