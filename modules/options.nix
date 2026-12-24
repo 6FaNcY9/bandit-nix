@@ -38,6 +38,10 @@ in {
       };
     };
 
+    # Local search page (bsearch-web) as LibreWolf's default engine. Needs an ssh key for
+    # bandit-lab that works without a passphrase prompt, so hosts opt in.
+    bsearch.enable = lib.mkEnableOption "bsearch as LibreWolf's search engine";
+
     unfreePackageNames = mkOption {
       type = types.listOf types.str;
       default = repo.unfreePackageNames;

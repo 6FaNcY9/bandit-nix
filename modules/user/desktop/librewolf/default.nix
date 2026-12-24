@@ -2,6 +2,7 @@
 # userchrome.css); profile "agent" is an empty profile an AI agent drives later
 # (mozilla/firefox-mcp) via librewolf-agent.
 {
+  bandit,
   config,
   lib,
   pkgs,
@@ -12,7 +13,13 @@
   librewolf-agent = pkgs.writeShellScriptBin "librewolf-agent" ''
     exec ${lib.getExe config.programs.librewolf.finalPackage} -P agent --no-remote --marionette --remote-debugging-port 9223 "$@"
   '';
-  # Local search page, served by bsearch-web.service below.
+  # Local search page, served by bsearch-web.service below. Hosts without bandit.bsearch.enable
+  # keep DuckDuckGo.
+  hasBsearch = bandit.bsearch.enable;
+  mainEngine =
+    if hasBsearch
+    then "bsearch"
+    else "ddg";
   bsearch = "http://127.0.0.1:8899";
   engine = name: aliases: path: params: {
     inherit name;
@@ -48,18 +55,19 @@ in {
         userChrome = builtins.readFile ./userchrome.css;
         search = {
           force = true; # LibreWolf replaces the symlink on every start
-          default = "bsearch";
-          privateDefault = "bsearch";
-          order = ["bsearch" "bsearch-tief" "bsearch-payload" "bsearch-news" "bsearch-code" "bsearch-akte" "ddg"];
-          engines = {
-            bsearch = engine "bsearch" [] "suche" {};
-            bsearch-tief = engine "bsearch tief" ["t"] "tief" {};
-            bsearch-payload = engine "bsearch Payloads" ["p"] "tief" {art = "payload";};
-            bsearch-news = engine "bsearch News" ["n"] "tief" {art = "news";};
-            bsearch-code = engine "bsearch Code" ["c"] "tief" {art = "code";};
-            bsearch-akte = engine "bsearch Akte" ["a"] "tief" {art = "akte";};
-            ddg.metaData.alias = "d";
-          };
+          default = mainEngine;
+          privateDefault = mainEngine;
+          order = lib.optionals hasBsearch ["bsearch" "bsearch-tief" "bsearch-payload" "bsearch-news" "bsearch-code" "bsearch-akte"] ++ ["ddg"];
+          engines =
+            lib.optionalAttrs hasBsearch {
+              bsearch = engine "bsearch" [] "suche" {};
+              bsearch-tief = engine "bsearch tief" ["t"] "tief" {};
+              bsearch-payload = engine "bsearch Payloads" ["p"] "tief" {art = "payload";};
+              bsearch-news = engine "bsearch News" ["n"] "tief" {art = "news";};
+              bsearch-code = engine "bsearch Code" ["c"] "tief" {art = "code";};
+              bsearch-akte = engine "bsearch Akte" ["a"] "tief" {art = "akte";};
+            }
+            // {ddg.metaData.alias = "d";};
         };
       };
       agent = {
@@ -74,8 +82,9 @@ in {
   home.packages = [librewolf-agent];
 
   # The search page. The program is a hand-made link into the bandit-search worktree (like
-  # ~/.local/bin/bsearch); without the link the unit is skipped.
-  systemd.user.services.bsearch-web = {
+  # ~/.local/bin/bsearch); without the link the unit is skipped. That worktree is locked with
+  # `git worktree lock`, so `wt sweep` keeps it.
+  systemd.user.services.bsearch-web = lib.mkIf hasBsearch {
     Unit = {
       Description = "bsearch search page on 127.0.0.1:8899";
       ConditionPathExists = "%h/.local/bin/bsearch-web";

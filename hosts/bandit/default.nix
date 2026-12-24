@@ -11,6 +11,8 @@
   networking.hostName = "bandit";
   system.stateVersion = "25.11";
 
+  bandit.bsearch.enable = true;
+
   # No NOPASSWD sudo rule for nixos-rebuild: it would give any process running
   # as the user passwordless root via `--flake /tmp/x`. Rebuild with `nh`
   # (aliases ns/nt), which asks for the sudo password or fingerprint.
