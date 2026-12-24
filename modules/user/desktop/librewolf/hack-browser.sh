@@ -41,19 +41,30 @@ eigene() {
   certutil -L -d "sql:$profil" | { grep -oE "^$name_vorn [0-9A-F]{16}" || true; }
 }
 
+# Nickname of the certificate with this SHA-256 (no colons) in the profile's NSS db.
+name_von() {
+  local name
+  certutil -L -d "sql:$profil" | sed -nE 's/ +[A-Za-z]*,[A-Za-z]*,[A-Za-z]* *$//p' | while read -r name; do
+    [ "$(certutil -L -a -d "sql:$profil" -n "$name" | openssl x509 -noout -fingerprint -sha256 | tr -d : | cut -d= -f2)" != "$1" ] ||
+      { echo "$name" && break; }
+  done
+}
+
 # Files in the Nix store all have the same date, so LibreWolf misses a new version of an extension
 # (new manifest, new permissions). When the linked files changed, drop its extension registry: the
-# next start reads every extension again. Data of the extensions stays.
+# next start reads every extension again. Data of the extensions stays. Only links count: add-ons
+# LibreWolf installed itself are plain files, and it tracks those on its own.
 erweiterungen_neu() {
   local stand merker="$profil/.hack-erweiterungen"
-  stand=$(readlink -f "$profil"/extensions/*.xpi) || return 0
+  [ -d "$profil/extensions" ] || return 0
+  stand=$(find "$profil/extensions" -maxdepth 1 -name '*.xpi' -type l -exec readlink -f {} + | sort)
   [ "$stand" != "$(cat "$merker" 2>/dev/null)" ] || return 0
   rm -f "$profil/extensions.json" "$profil/addonStartup.json.lz4"
   printf '%s\n' "$stand" >"$merker"
 }
 
 ca() {
-  local datei=$1 form pem finger antwort
+  local datei=$1 form pem finger antwort name
   [ -r "$datei" ] || ende "Datei nicht lesbar: $datei"
   [ -d "$profil" ] || ende "Das Hack-Profil fehlt: $profil"
   laeuft && ende "Der Hack-Browser läuft noch. Erst schließen, dann nochmal."
@@ -73,7 +84,11 @@ ca() {
   [[ $antwort == [jJ]* ]] || ende "Nichts geändert."
   [ -e "$profil/cert9.db" ] || certutil -N --empty-password -d "sql:$profil"
   finger=${finger//:/}
-  certutil -A -a -d "sql:$profil" -n "$name_vorn ${finger:0:16}" -t C,, <<<"$pem"
+  name="$name_vorn ${finger:0:16}"
+  certutil -A -a -d "sql:$profil" -n "$name" -t C,, <<<"$pem"
+  # certutil also reports success when the certificate is already there; it then keeps the old name.
+  eigene | grep -qxF "$name" ||
+    ende "Das Zertifikat war schon da, unter dem Namen \"$(name_von "$finger")\". Es gilt jetzt, aber \"ca-weg\" entfernt es nicht. Löschen: im Hack-Browser unter Einstellungen > Zertifikate anzeigen > Zertifizierungsstellen."
   echo "Fertig. Starte jetzt: hack-browser"
 }
 

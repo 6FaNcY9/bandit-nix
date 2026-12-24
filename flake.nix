@@ -518,6 +518,7 @@
         test-memory-index
         test-memory-ui
         test-bandit-hack
+        test-hack-browser
         test-bnet-router
         test-pong-api
         test-pkt
