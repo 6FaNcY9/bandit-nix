@@ -1,0 +1,17 @@
+/* Aussehen vom Hack-Browser: roter Rand, damit du ihn nie mit dem Alltag verwechselst.
+ * Farbe oder Breite ändern: die zwei Werte hier. */
+:root {
+  --hack-rot: #e00000;
+  --hack-breite: 6px;
+}
+
+body {
+  box-sizing: border-box !important;
+  border: var(--hack-breite) solid var(--hack-rot) !important;
+}
+
+/* Tab-Leiste auch rot, damit man es im Augenwinkel sieht. */
+#TabsToolbar {
+  background: var(--hack-rot) !important;
+  color: #ffffff !important;
+}

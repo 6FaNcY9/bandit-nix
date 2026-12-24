@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bandit Hack</title>
+    <link rel="stylesheet" href="leiste.css" />
+    <script type="module" src="leiste.js"></script>
+  </head>
+  <body>
+    <section>
+      <h1>Werkzeuge</h1>
+      <label for="wahl">Was soll passieren?</label>
+      <select id="wahl"></select>
+      <p id="beschreibung" class="leise"></p>
+      <label for="eingabe">Dein Text</label>
+      <textarea id="eingabe" rows="5" spellcheck="false" autocomplete="off"></textarea>
+      <label for="ausgabe">Ergebnis</label>
+      <textarea id="ausgabe" rows="8" readonly spellcheck="false"></textarea>
+      <button id="kopieren" type="button">Kopieren</button>
+    </section>
+
+    <section>
+      <h1>Diese Seite</h1>
+      <p id="adresse" class="leise"></p>
+      <h2>Security-Header</h2>
+      <ul id="header"></ul>
+      <h2>Cookies, die gesetzt wurden</h2>
+      <ul id="cookies"></ul>
+      <p class="leise">Werte werden nicht gespeichert und nicht gezeigt.</p>
+    </section>
+
+    <section>
+      <h1>Container im Proxy</h1>
+      <label><input id="container" type="checkbox" /> Container-Name mitschicken</label>
+      <p>
+        Jede Anfrage aus einem Container bekommt dann den Header <code>X-Bandit-Container: Name</code>. So siehst du
+        im Proxy, welche Rolle es war (Admin, User). <strong>Achtung: Das Ziel sieht den Header auch</strong>, wenn
+        dein Proxy ihn nicht entfernt. Nach einem Neustart ist der Schalter wieder aus.
+      </p>
+      <details>
+        <summary>So entfernt ihn dein Proxy</summary>
+        <p>
+          <strong>Burp:</strong> Proxy → Match and replace → Add. Type: Request header. Match:
+          <code>^X-Bandit-Container.*$</code>. Replace: leer lassen. Haken bei „Regex match“.
+        </p>
+        <p><strong>mitmproxy:</strong> so starten:</p>
+        <pre>mitmproxy --modify-headers '/~q/X-Bandit-Container/'</pre>
+      </details>
+    </section>
+  </body>
+</html>

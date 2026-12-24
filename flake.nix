@@ -517,6 +517,7 @@
         test-memory-mirror
         test-memory-index
         test-memory-ui
+        test-bandit-hack
         test-bnet-router
         test-pong-api
         test-pkt

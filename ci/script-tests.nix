@@ -71,6 +71,7 @@ in {
   test-memory-mirror = scriptTest "memory-mirror" (services + "/memory") "bash mirror.test.sh" [];
   test-memory-index = scriptTest "memory-index" (services + "/memory") "bash index.test.sh" [];
   test-memory-ui = scriptTest "memory-ui" (services + "/memory/ui") "for f in *.test.js; do node --test \"$f\"; done" [pkgs.nodejs];
+  test-bandit-hack = scriptTest "bandit-hack" ../modules/user/desktop/librewolf/bandit-hack "node --test werkzeuge.test.mjs" [pkgs.nodejs];
   test-bnet-router = scriptTest "bnet-router" (services + "/bnet") "python3 -m pytest -q test_router.py" [(pkgs.python3.withPackages (ps: [ps.pytest]))];
   test-pong-api = scriptTest "pong-api" ../hosts/pong/api "python3 -I -m unittest discover -s ." [];
   # pkt runs its unittest suite in checkPhase.

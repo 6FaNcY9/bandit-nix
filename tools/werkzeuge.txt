@@ -17,6 +17,7 @@ sieb | lokale KI sucht die wichtigen Zeilen in langem Text | log suchen filtern 
 vorlesen | liest deutschen Text laut vor | vorlesen sprechen stimme audio piper tts laut | vorlesen "Hallo vino" | hm | ok
 vorlesen-stopp | hört sofort mit dem Vorlesen auf | vorlesen stopp ruhe leise abbrechen audio | vorlesen-stopp | hm | ok
 lab-apply | spielt den signierten main jetzt auf bandit-lab ein | lab server deploy update einspielen finger bandit-lab | lab-apply | paket | ok
+hack-browser | LibreWolf für Web-Tests, alles läuft über den Proxy | browser librewolf hack pentest proxy burp caido mitmproxy zertifikat ca | hack-browser ca ~/.mitmproxy/mitmproxy-ca-cert.pem | paket | ok
 handy | zeigt den Bildschirm vom Handy als Fenster | handy telefon phone bildschirm scrcpy adb pong | handy | paket | ok
 handy-finden | lässt das Handy klingeln, wenn es weg ist | handy telefon verloren finden klingeln suchen | handy-finden | paket | offen
 pc-admin | verwaltet die Gaming-PCs (albert, slayerpc) | pc windows albert slayer gaming fernsteuern cluster | pc-admin run albert hostname | extern:bandit-craft | offen

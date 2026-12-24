@@ -1,0 +1,26 @@
+{
+  "manifest_version": 2,
+  "name": "Bandit Hack",
+  "version": "1.0",
+  "description": "Seitenleiste für Web-Tests: Umwandeln, JWT, Hashes, Security-Header, Cookie-Schalter. Alles läuft lokal.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "bandit-hack@bandit",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {"required": ["none"]}
+    }
+  },
+  "permissions": ["<all_urls>", "webRequest", "webRequestBlocking", "cookies", "contextualIdentities"],
+  "content_security_policy": "default-src 'none'; script-src 'self'; style-src 'self'",
+  "background": {"scripts": ["hintergrund.js"], "type": "module"},
+  "sidebar_action": {
+    "default_title": "Bandit Hack",
+    "default_panel": "leiste.html"
+  },
+  "commands": {
+    "_execute_sidebar_action": {
+      "suggested_key": {"default": "Alt+Shift+H"},
+      "description": "Seitenleiste auf und zu"
+    }
+  }
+}

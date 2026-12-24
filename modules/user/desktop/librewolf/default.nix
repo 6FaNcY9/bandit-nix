@@ -1,6 +1,6 @@
 # LibreWolf, the daily browser. Profile "default" for vino (prefs in einstellungen.nix, look in
 # userchrome.css); profile "agent" is an empty profile an AI agent drives later
-# (mozilla/firefox-mcp) via librewolf-agent.
+# (mozilla/firefox-mcp) via librewolf-agent; profile "hack" for web tests is in hack.nix.
 {
   bandit,
   config,
@@ -32,6 +32,8 @@
     ];
   };
 in {
+  imports = [./hack.nix];
+
   programs.librewolf = {
     enable = true;
     # uBlock Origin ships with LibreWolf; these come from AMO on first start.
