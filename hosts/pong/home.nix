@@ -89,6 +89,7 @@ in {
     packages =
       [
         termuxApi
+        (pkgs.callPackage ../../pkgs/dsh {}) # docs/runbooks/dsh.md
         (pkgs.callPackage ../../pkgs/pkt {})
         (pkgs.callPackage ../../pkgs/pong-tools {})
       ]
