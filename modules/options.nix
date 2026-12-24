@@ -42,6 +42,9 @@ in {
     # bandit-lab that works without a passphrase prompt, so hosts opt in.
     bsearch.enable = lib.mkEnableOption "bsearch as LibreWolf's search engine";
 
+    # Needs an intercepting proxy on 127.0.0.1:8080, so hosts opt in.
+    hackBrowser.enable = lib.mkEnableOption "LibreWolf profile for web tests, hack-browser and its key";
+
     unfreePackageNames = mkOption {
       type = types.listOf types.str;
       default = repo.unfreePackageNames;
