@@ -60,12 +60,15 @@ function cookieZeile({host, name, secure, httpOnly, sameSite}) {
 
 const {id: fenster} = await browser.windows.getCurrent();
 let aktiverTab;
+let abruf = 0;
 
 async function seiteZeigen() {
+  const nummer = ++abruf;
   const [tab] = await browser.tabs.query({active: true, windowId: fenster});
+  if (nummer !== abruf) return; // a newer call is already running
   aktiverTab = tab?.id;
   const {seite, containerAn} = await browser.runtime.sendMessage({art: "seite", tabId: aktiverTab});
-  if (tab?.id !== aktiverTab) return; // the tab changed meanwhile
+  if (nummer !== abruf) return;
   $("container").checked = containerAn;
   // "Zurück" shows a kept page without a new response, so the data can belong to another address.
   const andere = seite && tab.url.split("#")[0] !== seite.url;
@@ -79,6 +82,11 @@ async function seiteZeigen() {
 }
 
 browser.tabs.onActivated.addListener(({windowId}) => windowId === fenster && seiteZeigen());
+// The address changes only after the headers arrived, and "Zurück" brings no headers at all.
+browser.tabs.onUpdated.addListener((tabId) => tabId === aktiverTab && seiteZeigen(), {
+  windowId: fenster,
+  properties: ["url", "status"],
+});
 browser.runtime.onMessage.addListener(({art, tabId}) => {
   if (art === "neu" && tabId === aktiverTab) seiteZeigen();
 });
