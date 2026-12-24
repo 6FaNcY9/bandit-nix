@@ -71,7 +71,8 @@ async function seiteZeigen() {
   if (nummer !== abruf) return;
   $("container").checked = containerAn;
   // "Zurück" shows a kept page without a new response, so the data can belong to another address.
-  const andere = seite && tab.url.split("#")[0] !== seite.url;
+  const ohneAnker = (url) => url.split("#")[0];
+  const andere = seite && ohneAnker(tab.url) !== ohneAnker(seite.url);
   $("adresse").textContent = seite
     ? `${seite.status} ${seite.url}${andere ? " (der Tab zeigt jetzt etwas anderes: Seite neu laden)" : ""}`
     : "Noch nichts gesehen. Lade die Seite neu.";
