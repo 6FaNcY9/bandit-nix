@@ -3,6 +3,7 @@
     ../options.nix
     ../system/sops.nix
     ../system/cli-tools.nix
+    ../system/dsh.nix
     ../system/core.nix
     ../system/boot.nix
     ../system/hardening.nix

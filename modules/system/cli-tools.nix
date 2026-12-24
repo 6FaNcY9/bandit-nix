@@ -26,6 +26,5 @@
     pkgs.sops
     pkgs.systemctl-tui
     pkgs.cachix
-    (pkgs.callPackage ../../pkgs/dsh {}) # docs/runbooks/dsh.md
   ];
 }

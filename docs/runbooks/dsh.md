@@ -5,7 +5,7 @@ binary, because its addon loader rejects Node builds from nixpkgs.
 
 | Device | Installed by | API key |
 | --- | --- | --- |
-| bandit, bandit-lab | `modules/system/cli-tools.nix` | sops secret `deepseek_api_key` |
+| bandit, bandit-lab | `modules/system/dsh.nix` | sops secret `deepseek_api_key` |
 | pong | `hosts/pong/home.nix` | enter it once in the dsh settings (not in `secrets/pong.yaml`) |
 
 The wrapper exports `DEEPSEEK_API_KEY` from `/run/secrets/deepseek_api_key` when the

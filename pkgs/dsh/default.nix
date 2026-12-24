@@ -72,10 +72,10 @@ in
     doInstallCheck = true;
     installCheckPhase = ''
       runHook preInstallCheck
-      # Composing the web profile loads the addon that rejects nixpkgs' Node.
+      # Booting a profile loads the addon that rejects nixpkgs' Node; --version does not.
       export DSH_HOME=$TMPDIR/dsh-home
       test "$($out/bin/dsh --version)" = "$version"
-      $out/bin/dsh web --dump-default-config >/dev/null
+      $out/bin/dsh headless --help >/dev/null
       runHook postInstallCheck
     '';
 

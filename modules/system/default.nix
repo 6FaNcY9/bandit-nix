@@ -11,6 +11,7 @@
     inputs.bandit-craft.nixosModules.pc-admin
     ./mcp.nix
     ./cli-tools.nix
+    ./dsh.nix
     ./core.nix
     ./cachix.nix
     ./boot.nix
