@@ -118,7 +118,7 @@
   # ─── App launchers ─────────────────────────────────────
   appBindings = [
     (execBinding "${mod} + Return" "${pkgs.kitty}/bin/kitty" "open terminal (kitty)")
-    (execBinding "${mod} + SHIFT + w" "${pkgs.firefox}/bin/firefox" "open Firefox")
+    (execBinding "${mod} + SHIFT + w" "${lib.getExe config.programs.librewolf.finalPackage}" "open LibreWolf")
     (execBinding "${mod} + SHIFT + e" "${pkgs.thunderbird}/bin/thunderbird" "open Thunderbird")
     (execBinding "${mod} + SHIFT + f" "${pkgs.pcmanfm}/bin/pcmanfm" "open file manager")
     (execBinding "${mod} + d" "~/.local/bin/launcher" "app launcher (rofi retro, Tab: werkzeuge)")

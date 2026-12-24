@@ -53,6 +53,11 @@
     mimeApps = {
       enable = true;
       defaultApplications = {
+        "x-scheme-handler/http" = ["librewolf.desktop"];
+        "x-scheme-handler/https" = ["librewolf.desktop"];
+        "text/html" = ["librewolf.desktop"];
+        "application/xhtml+xml" = ["librewolf.desktop"];
+
         "inode/directory" = ["pcmanfm.desktop"];
         "application/pdf" = ["okularApplication_pdf.desktop" "nvim-pdf.desktop"];
 

@@ -92,7 +92,7 @@
     # Fixed workspaces; the waybar workspace labels in ../waybar.nix follow this layout.
     {
       name = "web";
-      match.class = "^(firefox|brave-browser)$";
+      match.class = "^(librewolf|firefox|brave-browser)$";
       workspace = "2";
     }
     {

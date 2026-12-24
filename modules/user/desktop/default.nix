@@ -9,7 +9,7 @@
     ./rofi-wayland.nix
     ./launcher.nix
     ./firefox
-    ./librewolf.nix
+    ./librewolf
     ./thunderbird.nix
     ./waybar.nix
     ./libreoffice.nix

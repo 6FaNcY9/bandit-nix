@@ -1,0 +1,21 @@
+/* Aussehen vom Alltag-Browser (Tabs, Leisten, Menüs), nicht von Webseiten.
+ *
+ * So geht es:
+ *   1. Regel hier eintragen oder unten bei einem Beispiel die Kommentar-Zeichen wegnehmen.
+ *   2. Neu bauen und LibreWolf neu starten.
+ *
+ * Die Farben kommen von Stylix (Erweiterung "Firefox Color"). Nimm darum keine festen
+ * Farben, sondern die vom Theme: var(--toolbar-background-color), var(--toolbar-text-color),
+ * var(--lwt-accent-color). Dann passt es auch nach einem Farbwechsel.
+ *
+ * Namen der Teile findest du mit Strg+Alt+Umschalt+I (vorher in den
+ * Entwickler-Werkzeugen "Browser-Chrome debuggen" und "Externes Debugging" anschalten).
+ */
+
+/* Beispiel: eckige Tabs
+.tab-background { border-radius: 0 !important; }
+*/
+
+/* Beispiel: Schließen-Kreuz nur beim aktiven Tab
+.tabbrowser-tab:not([selected]) .tab-close-button { display: none !important; }
+*/
