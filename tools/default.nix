@@ -37,6 +37,8 @@
     runtimeInputs = with pkgs; [coreutils findutils gnugrep gnused gawk git jq fzf tmux util-linux];
     text = builtins.readFile ./arbeit;
   };
+  # How long the owner waits for his sessions and they for him: a report from their logs (tools/arbeit-messen).
+  arbeit-messen = pkgs.writers.writePython3Bin "arbeit-messen" {flakeIgnore = ["E501"];} (builtins.readFile ./arbeit-messen);
   mc = pkgs.writeShellApplication {
     name = "mc";
     runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnused pkgs.gawk pkgs.openssh];

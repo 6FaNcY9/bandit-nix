@@ -17,6 +17,7 @@
     farbe
     aufraeumen
     arbeit
+    arbeit-messen
     mc
     auslagern
     ;
@@ -135,6 +136,7 @@ in {
       ".local/bin/aufraeumen".source = "${aufraeumen}/bin/aufraeumen";
       # Named Claude sessions per project in tmux, HEAD, picker (tools/arbeit; keys in modules/shared/tmux.conf).
       ".local/bin/arbeit".source = "${arbeit}/bin/arbeit";
+      ".local/bin/arbeit-messen".source = "${arbeit-messen}/bin/arbeit-messen";
       # Minecraft on bandit-lab on/off through liefern (tools/mc, docs/minecraft-pause.md).
       ".local/bin/mc".source = "${mc}/bin/mc";
       # The owner's control desk: one screen from lagebild + wrappers (tools/pult.py, docs/steuerpult.md).

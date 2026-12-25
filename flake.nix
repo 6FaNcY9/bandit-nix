@@ -519,6 +519,7 @@
         test-liefern
         test-aufraeumen
         test-arbeit
+        test-arbeit-messen
         test-tmux-conf
         test-gleich
         test-tmux-leiste

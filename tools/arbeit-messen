@@ -1,0 +1,575 @@
+"""Measure how the owner works with his Claude Code sessions. Read-only on all sources, numbers and session names only.
+
+Sources: Claude's conversation files, the claims of `arbeit`, and ~/.local/state/arbeit/verlauf.tsv, the state changes
+written by claude-standard/hooks/arbeit-zustand.sh and tools/arbeit. Test: python3 tools/arbeit-messen.test.py
+"""
+import argparse
+import json
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta
+from pathlib import Path
+
+HILFE = """arbeit-messen [--name NAME] [--tage N] [--bis ZEIT] [--aus ORDNER]
+Misst, wie du mit deinen Claude-Sitzungen arbeitest, und schreibt einen Bericht mit Tabelle. Liest nur, ändert nichts.
+  --name NAME    so heißt der Bericht nach dem Datum (sonst: messung)
+  --tage N       so viele Tage zurück (sonst: 14)
+  --bis ZEIT     bis zu diesem Zeitpunkt statt bis jetzt, zum Beispiel 2026-12-25T12:00
+  --aus ORDNER   dorthin kommt der Bericht (sonst: ~/Ablage/bandit-nix/messung)
+Im Bericht stehen nur Zahlen und Namen von Sitzungen, kein Text aus den Gesprächen.
+Beispiel: arbeit-messen --name nach-schritt-1 --tage 2"""
+
+HOME = Path.home()
+PAUSE = 8 * 3600
+# nothing below these folders is measured (a session that ever worked there is skipped as a whole)
+TABU = [HOME / "src/sec/live", HOME / "pentest", HOME / "work/pentest"]
+# automatic trial runs of the tools: typed by scripts, not by the owner
+TEST = re.compile(rf"^(/tmp/|{re.escape(str(HOME))}/tmp/(arbeit-namen|chat-wecker-test|mem-probe)(/|$))")
+DENIED = {"permission-rule", "automode-blocked", "automode-unavailable", "user-rejected"}
+# hooks that do not write their own name into the message
+HOOK_TEXT = [("blocked by safety hook", "bash-guard.sh"), ("Direct push to main/master", "bash-guard.sh")]
+# events that show when an open question was answered. No hook runs after "Yes" to a permission prompt nor after Esc:
+# the next one ("Stop", "UserPromptSubmit") comes at any later time
+ANTWORT = {"PostToolUse", "status"}
+TOKENS = {"input_tokens": "eingabe", "output_tokens": "ausgabe",
+          "cache_creation_input_tokens": "cache_neu", "cache_read_input_tokens": "cache_gelesen"}
+
+
+def unter(pfad, ordner):
+    return any(pfad == str(o) or pfad.startswith(str(o) + "/") for o in ordner)
+
+
+def zeit(iso):
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+
+
+def tag(t):
+    return datetime.fromtimestamp(t).strftime("%Y-%m-%d")
+
+
+def perzentil(werte, q):
+    """Linear interpolation between the two nearest values."""
+    if not werte:
+        return None
+    w = sorted(werte)
+    i = (len(w) - 1) * q
+    u = int(i)
+    o = min(u + 1, len(w) - 1)
+    return round(w[u] + (w[o] - w[u]) * (i - u), 1)
+
+
+def text_von(inhalt):
+    if isinstance(inhalt, str):
+        return inhalt
+    return " ".join(b.get("text") or "" for b in inhalt or [] if isinstance(b, dict))
+
+
+def hook_name(text):
+    for teil, name in HOOK_TEXT:
+        if teil in text:
+            return name
+    m = re.search(r"([\w.-]+\.(?:sh|py))\]?:", text) or re.search(r"hook error: ([\w.-]+):", text)
+    return m.group(1) if m else "unbekannt"
+
+
+def ablehnung(r):
+    """Group name of a denied tool call, or None."""
+    art = r.get("toolDenialKind")
+    if art not in DENIED:
+        return None
+    if art == "user-rejected":
+        return "vino: selbst abgelehnt"
+    if art == "automode-blocked":
+        return "Automatik-Prüfer: blockiert"
+    if art == "automode-unavailable":
+        return "Automatik-Prüfer: keine Antwort"
+    pd = r.get("permissionDecision")
+    pd = pd if isinstance(pd, dict) else {}
+    if pd.get("source") == "hook":
+        inhalt = r["message"].get("content")
+        texte = [text_von(b.get("content")) for b in inhalt if isinstance(b, dict) and b.get("type") == "tool_result"]
+        return "Hook: " + hook_name(" ".join(texte))
+    return "Rechte: " + (pd.get("reasonType") or "ohne Grund")
+
+
+def eigener_prompt(r, namen):
+    """'getippt', 'eingereiht' (sent while Claude worked) or None (not from the owner)."""
+    if (r.get("origin") or {}).get("kind") != "human" or r.get("isMeta") or r.get("isCompactSummary"):
+        return None
+    # `arbeit sag` types "[SENDER] text" into another session; only [vino] is the owner
+    m = re.match(r"\[([^\]\s]+)\] ", text_von(r["message"].get("content")))
+    if m and m.group(1) != "vino" and m.group(1) in namen:
+        return None
+    return "eingereiht" if r.get("promptSource") == "queued" else "getippt"
+
+
+class Sitzung:
+    def __init__(self, sid):
+        self.sid, self.titel, self.ordner = sid, None, None
+        self.cwds, self.eingang = set(), set()
+        self.wartezeiten = []  # (time of the prompt, seconds, helpers still running)
+        self.prompts = Counter()  # (day, kind)
+        self.nach_abbruch = 0
+        self.turns, self.kompakt = Counter(), Counter()  # day
+        self.tokens = defaultdict(Counter)  # (day, haupt|helfer) → kind → n
+        self.werkzeuge, self.abgelehnt = Counter(), Counter()  # (day, haupt|helfer), (day, group)
+        self.abschnitte = []  # [first, last] record of each start or resume
+
+
+def lies(s, pfad, wo, von, bis, namen, uuids, ids):
+    """Stream one transcript into s. uuids/ids: copies in forked sessions and repeated lines count once."""
+    ende = helfer = None  # end of the last Claude turn, None while Claude works
+    abbruch = neu = False
+    with open(pfad, encoding="utf-8", errors="replace") as f:
+        for zeile in f:
+            try:
+                r = json.loads(zeile)
+            except ValueError:
+                continue  # the last line of a live session can be half written
+            if not isinstance(r, dict):
+                continue
+            if r.get("cwd"):
+                s.cwds.add(r["cwd"])
+                s.ordner = s.ordner or r["cwd"]
+            if r.get("entrypoint"):
+                s.eingang.add(r["entrypoint"])
+            typ = r.get("type")
+            if typ == "custom-title":
+                s.titel = r.get("customTitle") or s.titel
+            if not r.get("timestamp") or typ not in ("user", "assistant", "system", "attachment"):
+                continue
+            t = zeit(r["timestamp"])
+            if t > bis:
+                continue
+            u = r.get("uuid")
+            kopie = u in uuids
+            if u:
+                uuids.add(u)
+            zaehlt = not kopie and t >= von
+            d = tag(t)
+
+            if typ == "attachment":
+                if (r.get("attachment") or {}).get("hookName") in ("SessionStart:resume", "SessionStart:startup"):
+                    neu = True
+            if zaehlt and wo == "haupt":
+                if not s.abschnitte or (neu and t - s.abschnitte[-1][1] > 60):
+                    s.abschnitte.append([t, t])
+                s.abschnitte[-1][1] = max(s.abschnitte[-1][1], t)
+                neu = False
+
+            if typ == "attachment":
+                a = r.get("attachment") or {}
+                if zaehlt and wo == "haupt" and a.get("type") == "queued_command" and (a.get("origin") or {}).get("kind") == "human":
+                    s.prompts[d, "eingereiht"] += 1
+            elif typ == "system":
+                if wo == "helfer":
+                    continue  # turns and compactions of helpers are not those of the session
+                if r.get("subtype") == "turn_duration":
+                    ende, helfer = t, bool(r.get("pendingBackgroundAgentCount"))
+                    if zaehlt:
+                        s.turns[d] += 1
+                elif r.get("subtype") == "compact_boundary" and zaehlt:
+                    s.kompakt[d] += 1
+            elif typ == "assistant":
+                m = r.get("message") or {}
+                # Claude Code writes a filler answer itself when a new prompt follows a broken-off turn: no end of a turn
+                filler = m.get("model") == "<synthetic>" and m.get("stop_reason") == "stop_sequence"
+                fertig = m.get("stop_reason") not in (None, "tool_use") and not filler
+                ende, helfer, abbruch = (t if fertig else None), False, False
+                if not zaehlt:
+                    ids.add(m.get("id"))
+                    continue
+                if m.get("id") not in ids:
+                    ids.add(m.get("id"))
+                    for k, name in TOKENS.items():
+                        s.tokens[d, wo][name] += (m.get("usage") or {}).get(k) or 0
+                for b in m.get("content") or []:
+                    if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") not in ids:
+                        ids.add(b.get("id"))
+                        s.werkzeuge[d, wo] += 1
+            else:  # user
+                art = eigener_prompt(r, namen) if wo == "haupt" else None
+                inhalt = (r.get("message") or {}).get("content")
+                if art:
+                    if zaehlt:
+                        s.prompts[d, art] += 1
+                        if art == "getippt" and ende is not None:
+                            s.wartezeiten.append((t, max(0.0, t - ende), helfer))
+                        elif art == "getippt" and abbruch:
+                            s.nach_abbruch += 1
+                    ende, abbruch = None, False
+                elif text_von(inhalt).startswith("[Request interrupted"):
+                    ende, abbruch = None, True
+                elif (r.get("origin") or {}).get("kind") or isinstance(inhalt, list) and any(
+                        isinstance(b, dict) and b.get("type") == "tool_result" for b in inhalt):
+                    ende = None  # a message from elsewhere or a tool result: Claude works again
+                    g = ablehnung(r)
+                    if g and zaehlt:
+                        s.abgelehnt[d, g] += 1
+
+
+def lade_eintraege(state):
+    """Claims of `arbeit`, open ones and closed ones (alt/), and the names and sids of those that are not measured."""
+    raus, aussen = [], set()
+    for ordner, zu in ((state / "sitzungen", False), (state / "sitzungen/alt", True)):
+        for p in sorted(ordner.glob("*.json")):
+            try:
+                e = json.loads(p.read_text())
+                if unter(e.get("ordner") or "", TABU) or TEST.match(e.get("ordner") or ""):
+                    aussen |= {e.get("name"), e.get("sid")} - {None, ""}
+                    continue
+                e["_weg"], e["_ctime"] = zu, p.stat().st_ctime
+                e["zustand_seit"], e["start"] = float(e["zustand_seit"]), float(e["start"])
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+            raus.append(e)
+    return raus, aussen
+
+
+def lade_schliessungen(state):
+    """Log lines `zu NAME` → [(time, name)]."""
+    raus = []
+    try:
+        zeilen = (state / "protokoll").read_text().splitlines()
+    except OSError:
+        return raus
+    for z in zeilen:
+        teile = z.split("\t")
+        if len(teile) == 3 and teile[2].startswith("zu "):
+            raus.append((datetime.strptime(teile[0], "%Y-%m-%d %H:%M:%S").timestamp(), teile[2][3:].strip()))
+    return raus
+
+
+def lade_verlauf(state, aussen):
+    """State changes → [(time, session, from, to, event)] in order, or None without the file."""
+    try:
+        zeilen = (state / "verlauf.tsv").read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    raus = []
+    for z in zeilen:
+        teile = z.split("\t")
+        if len(teile) != 6 or not teile[0].isdigit() or {teile[1], teile[2]} & aussen:
+            continue
+        # a session can be renamed, its sid stays
+        raus.append((int(teile[0]), teile[2] or teile[1], teile[3], teile[4], teile[5]))
+    return sorted(raus, key=lambda e: e[0])
+
+
+def verlauf_zahlen(ereignisse, von, bis):
+    """What only the log knows. Each number counts at the time of its last event."""
+    if ereignisse is None:
+        return dict.fromkeys(("warten_auf_ja", "fertig_bis_weg", "geschlossen", "tasten"))
+    fragt, fertig = {}, {}  # session → since when; fragt: and who said so
+    warten, bis_weg, weg, tasten, ohne_ende = [], [], Counter(), Counter(), 0
+    for t, s, vor, nach, quelle in ereignisse:
+        drin = von <= t < bis
+        if quelle.startswith("taste:"):
+            tasten[quelle[6:]] += drin
+            continue
+        if s in fragt:
+            # Claude's own status and the hook tell of the same question. Only the hook's fragt → fragt is the next one
+            if nach == "fragt" and (vor != "fragt" or fragt[s][1] == "status"):
+                fragt[s] = (fragt[s][0], quelle)
+                continue
+            seit = fragt.pop(s)[0]
+            if quelle in ANTWORT:
+                if drin:
+                    warten.append(t - seit)
+            else:
+                ohne_ende += drin
+        if nach == "fragt":
+            fragt[s] = (t, quelle)
+        elif nach == "fertig":
+            fertig.setdefault(s, t)
+        elif nach == "weg":
+            weg[quelle] += drin
+            if s in fertig and drin:
+                bis_weg.append(t - fertig[s])
+        if nach not in ("fertig", "zu"):
+            fertig.pop(s, None)
+    return {"warten_auf_ja": {"anzahl": len(warten), "median_s": perzentil(warten, .5), "p90_s": perzentil(warten, .9), "ohne_ende": ohne_ende},
+            "fertig_bis_weg": {"anzahl": len(bis_weg), "median_s": perzentil(bis_weg, .5), "maximum_s": max(bis_weg, default=None)},
+            "geschlossen": {"alle": sum(weg.values()), "von_selbst": weg["zu-auto"]},
+            "tasten": dict((+tasten).most_common())}
+
+
+def fertig_bis_zu(eintraege, schliessungen, von, bis):
+    raus = []
+    for e in eintraege:
+        t = e["zustand_seit"]
+        if not (e["_weg"] and e.get("zustand") == "fertig" and von <= t <= bis):
+            continue
+        treffer = [z for z, n in schliessungen if n == e["name"] and t - 1 <= z <= bis]
+        if treffer:
+            raus.append({"name": e["name"], "tag": tag(t), "sekunden": round(min(treffer) - t), "beleg": "protokoll"})
+        elif t <= e["_ctime"] <= bis:
+            raus.append({"name": e["name"], "tag": tag(t), "sekunden": round(e["_ctime"] - t), "beleg": "spaetestens"})
+    return raus
+
+
+def parallel(abschnitte, von, bis):
+    """Time-weighted median and maximum of open sessions, only over time with at least one open."""
+    punkte = []
+    for a, e in abschnitte:
+        a, e = max(a, von), min(e, bis)
+        if e > a:
+            punkte += [(a, 1), (e, -1)]
+    dauer, n, vorher = Counter(), 0, None
+    for t, d in sorted(punkte):
+        if n and t > vorher:
+            dauer[n] += t - vorher
+        n, vorher = n + d, t
+    if not dauer:
+        return None
+    summe = 0
+    for stufe in sorted(dauer):
+        summe += dauer[stufe]
+        if summe >= sum(dauer.values()) / 2:
+            return {"median": stufe, "maximum": max(dauer), "stunden_mit_offener_sitzung": round(sum(dauer.values()) / 3600, 1)}
+
+
+def jetzt_offen(ordner):
+    """Interactive Claudes alive right now, or None without the folder."""
+    if not ordner.is_dir():
+        return None
+    n = 0
+    for p in ordner.glob("*.json"):
+        try:
+            e = json.loads(p.read_text())
+            start = Path(f"/proc/{int(e['pid'])}/stat").read_text().rsplit(")", 1)[1].split()[19]
+        except (OSError, ValueError, KeyError, IndexError):
+            continue
+        ok = str(e.get("procStart") or start) == start and not str(e.get("entrypoint") or "cli").startswith("sdk")
+        n += ok and not unter(e.get("cwd") or "", TABU) and not TEST.match(e.get("cwd") or "")
+    return n
+
+
+def block(sitzungen, von, bis, d=None):
+    """All transcript numbers for one day, or for the whole window (d None)."""
+    def nimm(zaehler):
+        return sum(n for k, n in zaehler.items() if d is None or (k if isinstance(k, str) else k[0]) == d)
+
+    warten = [w for s in sitzungen for w in s.wartezeiten if d is None or tag(w[0]) == d]
+    kurz = [w[1] for w in warten if w[1] <= PAUSE]
+    pausen = [w[1] for w in warten if w[1] > PAUSE]
+    aktiv = [s for s in sitzungen if nimm(s.turns) or nimm(s.prompts)]
+    gruppen, tokens = Counter(), {"haupt": Counter(), "helfer": Counter()}
+    for s in sitzungen:
+        for (dd, g), n in s.abgelehnt.items():
+            if d in (None, dd):
+                gruppen[g] += n
+        for (dd, wo), c in s.tokens.items():
+            if d in (None, dd):
+                tokens[wo].update(c)
+    je = {"turns": [nimm(s.turns) for s in aktiv], "kompaktierungen": [nimm(s.kompakt) for s in aktiv],
+          "ausgabe_tokens": [sum(c["ausgabe"] for (dd, _), c in s.tokens.items() if d in (None, dd)) for s in aktiv]}
+    return {
+        "warten_auf_vino": {"anzahl": len(kurz), "median_s": perzentil(kurz, .5), "p90_s": perzentil(kurz, .9),
+                            "davon_helfer_liefen_noch": sum(1 for w in warten if w[1] <= PAUSE and w[2]),
+                            "pausen_ueber_8h": len(pausen), "pausen_stunden": [round(p / 3600, 1) for p in sorted(pausen)]},
+        "eigene_prompts": {"getippt": sum(n for s in sitzungen for (dd, a), n in s.prompts.items() if a == "getippt" and d in (None, dd)),
+                           "eingereiht": sum(n for s in sitzungen for (dd, a), n in s.prompts.items() if a == "eingereiht" and d in (None, dd))},
+        "parallel_offen": parallel([a for s in sitzungen for a in s.abschnitte], von, bis),
+        "werkzeug_aufrufe": sum(nimm(s.werkzeuge) for s in sitzungen),
+        "abgelehnt": {"summe": sum(gruppen.values()), "gruppen": dict(gruppen.most_common())},
+        "sitzungen": len(aktiv),
+        "turns": sum(je["turns"]), "kompaktierungen": sum(je["kompaktierungen"]),
+        "tokens": {wo: dict(c) for wo, c in tokens.items()},
+        "je_sitzung": {k: {"median": perzentil(v, .5), "maximum": max(v, default=None)} for k, v in je.items()},
+    }
+
+
+def messen(projekte, state, live, von, bis):
+    (eintraege, aussen), schliessungen = lade_eintraege(state), lade_schliessungen(state)
+    namen = {e.get("name") for e in eintraege} | {"HEAD"} | {n for _, n in schliessungen}
+    name_von_sid = {e["sid"]: e["name"] for e in eintraege if e.get("sid")}
+    tabu_ordner = tuple(re.sub(r"[^A-Za-z0-9]", "-", str(o)) for o in TABU)
+    uuids, ids, gut, weg = set(), set(), [], Counter()
+    dateien = []
+    for p in projekte.glob("*/*.jsonl"):
+        neu = p.stat().st_mtime >= von
+        if any(p.parent.name == o or p.parent.name.startswith(o + "-") for o in tabu_ordner):
+            weg["tabu"] += neu
+            aussen.add(p.stem)
+        elif neu:
+            dateien.append(p)
+    for p in sorted(dateien, key=lambda p: (p.stat().st_mtime, p.name)):  # the older one keeps shared lines
+        s = Sitzung(p.stem)
+        lies(s, p, "haupt", von, bis, namen, uuids, ids)
+        for sub in sorted((p.parent / p.stem / "subagents").rglob("*.jsonl")):
+            lies(s, sub, "helfer", von, bis, namen, uuids, ids)
+        if any(unter(c, TABU) for c in s.cwds):
+            weg["tabu"] += 1
+            aussen.add(p.stem)
+        elif s.ordner and TEST.match(s.ordner):
+            weg["testlauf"] += 1
+            aussen.add(p.stem)
+        elif any(e.startswith("sdk") for e in s.eingang):
+            weg["ohne_fenster"] += 1
+        elif not s.turns and not s.prompts:
+            weg["leer"] += 1
+        else:
+            gut.append(s)
+
+    # a claim knows only the repository, the conversation knows the folder
+    eintraege = [e for e in eintraege if e.get("sid") not in aussen]
+    verlauf = lade_verlauf(state, aussen)
+    abschnitte = [a for s in gut for a in s.abschnitte]
+    tage = {}
+    for d in sorted({tag(t) for a in abschnitte for t in a}):
+        a = datetime.strptime(d, "%Y-%m-%d")
+        tage[d] = block(gut, max(von, a.timestamp()), min(bis, (a + timedelta(days=1)).timestamp()), d)
+
+    zu = fertig_bis_zu(eintraege, schliessungen, von, bis)
+    ende = [e for e in eintraege if e["_weg"] and e.get("art") != "head" and von <= e["_ctime"] <= bis]
+
+    def quote(liste):
+        mit = sum(1 for e in liste if e.get("ergebnis"))
+        return {"beendet": len(liste), "mit_ergebnis": mit, "anteil_prozent": round(100 * mit / len(liste)) if liste else None}
+
+    def offen(liste):
+        sicher = [z["sekunden"] for z in liste if z["beleg"] == "protokoll"]
+        alle = [z["sekunden"] for z in liste]
+        return {"belegt": {"anzahl": len(sicher), "median_s": perzentil(sicher, .5), "maximum_s": max(sicher, default=None)},
+                "spaetestens": {"anzahl": len(alle), "median_s": perzentil(alle, .5), "maximum_s": max(alle, default=None)}}
+    for d in sorted({z["tag"] for z in zu} | {tag(e["_ctime"]) for e in ende}):
+        t = tage.setdefault(d, {})
+        t["fertig_bis_geschlossen"] = offen([z for z in zu if z["tag"] == d])
+        t["mit_ergebnis"] = quote([e for e in ende if tag(e["_ctime"]) == d])
+
+    for d in sorted(set(tage) | {tag(e[0]) for e in verlauf or [] if von <= e[0] < bis}):
+        a = datetime.strptime(d, "%Y-%m-%d")
+        tage.setdefault(d, {}).update(verlauf_zahlen(verlauf, max(von, a.timestamp()), min(bis, (a + timedelta(days=1)).timestamp())))
+
+    gesamt = block(gut, von, bis)
+    gesamt.update(verlauf_zahlen(verlauf, von, bis))
+    gesamt["fertig_bis_geschlossen"] = dict(offen(zu), einzeln=zu)
+    gesamt["mit_ergebnis"] = quote(ende)
+    gesamt["jetzt_offen"] = jetzt_offen(live)
+    return {
+        "fenster": {"von": datetime.fromtimestamp(von).isoformat(timespec="seconds"),
+                    "bis": datetime.fromtimestamp(bis).isoformat(timespec="seconds"),
+                    "erste_daten": datetime.fromtimestamp(min(a[0] for a in abschnitte)).isoformat(timespec="seconds") if abschnitte else None},
+        "ausgelassen": dict(weg), "gesamt": gesamt, "tage": dict(sorted(tage.items())),
+        "sitzungen": [{"name": s.titel or name_von_sid.get(s.sid) or f"{Path(s.ordner or '?').name}-{s.sid[:8]}", "sid": s.sid[:8],
+                       "turns": sum(s.turns.values()), "kompaktierungen": sum(s.kompakt.values()),
+                       "eigene_prompts": sum(s.prompts.values()), "wartezeiten": len(s.wartezeiten),
+                       "nach_abbruch": s.nach_abbruch, "abgelehnt": sum(s.abgelehnt.values()),
+                       "tokens": {wo: dict(sum((c for (_, w), c in s.tokens.items() if w == wo), Counter())) for wo in ("haupt", "helfer")}}
+                      for s in gut],
+    }
+
+
+def dauer(s):
+    if s is None:
+        return "–"
+    return f"{s:.0f} s" if s < 90 else f"{s / 60:.0f} min" if s < 5400 else f"{s / 3600:.1f} h".replace(".", ",")
+
+
+def zahl(n):
+    if n is None:
+        return "–"
+    text = f"{n / 1e6:,.1f} Mio" if n >= 1e6 else f"{n:,.0f}"
+    return text.translate(str.maketrans(",.", ".,")) + ("." if n >= 1e6 else "")
+
+
+def bericht(e):
+    spalten = list(e["tage"].items()) + [("Gesamt", e["gesamt"])]
+
+    def reihe(titel, f):
+        zellen = []
+        for _, b in spalten:
+            try:
+                zellen.append(str(f(b)))
+            except (KeyError, TypeError):
+                zellen.append("–")
+        return f"| {titel} | " + " | ".join(zellen) + " |"
+
+    def tok(b, k):
+        return zahl(sum(b["tokens"][wo].get(k, 0) for wo in ("haupt", "helfer")))
+    f, w = e["fenster"], e["ausgelassen"]
+    gruppen = list(e["gesamt"]["abgelehnt"]["gruppen"])
+    z = [f"# Messung der Claude-Sitzungen, {f['bis'][:10]}", "",
+         f"Gesucht wurde ab {f['von'][:16].replace('T', ' ')}. Die ersten Daten sind von {(f['erste_daten'] or '–')[:16].replace('T', ' ')}.",
+         f"Gemessen bis {f['bis'][:16].replace('T', ' ')}.", "",
+         "| Zahl | " + " | ".join(k for k, _ in spalten) + " |", "|---|" + "---|" * len(spalten),
+         reihe("1. Warten auf dich: Mitte", lambda b: dauer(b["warten_auf_vino"]["median_s"])),
+         reihe("1. Warten auf dich: 9 von 10 kürzer als", lambda b: dauer(b["warten_auf_vino"]["p90_s"])),
+         reihe("1. Anzahl Wartezeiten", lambda b: b["warten_auf_vino"]["anzahl"]),
+         reihe("1. Pausen über 8 Stunden", lambda b: b["warten_auf_vino"]["pausen_ueber_8h"]),
+         reihe("2. Fertig bis zu, belegt: Mitte (Anzahl)", lambda b: "{} ({})".format(dauer(b["fertig_bis_geschlossen"]["belegt"]["median_s"]), b["fertig_bis_geschlossen"]["belegt"]["anzahl"])),
+         reihe("2. Fertig bis zu, spätestens: Mitte (Anzahl)", lambda b: "{} ({})".format(dauer(b["fertig_bis_geschlossen"]["spaetestens"]["median_s"]), b["fertig_bis_geschlossen"]["spaetestens"]["anzahl"])),
+         reihe("3. Gleichzeitig offen: Mitte / höchstens", lambda b: f"{b['parallel_offen']['median']} / {b['parallel_offen']['maximum']}"),
+         reihe("4. Abgelehnte Werkzeug-Aufrufe", lambda b: f"{b['abgelehnt']['summe']} von {zahl(b['werkzeug_aufrufe'])}")]
+    z += [reihe(f"4. – {g}", lambda b, g=g: b["abgelehnt"]["gruppen"].get(g, 0)) for g in gruppen]
+    z += [reihe("5. Sitzungen", lambda b: b["sitzungen"]),
+          reihe("5. Runden (alle)", lambda b: b["turns"]),
+          reihe("5. Runden je Sitzung: Mitte / höchstens", lambda b: f"{b['je_sitzung']['turns']['median']:g} / {b['je_sitzung']['turns']['maximum']}".replace(".", ",")),
+          reihe("5. Tokens geschrieben", lambda b: tok(b, "ausgabe")),
+          reihe("5. Tokens geschrieben je Sitzung: Mitte", lambda b: zahl(b["je_sitzung"]["ausgabe_tokens"]["median"])),
+          reihe("5. Tokens neu gelesen", lambda b: zahl(sum(b["tokens"][wo].get(k, 0) for wo in ("haupt", "helfer") for k in ("eingabe", "cache_neu")))),
+          reihe("5. Tokens aus dem Zwischenspeicher", lambda b: tok(b, "cache_gelesen")),
+          reihe("5. Kompaktierungen (alle)", lambda b: b["kompaktierungen"]),
+          reihe("5. Kompaktierungen je Sitzung: Mitte / höchstens", lambda b: f"{b['je_sitzung']['kompaktierungen']['median']:g} / {b['je_sitzung']['kompaktierungen']['maximum']}".replace(".", ",")),
+          reihe("6. Beendet mit Ergebnis", lambda b: f"{b['mit_ergebnis']['mit_ergebnis']} von {b['mit_ergebnis']['beendet']} ({b['mit_ergebnis']['anteil_prozent']} %)"),
+          reihe("7. Warten auf dein Ja: Mitte (Anzahl)", lambda b: "{} ({})".format(dauer(b["warten_auf_ja"]["median_s"]), b["warten_auf_ja"]["anzahl"])),
+          reihe("7. Warten auf dein Ja: 9 von 10 kürzer als", lambda b: dauer(b["warten_auf_ja"]["p90_s"])),
+          reihe("8. Fertig bis weg, echt: Mitte (Anzahl)", lambda b: "{} ({})".format(dauer(b["fertig_bis_weg"]["median_s"]), b["fertig_bis_weg"]["anzahl"])),
+          reihe("8. Von selbst geschlossen", lambda b: f"{b['geschlossen']['von_selbst']} von {b['geschlossen']['alle']}")]
+    z += [reihe(f"9. Taste {k}", lambda b, k=k: b["tasten"].get(k, 0)) for k in e["gesamt"]["tasten"] or {}]
+    ja = e["gesamt"]["warten_auf_ja"]
+    z += ["", f"Beim Messen waren {e['gesamt']['jetzt_offen']} Sitzungen wirklich offen." if e["gesamt"]["jetzt_offen"] is not None else "",
+          "", "## So wird gezählt", "",
+          "- **Mitte:** Die Hälfte der Werte ist kleiner, die Hälfte ist größer (Median).",
+          "- **1. Warten auf dich:** Die Zeit vom Ende einer Claude-Runde bis zu deinem nächsten getippten Auftrag in derselben Sitzung. Nachrichten von anderen Sitzungen, Meldungen von Helfern und Hooks zählen nicht. Aufträge, die du schickst, während Claude arbeitet, haben keine Wartezeit.",
+          "- **1. Pausen:** Wartezeiten über 8 Stunden stehen extra und zählen nicht in die Mitte.",
+          "- **2. Fertig bis zu, belegt:** Die Zeit von `arbeit fertig` bis zur Zeile »zu« im Protokoll. Dort stehen nur Sitzungen, die HEAD geschlossen hat.",
+          "- **2. Fertig bis zu, spätestens:** Dazu kommen Sitzungen ohne Zeile im Protokoll. Dort zählt der Moment, in dem der Eintrag weggeräumt wurde. Geschlossen wurde die Sitzung dann oder früher.",
+          "- **3. Gleichzeitig offen:** Eine Sitzung zählt vom ersten bis zum letzten Eintrag in ihrer Datei. Danach kann sie noch leer offen stehen, das sieht man nicht. Die echte Zahl ist also gleich oder höher.",
+          "- **4. Abgelehnt:** Aufrufe, die ein Hook, die Rechte, der Automatik-Prüfer oder du gestoppt haben, auch bei Helfern. »asyncAgent« heißt: Ein Helfer im Hintergrund durfte nicht nachfragen.",
+          "- **5. Runden:** Eine Runde ist einmal Claude arbeiten lassen, bis er fertig ist. Auch Runden, die eine Nachricht von außen gestartet hat, zählen.",
+          "- **5. Tokens:** Tokens sind Wortstücke. Helfer sind mitgezählt, jede Antwort nur einmal.",
+          "- **5. Kompaktierung:** Claude fasst das Gespräch zusammen, weil es zu lang wurde.",
+          "- **6. Mit Ergebnis:** Von den Sitzungen, die `arbeit` weggeräumt hat: Wie viele haben mindestens einmal `arbeit fertig` gemeldet? HEAD zählt nicht mit.",
+          "- **7. Warten auf dein Ja:** Die Zeit, in der eine Sitzung mitten in der Arbeit auf dich gewartet hat: bei einer Frage, bei einem Plan oder bei einer Rechte-Abfrage.",
+          "- **8. Fertig bis weg:** Die Zeit von `arbeit fertig` bis die Sitzung wirklich geschlossen war. »Von selbst« heißt: ohne dich, nach der eingestellten Zeit.",
+          "- **9. Tasten:** Wie oft du welche Taste in der Sitzungs-Liste gedrückt hast.",
+          "", "## Was fehlt", "",
+          f"- Nicht gemessen: {w.get('tabu', 0)} gesperrte Sitzungen (Pentest, sec/live), {w.get('testlauf', 0)} automatische Testläufe, {w.get('ohne_fenster', 0)} Läufe ohne Fenster (`claude -p`) und {w.get('leer', 0)} leere.",
+          "- Zahl 2 fehlt, wenn Claude selbst beendet wurde: Dann überschreibt »zu« die Uhrzeit von »fertig«.",
+          "- Die Zahlen 7 bis 9 gibt es erst, seit jede Änderung mit Uhrzeit in `verlauf.tsv` steht." if ja is None else
+          f"- Bei {ja['ohne_ende']} Rückfragen ist nicht bekannt, wann du geantwortet hast. Sie zählen bei Zahl 7 nicht mit.",
+          "", "## Nochmal messen", "", "`arbeit-messen --name nachher`", ""]
+    return "\n".join(z)
+
+
+def main():
+    if {"-h", "--help", "--hilfe"} & set(sys.argv[1:]):
+        print(HILFE)
+        return
+    a = argparse.ArgumentParser(usage=HILFE, add_help=False)
+    a.add_argument("--tage", type=float, default=14)
+    a.add_argument("--bis", help="end of the window, local time (default now)")
+    a.add_argument("--name", default="messung", help="file name after the date")
+    a.add_argument("--projekte", type=Path, default=HOME / ".claude/projects")
+    a.add_argument("--state", type=Path, default=HOME / ".local/state/arbeit")
+    a.add_argument("--live", type=Path, default=HOME / ".claude/sessions")
+    a.add_argument("--aus", type=Path, default=HOME / "Ablage/bandit-nix/messung")
+    o = a.parse_args()
+    os.nice(19)
+    bis = datetime.fromisoformat(o.bis).timestamp() if o.bis else datetime.now().timestamp()
+    e = messen(o.projekte, o.state, o.live, bis - o.tage * 86400, bis)
+    if o.bis:
+        e["gesamt"]["jetzt_offen"] = None  # only true for "now"
+    o.aus.mkdir(parents=True, exist_ok=True)
+    ziel = o.aus / f"{tag(bis)}-{o.name}"
+    Path(f"{ziel}.json").write_text(json.dumps(e, ensure_ascii=False, indent=1) + "\n")
+    Path(f"{ziel}.md").write_text(bericht(e))
+    print(f"{ziel}.json\n{ziel}.md")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
