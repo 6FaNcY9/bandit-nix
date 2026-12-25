@@ -127,6 +127,8 @@ vertrauensfrage() { # CLAIM: Claude has no conversation yet and asks "Trust this
 # ── who is who ──
 # A claim belongs to a tmux pane. ARBEIT_NAME stays in a process after a rename or a move, so it only counts without tmux.
 feld() { jq -r ".$2 // \"\"" "$1.json"; }
+# another tmux server (a test with tmux -L) counts its panes from %0 too: nothing there belongs to our claims
+fremder_server() { [[ -n ${TMUX:-} && $(basename -- "${TMUX%%,*}") != "${ARBEIT_SOCKET:-default}" ]]; }
 pane_info() { tmux display -p -t "$1" "$2" 2>/dev/null; } # empty for a dead pane
 eintrag_von_pane() { # PANE → its claim (path without suffix)
   local t0 s hit
@@ -158,6 +160,7 @@ claude_pids() { # the live Claudes above this process, nearest first
 unter_claude() { [[ -n $(claude_pids) || (-n ${CLAUDECODE:-} && ! -t 0) ]]; }
 ich() { # the session this command runs in; empty = none. The Claude above decides, not a TMUX_PANE somebody set
   local p=${TMUX_PANE:-} pids pid f s
+  ! fremder_server || return 0
   pids=$(claude_pids)
   if [[ -n $pids ]]; then # claude -p has no terminal of its own: the next one above it. None at all: nobody
     p=""
@@ -805,7 +808,7 @@ aufnehmen() { # aufnehmen PANE NAME HAND: a claim for a Claude that arbeit did n
 # shellcheck disable=SC2016 # jq programs
 haken() { # hook JSON on stdin; prints at most the JSON that gives Claude its title
   local in ev quelle sid cwd titel agent text="" p=${TMUX_PANE:-} s f g name alt projekt ordner w kennt=1 hand th ziel neu="" frisch="" getitelt=""
-  [[ ${CLAUDE_CODE_ENTRYPOINT:-cli} != sdk* && $p =~ ^%[0-9]+$ ]] || return 0
+  [[ ${CLAUDE_CODE_ENTRYPOINT:-cli} != sdk* && $p =~ ^%[0-9]+$ ]] && ! fremder_server || return 0
   in=$(cat)
   IFS=$'\x1f' read -r ev quelle sid cwd titel agent < <(jq -r '[.hook_event_name, .source, .session_id, .cwd, .session_title, .agent_id]
     | map(. // "" | tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")' <<<"$in" 2>/dev/null) || return 0

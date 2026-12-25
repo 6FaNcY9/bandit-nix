@@ -460,7 +460,7 @@ fi
 # The fake Claude sits in a pane and runs the hook the way Claude does: as its child, JSON on stdin.
 rm "$t/bin/tmux"
 unset ARBEIT_NAME CLAUDE_CODE_ENTRYPOINT PANECMD CURSESSION
-export TMUX_TMPDIR=$t/tm ARBEIT_PROJECTS=$t/gespraeche FEED=$t/feed ARBEIT_TOOL=$tool SHELL=$BASH
+export ARBEIT_SOCKET=arbeit-namen-test TMUX_TMPDIR=$t/tm ARBEIT_PROJECTS=$t/gespraeche FEED=$t/feed ARBEIT_TOOL=$tool SHELL=$BASH
 mkdir -p "$TMUX_TMPDIR" "$FEED" "$ARBEIT_PROJECTS/p"
 trap 'tmux kill-server 2>/dev/null || true; kill "${pids[@]}" 2>/dev/null || true; rm -rf "$t"' EXIT
 real=$(command -v tmux)
@@ -683,6 +683,11 @@ im "$nr" 'CLAUDE_CODE_ENTRYPOINT=sdk-cli bash "$ARBEIT_TOOL" _haken' "$j"
 im "$nr" 'bash "$ARBEIT_TOOL" _haken' "$(jq -c '.agent_id = "a1"' <<<"$j")"
 TMUX_PANE=$nr bash "$tool" _haken <<<"$j"
 [[ $(wo "$nr") == "$vor" ]] || die "renamed by a foreign process: $(wo "$nr")"
+# a Claude on another tmux server has the pane number of a claim here: it is nobody and changes nothing
+im "$w" 'ARBEIT_SOCKET=default ARBEIT_NAME=HEAD bash "$ARBEIT_TOOL" fertig x'; [[ $rc == 2 ]] || die "another server speaks: $out"
+vor=$(cat "$t"/state/sitzungen/*.json)
+im "$w" 'ARBEIT_SOCKET=default bash "$ARBEIT_TOOL" _haken' "$(jq -c '.session_id = "fremd"' <<<"$j")"
+[[ -z $out && $(cat "$t"/state/sitzungen/*.json) == "$vor" ]] || die "another server changed a claim"
 # a no-egress folder gives no topic
 mkdir -p "$S/sec/live/eng"
 g=$(sitzung "" "$S/sec/live/eng"); da "$g"
