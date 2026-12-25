@@ -103,6 +103,7 @@
     '';
     alerting = pkgs.writeTextDir "alerting/bandit-lab.yaml" ''
             apiVersion: 1
+            ${pkgs.lib.optionalString (!mc) "deleteRules: [{orgId: 1, uid: bandit-lab-minecraft-down}, {orgId: 1, uid: bandit-lab-minecraft-port-down}]"}
             groups:
               - orgId: 1
                 name: bandit-lab
