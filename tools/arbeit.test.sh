@@ -103,7 +103,8 @@ cat >"$t/bin/egress" <<'FAKE'
 #!/usr/bin/env bash
 [[ $1 == */sec/live/* || $1 == */sec/live ]]
 FAKE
-chmod +x "$t/bin/bm" "$t/bin/egress"
+printf '#!/bin/sh\n[ $# = 2 ] && grep -q sec/live "$2"\n' >"$t/bin/egress-datei"
+chmod +x "$t/bin/bm" "$t/bin/egress" "$t/bin/egress-datei"
 export ARBEIT_EGRESS=$t/bin/egress MEMORY_DEVICE=TestDev
 calls() { awk '/^--call$/{if (c) print c; c=""; next} {c = c (c ? " " : "") $0} END{if (c) print c}' "$LOG"; }
 cat >"$t/bin/fzf" <<'FAKE'
@@ -529,6 +530,24 @@ for d in '["x"]' '"x"' 7 '{}' '[]'; do # a broken note costs only the question
   dialog beta-repo "{\"tool\":\"AskUserQuestion\",\"sid\":\"sid-beta\",\"seit\":5,\"fragen\":$d}"
   [[ $(j | jq -c 'length') == 8 && -z $(frage beta-repo) ]] || die "broken questions $d: $(j)"
 done
+# `lies` is the one way for a Claude to read another session, with its lock: the list gives it no question. Nobody gets one
+# from a folder that nothing may leave, nor from a session that has touched files there.
+dialog beta-repo '{"tool":"AskUserQuestion","sid":"sid-beta","seit":5,"fragen":[{"question":"Blau?"}]}'
+[[ $(frage beta-repo) == "Blau?" ]] || die "question: $(frage beta-repo)"
+[[ -z $(CLAUDECODE=1 a zeilen --json </dev/null | jq -r '.[].frage') ]] || die "question for a Claude"
+ps=$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$$/stat")
+jq -n --argjson pid $$ --arg ps "$ps" '{pid: $pid, procStart: $ps, sessionId: "sid-ich", cwd: "/", kind: "print"}' >"$ARBEIT_SESSIONS/$$.json"
+[[ -z $(frage beta-repo) ]] || die "question for a process below a Claude"
+rm "$ARBEIT_SESSIONS/$$.json"
+o=$(claim beta-repo ordner)
+setz beta-repo ordner "$S/sec/live/kunde"
+[[ $(j | jq -r '.[0] | "\(.name) \(.zustand) \(.frage)"') == "beta-repo fragt " ]] || die "question from a no-egress folder: $(j)"
+setz beta-repo ordner "$o"
+[[ $(frage beta-repo) == "Blau?" ]] || die "question after the lock: $(frage beta-repo)"
+mkdir -p "$HOME/.claude/projects/p"
+echo sec/live >"$HOME/.claude/projects/p/sid-beta.jsonl"
+[[ -z $(ARBEIT_EGRESS=$t/bin/egress-datei frage beta-repo) ]] || die "question of a session that read no-egress files"
+rm -r "$HOME/.claude/projects"
 for f in beta-repo alpha; do dialog "$f" null; done
 # the state in the JSON is the one of liste: Claude's own status wins over the claim, with its time
 live alpha "$S/alpha"

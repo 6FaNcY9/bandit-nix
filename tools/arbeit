@@ -416,7 +416,7 @@ dauer() {
 # roh: rank, name, zustand, post (0/1), zustand_seit, sid, art, frage, auftrag per session, split by \x1f (read collapses empty
 # tab fields); sorted by need, wild ones last (rank 6, cwd in place of the auftrag); moves stale claims to alt/
 # frage: the first question of the open dialog, in one line; empty for a permission prompt, the hook does not note its text
-roh() {
+roh() { # roh [frage]: the open questions only when asked for
   local live sids c f n z zs a sid o st art r post kopfpane frage text
   live=$(live_sessions)
   sids=$(cut -f2 <<<"$live")
@@ -448,7 +448,8 @@ roh() {
     a=$(jq -r '.auftrag' "$c")
     a=${a//$'\n'/ }
     ((${#a} > 60)) && a=${a:0:59}…
-    [[ $z == fragt ]] || text=""
+    [[ $z == fragt && ${1:-} == frage ]] || text=""
+    [[ -z $text ]] || ! gesperrt "$f" >/dev/null || text=""
     printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$r" "$n" "$z" "$post" "$zs" "$sid" "$art" "$text" "$a"
   done | sort -t$'\x1f' -k1,1n -k2,2
   # wild: live interactive sessions that arbeit did not start
@@ -477,12 +478,13 @@ zeilen() {
   done < <(roh)
 }
 zeilen_json() { # the same rows as one JSON array; the bar and the menu read it
-  local schritte
+  local schritte mit=frage
+  ! unter_claude || mit="" # a Claude reads other sessions with `lies` or not at all
   # a missing, hanging or broken lage costs only the steps
   schritte=$(timeout 2 "$lage" schritte --json 2>/dev/null |
     jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else {} end' 2>/dev/null) || schritte="{}"
   # the gsub is tname
-  roh | jq -Rnc --argjson schritte "$schritte" '[inputs | split("\u001f") | (.[0] == "6") as $wild | {
+  roh "$mit" | jq -Rnc --argjson schritte "$schritte" '[inputs | split("\u001f") | (.[0] == "6") as $wild | {
     name: .[1], tmux: (if $wild then "" else .[1] | gsub("[^A-Za-z0-9_/-]"; "_") end), zustand: .[2],
     seit: (.[4] | tonumber? // null), auftrag: (if $wild then "" else .[8:] | join("\u001f") end), frage: .[7],
     schritt: (if .[5] == "" then "" else $schritte[.[5]] end | objects | .was | strings) // "", art: (if .[6] == "head" then "head" else "projekt" end),
