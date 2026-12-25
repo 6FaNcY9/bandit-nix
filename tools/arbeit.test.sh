@@ -60,6 +60,7 @@ printf '#!/bin/sh\nexit 0\n' >"$t/bin/true"
 chmod +x "$t"/bin/*
 export PATH=$t/bin:$PATH
 die() { echo "FAIL: $*" >&2; exit 1; }
+gq() { grep "$@" >/dev/null; } # reads to the end: grep -q stops early, and pipefail then reports the writer's SIGPIPE
 a() { bash "$tool" "$@"; }
 S=$ARBEIT_SRC
 reset() {
@@ -283,7 +284,7 @@ live wild1 "$S/beta-repo/sub"
 a liste | grep -E "^wild +- +- +$S/beta-repo/sub$" >/dev/null || die "wild: $(a liste)"
 # sdk_run_not_wild: `claude -p` writes kind interactive + entrypoint sdk-cli; it never makes a folder busy
 live sdk1 "$S/beta-repo/sdk" interactive "" sdk-cli
-! a liste | grep -qF "$S/beta-repo/sdk" || die "sdk run listed: $(a liste)"
+! a liste | gq -F "$S/beta-repo/sdk" || die "sdk run listed: $(a liste)"
 # empty: zeile prints nothing; liste says so
 reset
 [[ -z $(a zeile) && $(a liste) == "Keine Sitzungen." ]]
@@ -300,7 +301,7 @@ reset
 a head >/dev/null
 a head >/dev/null
 [[ $(sess) == HEAD && $(calls | grep -c '^new-session') == 1 ]] || die "head: $(sess)"
-calls | grep -q "^new-session .* -c $HOME .*-e ARBEIT_NAME=HEAD "
+calls | gq "^new-session .* -c $HOME .*-e ARBEIT_NAME=HEAD "
 a _lauf HEAD
 mapfile -d '' args <"$LOG.claude-args"
 [[ "${args[*]}" == "--agent head --name HEAD --permission-mode auto" ]] || die "head args: ${args[*]}"
@@ -308,7 +309,7 @@ grep -qx ARBEIT_NAME=HEAD "$LOG.claude-env"
 # head_continues: Claude closed (zustand zu) + idle shell → restarted once in the same pane, with --continue
 [[ $(claim HEAD zustand) == zu ]] || die "head zustand: $(claim HEAD zustand)"
 PANECMD=vim a head >/dev/null
-calls | grep -q '^respawn-pane' && die "respawn over a running program"
+calls | gq '^respawn-pane' && die "respawn over a running program"
 PANECMD=zsh a head >/dev/null
 PANECMD=zsh a head >/dev/null
 [[ $(calls | grep -c '^respawn-pane .*_lauf HEAD') == 1 && $(claim HEAD zustand) == wartet ]] || die "head respawn: $(calls)"
@@ -326,23 +327,23 @@ setz alpha zustand wartet sid abcdef12345
 PANECMD=claude ARBEIT_NAME=HEAD a sag alpha $'hallo "du"\nzweite; $(id) Zeile' >/dev/null
 [[ $(calls | grep -c '^send-keys') == 2 ]] || die "sag: $(calls)"
 # shellcheck disable=SC2016 # literal text
-calls | grep -qxF 'send-keys -t %1 -l [HEAD] hallo "du" zweite; $(id) Zeile'
-calls | grep -qxF 'send-keys -t %1 Enter'
-calls | grep -q '^display -p -t %1 #{pane_current_command}$'
+calls | gq -xF 'send-keys -t %1 -l [HEAD] hallo "du" zweite; $(id) Zeile'
+calls | gq -xF 'send-keys -t %1 Enter'
+calls | gq '^display -p -t %1 #{pane_current_command}$'
 grep -qE '^bm write chat/testdev-abcdef12/[0-9]{8}-[0-9]{6}-HEAD\.md$' "$LOG.bm"
 # sag_arbeitet_types_nothing, sag_fragt_types_nothing: the chat hook delivers it, liste shows ✉
 for z in arbeitet fragt; do
   setz alpha zustand "$z" zustand_seit $(($(date +%s) - 5))
   : >"$LOG"
   PANECMD=claude a sag alpha "später" >/dev/null
-  calls | grep -q '^send-keys' && die "typed in state $z"
-  a liste | grep -q "^alpha .*$z ✉" || die "no ✉ in $z"
+  calls | gq '^send-keys' && die "typed in state $z"
+  a liste | gq "^alpha .*$z ✉" || die "no ✉ in $z"
 done
 # wartet, but the pane does not run claude: nothing typed
 setz alpha zustand wartet
 : >"$LOG"
 PANECMD=zsh a sag alpha "x" >/dev/null
-calls | grep -q '^send-keys' && die "typed into a shell"
+calls | gq '^send-keys' && die "typed into a shell"
 # sag_no_egress_skips_bm
 mkdir -p "$S/sec/live/eng"
 a eng >/dev/null
@@ -380,7 +381,7 @@ echo n | a zu alpha >/dev/null
 grep -qx alpha "$TS"
 : >"$LOG"
 echo j | a zu alpha >/dev/null
-[[ $(sess) == alpha/zweites ]] && calls | grep -qxF 'kill-session -t =alpha'
+[[ $(sess) == alpha/zweites ]] && calls | gq -xF 'kill-session -t =alpha'
 [[ -f $t/state/sitzungen/alt/alpha.json && ! -e $t/state/sitzungen/alpha.json ]]
 
 # neu_creates_git_repo_in_src, neu_refuses_existing, neu_rejects_bad_name
@@ -420,30 +421,30 @@ TMUX=x PICK='' a wahl >/dev/null || true
 [[ $(cut -f1 "$LOG.fzf" | paste -sd' ') == "HEAD plain beta-repo my.proj alpha" ]] || die "rank orphans: $(cat "$LOG.fzf")"
 a zu HEAD <<<j >/dev/null
 # wahl_escape_no_switch
-calls | grep -q '^switch-client' && die "escape switched"
+calls | gq '^switch-client' && die "escape switched"
 # wahl_enter_switches_exact
 TMUX=x CLAUDECODE=1 PICK=my.proj a wahl >/dev/null # CLAUDECODE from tmux's env must not block the owner
-calls | grep -qxF 'switch-client -t =my_proj'
+calls | gq -xF 'switch-client -t =my_proj'
 # a Claude delegating never switches the owner's screen
 : >"$LOG"
 TMUX=x CLAUDECODE=1 a alpha "noch einer" >/dev/null
-calls | grep -q '^switch-client' && die "delegation switched the screen"
+calls | gq '^switch-client' && die "delegation switched the screen"
 # the preview shows the last lines of that session's Claude pane
-[[ $(a _vorschau my.proj) == "pane text" ]] && calls | grep -q '^capture-pane -p -t %4'
+[[ $(a _vorschau my.proj) == "pane text" ]] && calls | gq '^capture-pane -p -t %4'
 # next_waiting_cycles: fragt/wartet in need order, wraps, a client given by the key binding
 : >"$LOG"
 CURSESSION=plain ARBEIT_CLIENT=/dev/pts/9 a naechste
-calls | grep -qxF 'switch-client -c /dev/pts/9 -t =beta-repo'
+calls | gq -xF 'switch-client -c /dev/pts/9 -t =beta-repo'
 : >"$LOG"
 CURSESSION=my_proj ARBEIT_CLIENT=/dev/pts/9 a naechste
-calls | grep -qxF 'switch-client -c /dev/pts/9 -t =plain' || die "wrap: $(calls)"
+calls | gq -xF 'switch-client -c /dev/pts/9 -t =plain' || die "wrap: $(calls)"
 : >"$LOG"
 CURSESSION=alpha ARBEIT_CLIENT=/dev/pts/9 a naechste
-calls | grep -qxF 'switch-client -c /dev/pts/9 -t =plain' || die "from a busy one: $(calls)"
+calls | gq -xF 'switch-client -c /dev/pts/9 -t =plain' || die "from a busy one: $(calls)"
 for p in plain beta-repo my.proj; do setz "$p" zustand arbeitet; done
 : >"$LOG"
 CURSESSION=alpha ARBEIT_CLIENT=/dev/pts/9 a naechste
-calls | grep -q '^switch-client' && die "next with nobody waiting"
+calls | gq '^switch-client' && die "next with nobody waiting"
 # odd folder names never reach a tmux name or a key binding unescaped
 reset
 mkdir -p "$S/we'ird;x"
@@ -518,7 +519,7 @@ passt() {
   [[ $(claim "$2" name) == "$2" && $(claim "$2" pane) == "$1" ]] || die "claim $2 (line ${BASH_LINENO[0]})"
   [[ $(jq -r --arg p "$1" 'select(.pane == $p) | .name' "$t"/state/sitzungen/*.json | wc -l) == 1 ]] || die "two claims for $1"
   TMUX=x PICK='' a wahl >/dev/null 2>&1 || true
-  cut -f1 "$LOG.fzf" | grep -qxF -- "$2" || die "picker lacks $2: $(cat "$LOG.fzf")"
+  cut -f1 "$LOG.fzf" | gq -xF -- "$2" || die "picker lacks $2: $(cat "$LOG.fzf")"
 }
 frisch() { # everything empty, a commit in alpha and one worktree
   tmux kill-server 2>/dev/null || true
@@ -559,8 +560,8 @@ ev "$p" SessionStart s3 "$S/beta-repo" clear beta-repo/ueberschrift-groesser
 passt "$p" beta-repo/ueberschrift-groesser
 ev "$p" UserPromptSubmit s3 "$S/beta-repo" "Login kaputt" beta-repo/ueberschrift-groesser
 passt "$p" beta-repo/login-kaputt; [[ $(titel) == beta-repo/login-kaputt ]]
-ev "$p" UserPromptSubmit s3 "$S/beta-repo" "noch ein Satz dazu" beta-repo/ueberschrift-groesser
-passt "$p" beta-repo/login-kaputt; [[ $(titel) == beta-repo/login-kaputt ]] || die "title not repaired"
+ev "$p" UserPromptSubmit s3 "$S/beta-repo" "noch ein Satz dazu" beta-repo/login-kaputt
+passt "$p" beta-repo/login-kaputt; [[ -z $out ]] || die "title again: $out"
 # the SessionStart of clear got lost: a new session id does the same
 jq '.sid = "s3"' "$t/state/sitzungen/beta-repo__login-kaputt.json" >"$t/x" && mv "$t/x" "$t/state/sitzungen/beta-repo__login-kaputt.json"
 ev "$p" UserPromptSubmit s4 "$S/beta-repo" "Suche verbessern" beta-repo/login-kaputt
@@ -611,6 +612,10 @@ ev "$r2" UserPromptSubmit d5 "$S/beta-repo" "x" "foo"; passt "$r2" foo
 ev "$r2" UserPromptSubmit d5 "$S/beta-repo" "x" "Größe & Menüs"; passt "$r2" "Groesse-_-Menues"
 ev "$q" UserPromptSubmit d1 "$S/beta-repo" "x" beta-repo/suche-verbessern-2; [[ -z $out ]] || die "title: $out"
 ev "$q" UserPromptSubmit d1 "$S/beta-repo" "x" beta-repo; passt "$q" beta-repo; [[ -z $out && $(claim beta-repo hand) == true ]] || die "/rename to the project: $out"
+# also right after the first automatic name, before Claude ever showed it
+mkdir -p "$S/tafel"; o=$(sitzung "" "$S/tafel"); da "$o"; ev "$o" SessionStart n1 "$S/tafel" startup
+ev "$o" UserPromptSubmit n1 "$S/tafel" "Tabelle bauen" tafel; passt "$o" tafel/tabelle-bauen
+ev "$o" UserPromptSubmit n1 "$S/tafel" "x" tafel; passt "$o" tafel; [[ -z $out && $(claim tafel hand) == true ]] || die "/rename at once: $out"
 # a project with a dot: its resumed title is no name by hand
 o=$(sitzung "" "$S/my.proj"); da "$o"; ev "$o" SessionStart o1 "$S/my.proj" resume my.proj/login
 passt "$o" my.proj/login; [[ $(claim my.proj/login hand) == false && -z $out ]] || die "dot: $out"
@@ -691,7 +696,7 @@ warte '[[ $(tmux display -p -t "$b" "#{pane_current_command}") == bash ]]'
 setz beta-repo zustand wartet sid "$sidb" pane "$b"
 im "$k" 'bash "$ARBEIT_TOOL" sag beta-repo "Nimm Variante 2"'
 [[ $out == "Getippt in beta-repo." ]] || die "sag into a _lauf session: $out"
-warte 'tmux capture-pane -p -t "$b" | grep -qF "[HEAD] Nimm Variante 2"'
+warte 'tmux capture-pane -p -t "$b" | gq -F "[HEAD] Nimm Variante 2"'
 {
   jq -cn '{type: "user", message: {content: "Bau das Menü"}}'
   jq -cn '{type: "user", message: {content: "<system-reminder>intern</system-reminder>"}}'
@@ -709,7 +714,7 @@ for x in '' 'ARBEIT_NAME=HEAD ' "TMUX_PANE=$k " "env -u CLAUDECODE TMUX_PANE=$k 
   im "$w" "${x}bash \"\$ARBEIT_TOOL\" lies beta-repo"
   [[ $rc == 2 && $out == *"nur HEAD"* ]] || die "read by another session with '$x': $out"
 done
-a lies beta-repo | grep -q "Bau das Menü" || die "vino cannot read"
+a lies beta-repo | gq "Bau das Menü" || die "vino cannot read"
 # claude -p speaks for the session it runs in, whatever ARBEIT_NAME says
 im "$w" 'ARBEIT_NAME=HEAD claude -p "bash $ARBEIT_TOOL lies beta-repo"'; [[ $rc == 2 && $out == *"nur HEAD"* ]] || die "claude -p reads as HEAD: $out"
 im "$k" 'claude -p "bash $ARBEIT_TOOL lies beta-repo"'; [[ $rc == 0 ]] || die "claude -p in HEAD: $out"
@@ -726,12 +731,12 @@ im "$k" 'bash "$ARBEIT_TOOL" lies beta-repo'; [[ $rc == 2 && $out != *Menü* ]] 
 
 # ── the trust question: no hook has run, the menu says fragt, nothing is typed into it ──
 a my.proj "Neues bauen" >/dev/null; v=$(claim my.proj pane); da "$v"
-a liste | grep -qE '^my.proj +arbeitet' || die "trust: $(a liste)"
+a liste | gq -E '^my.proj +arbeitet' || die "trust: $(a liste)"
 tmux respawn-pane -k -t "$v" "echo ' Trust this folder?'; exec sleep 300"
-warte 'a liste | grep -qE "^my.proj +fragt"'
+warte 'a liste | gq -E "^my.proj +fragt"'
 setz my.proj zustand wartet
 out=$(a sag my.proj "Hallo"); [[ $out == *"nur vino"* ]] || die "sag at the trust question: $out"
-tmux capture-pane -p -t "$v" | grep -q Hallo && die "typed into the trust question"
+tmux capture-pane -p -t "$v" | gq Hallo && die "typed into the trust question"
 rc=0; out=$(a lies my.proj 2>&1) || rc=$?; [[ $rc == 2 && $out == *vertrauen* ]] || die "lies at the trust question: $out"
 
 # ── wache: ends with the news, once each; own sessions only, unless "alle" ──
@@ -746,6 +751,21 @@ im "$k" 'bash "$ARBEIT_TOOL" wache'; [[ $out == "plain: fertig (Alles da.)" ]] |
 setz plain zustand wartet zustand_seit "$(($(date +%s) + 5))" # fresh: told only when it lasts
 rc=0; TMUX_PANE=$k timeout 2 bash "$tool" wache >"$t/w" || rc=$?; [[ $rc == 124 && ! -s $t/w ]] || die "wache too early: $(<"$t/w")"
 im "$k" 'bash "$ARBEIT_TOOL" wache alle'; [[ $out == *"eng: fragt"* ]] || die "wache alle: $out"
+# an old result does not come with a new state, a no-egress result never
+setz plain zustand_seit "$((alt + 1))" ; im "$k" 'bash "$ARBEIT_TOOL" wache'; [[ $out == "plain: wartet" ]] || die "wache old result: $out"
+setz eng von HEAD zustand fertig ergebnis "Kunde Mustermann"; im "$k" 'bash "$ARBEIT_TOOL" wache'; [[ $out == "eng: fertig" ]] || die "wache no-egress: $out"
+# vino's own wache takes nothing away from HEAD
+setz my.proj zustand wartet zustand_seit "$alt"; out=$(a wache); [[ $out == *"my.proj: "* ]] || die "wache vino: $out"
+rc=0; TMUX_PANE=$k timeout 2 bash "$tool" wache >"$t/w" || rc=$?; [[ $rc == 124 && ! -s $t/w ]] || die "wache of vino changed HEAD's: $(<"$t/w")"
+# a session that worked and is killed: news, and its claim goes to alt/
+setz plain zustand arbeitet; TMUX_PANE=$k timeout 2 bash "$tool" wache >/dev/null || true
+tmux kill-session -t =plain; im "$k" 'bash "$ARBEIT_TOOL" wache'; [[ $out == "plain: weg" && ! -e $t/state/sitzungen/plain.json ]] || die "wache gone: $out"
+# its Claude dies: wache ends, the next one can start
+waechter=$(tmux new-window -d -P -F '#{pane_id}' -t =HEAD: claude); da "$waechter"
+im "$waechter" 'setsid bash "$ARBEIT_TOOL" wache >/dev/null 2>&1 & sleep 1'
+! (exec 8>"$t/state/wache-vino.lock"; flock -n 8) || die "wache did not start"
+tmux kill-pane -t "$waechter"
+warte '(exec 8>"$t/state/wache-vino.lock"; flock -n 8)'
 
 # head_respawn_spares_a_running_claude: zustand zu, the pane shows bash, but Claude lives in it
 frisch

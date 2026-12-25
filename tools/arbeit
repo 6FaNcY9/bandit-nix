@@ -121,7 +121,7 @@ vertrauensfrage() { # CLAIM: Claude has no conversation yet and asks "Trust this
   local pane
   [[ -z $(feld "$1" sid) ]] || return 1
   pane=$(feld "$1" pane)
-  [[ $pane =~ ^%[0-9]+$ ]] && tmux capture-pane -p -t "$pane" 2>/dev/null | grep -qiE 'trust (this folder|the files in this folder)'
+  [[ $pane =~ ^%[0-9]+$ ]] && tmux capture-pane -p -t "$pane" 2>/dev/null | grep -iE 'trust (this folder|the files in this folder)' >/dev/null
 }
 
 # ── who is who ──
@@ -132,7 +132,7 @@ eintrag_von_pane() { # PANE → its claim (path without suffix)
   local t0 s hit
   [[ $1 =~ ^%[0-9]+$ ]] || return 1
   IFS=$'\t' read -r t0 s < <(pane_info "$1" '#{start_time}	#{session_name}') || return 1
-  [[ $t0 =~ ^[0-9]+$ ]] || return 1
+  [[ $t0 =~ ^[0-9]+$ && -n $s ]] || return 1 # a dead pane still answers with the server's start time
   # a new tmux server counts panes from %0 again: older claims do not count (60 s: the claim comes before its server)
   hit=$(jq -r --arg p "$1" --arg s "$s" --argjson t "$((t0 - 60))" 'select(.pane == $p and .start >= $t)
     | [(if (.name | gsub("[^A-Za-z0-9_/-]"; "_")) == $s then 1 else 0 end), .start, input_filename] | @tsv' \
@@ -598,31 +598,43 @@ lies() { # lies NAME LINES: the last answers from the conversation file (Claude 
   fi
 }
 
-# wache [alle]: waits until a session that this one started asks, waits, is done or closed, prints it and ends. For HEAD
-# as a background command: its end wakes HEAD, which starts it again. $state/wache keeps what was told, so nothing
-# between two runs is lost. A state counts after 10 s: a turn that goes on at once is no news.
+# wache [alle]: waits until a session that this one started asks, waits, is done or gone, prints it and ends. For HEAD
+# as a background command: its end wakes HEAD, which starts it again. $state/wache-<caller> keeps pane, state and name
+# of every session, so nothing between two runs is lost. A state counts after 10 s: a turn that goes on at once is no news.
 wache() {
-  local wer zeile rang n z p v zs erg neu alt aus
+  local wer datei_w claude rang n z p v zs erg o neu alt aus da
   wer=$(ich)
-  exec 8>"$state/wache.lock"
+  datei_w=$state/wache-$(tname "${wer:-vino}" | tr / _)
+  claude=$(claude_pids | head -n1) || true
+  exec 8>"$datei_w.lock"
   flock -n 8 || die "die Wache läuft schon"
-  while :; do
-    neu="" aus=""
-    alt=$(cat "$state/wache" 2>/dev/null) || alt=""
+  while [[ -z $claude ]] || kill -0 "$claude" 2>/dev/null; do # its Claude is gone: nobody to wake
+    neu="" aus="" da=$'\n'
+    alt=$(cat "$datei_w" 2>/dev/null) || alt=""
     while IFS=$'\t' read -r rang n z _; do
       [[ $n != wild && $n != HEAD && $n != "$wer" ]] || continue
-      IFS=$'\x1f' read -r p v zs erg < <(jq -r '[.pane, .von, .zustand_seit, .ergebnis] | map(tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")' "$(datei "$n").json" 2>/dev/null) || continue
+      IFS=$'\x1f' read -r p v zs o erg < <(jq -r '[.pane, .von, .zustand_seit, .ordner, .ergebnis] | map(tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")' "$(datei "$n").json" 2>/dev/null) || continue
       [[ ${1:-} == alle || $v == "${wer:-vino}" ]] || continue
-      z=${z% ✉}
-      zeile="$p $z $zs"
-      if ! grep -qxF -- "$zeile" <<<"$alt"; then
-        [[ $rang == 4 ]] && continue # working is no news
-        (($(now) - zs >= 10)) || continue
+      z=${z% ✉} da+=$p$'\n'
+      if [[ $rang != 4 ]] && ! cut -f1,2 <<<"$alt" | grep -xF -- "$p	$z $zs" >/dev/null; then # working is no news
+        if (($(now) - zs < 10)); then
+          neu+=$p$'\t?\t'$n$'\n'
+          continue
+        fi
+        if [[ $z != fertig ]] || lokal "$o"; then erg=""; fi
         aus+="$n: $z${erg:+ ($erg)}"$'\n'
       fi
-      neu+=$zeile$'\n'
+      neu+="$p	$z $zs	$n"$'\n'
     done < <(zeilen)
-    printf '%s' "$neu" >"$state/wache"
+    while IFS=$'\t' read -r p z n; do
+      [[ -n $p && $da != *$'\n'"$p"$'\n'* ]] || continue
+      if jq -r '.pane' "$sitz"/*.json 2>/dev/null | grep -xF -- "$p" >/dev/null; then # not in the list right now, but there
+        neu+="$p	$z	$n"$'\n'
+      else
+        aus+="$n: weg"$'\n'
+      fi
+    done <<<"$alt"
+    printf '%s' "$neu" >"$datei_w"
     if [[ -n $aus ]]; then
       printf '%s' "$aus"
       return 0
@@ -901,7 +913,8 @@ haken() { # hook JSON on stdin; prints at most the JSON that gives Claude its ti
   # Claude takes a title from a hook at SessionStart (not after clear) and with a prompt
   [[ $ev == UserPromptSubmit || $quelle =~ ^(startup|resume|fork)$ ]] || return 0
   [[ $(saeubern "$titel") != "$name" && $titel != "$name" ]] || return 0
-  aendern "$f" --arg t "$name" '.titel = ((.titel // []) + [$t] | unique)'
+  # from here on only this title is ours: /rename back to an older one, even at once, is the owner's
+  aendern "$f" --arg t "$name" '.titel = [$t]'
   jq -cn --arg e "$ev" --arg t "$name" '{hookSpecificOutput: {hookEventName: $e, sessionTitle: $t}}'
 }
 
