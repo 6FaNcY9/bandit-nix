@@ -43,7 +43,7 @@ in {
   test-lage = scriptTest "lage" ../tools "bash lage.test.sh >../lage.out; cat ../lage.out" [pkgs.tmux];
   test-liefern = scriptTest "liefern" ../tools "bash liefern.test.sh" [];
   test-aufraeumen = scriptTest "aufraeumen" ../tools "bash aufraeumen.test.sh" [];
-  test-arbeit = scriptTest "arbeit" ../tools "${pkgs.runtimeShell} arbeit.test.sh" [pkgs.tmux];
+  test-arbeit = scriptTest "arbeit" ../tools "${pkgs.runtimeShell} arbeit.test.sh" [pkgs.fzf pkgs.tmux];
   test-arbeit-messen = scriptTest "arbeit-messen" ../tools "python3 arbeit-messen.test.py" [];
   test-tmux-conf = scriptTest "tmux-conf" ../tools "bash tmux-conf.test.sh ${../modules/shared/tmux.conf}" [pkgs.tmux];
   test-gleich = scriptTest "gleich" ../tools "bash gleich.test.sh" [];

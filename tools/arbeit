@@ -10,6 +10,7 @@
 #   arbeit hin <name|sid>          jump to exactly this session; a sid that arbeit did not start: lage hin
 #   arbeit _menue <pid>            (tmux key Alt+S) opens the bar's list of sessions, or fails and tmux opens the picker
 #   arbeit _taste sitzungen|naechste   (Super+C, Super+N) the bar's list or its jump; without the bar: head, naechste
+#   arbeit _zu                     (tmux key Alt+X, in a popup) closes the session the popup belongs to, after a question
 #   arbeit _lauf <name>            (inside the tmux pane) runs Claude with the stored auftrag as one argument
 # State: $ARBEIT_STATE (default ~/.local/state/arbeit): sitzungen/<name>.json (claim), <name>.auftrag, lock.
 # The auftrag never passes through a shell command line: it goes into a file and Claude gets it as one argv.
@@ -24,13 +25,13 @@ arbeit – startet eine Claude-Sitzung pro Projekt, jede mit Namen in tmux.
   arbeit head                HEAD öffnen (du redest, HEAD verteilt)
   arbeit sag NAME "Text"     Nachricht an eine Sitzung
   arbeit lies NAME [ZEILEN]  letzte Antworten einer Sitzung (nur HEAD und du)
-  arbeit zu NAME             fertige Sitzung schließen
+  arbeit zu NAME             Sitzung schließen (fragt vorher)
   arbeit vollmacht NAME 2h   HEAD darf dort 2 Stunden für dich handeln (alle 30m: überall)
   arbeit vollmacht           wer gerade eine Vollmacht hat; "weg" nimmt sie zurück
   arbeit protokoll           was HEAD in anderen Sitzungen getan hat
   arbeit neu NAME            neues Projekt in ~/src
 
-Tasten in tmux: Alt+s Sitzungen, Alt+0 HEAD, Alt+z zurück, Alt+n nächste.
+Tasten in tmux: Alt+s Sitzungen, Alt+0 HEAD, Alt+z zurück, Alt+n nächste, Alt+x schließen.
 Beispiel: arbeit bandit-nix "Prüfe den Flake-Check"
 EOF
   exit 0
@@ -636,8 +637,53 @@ fertig() {
   fi
   echo "Fertig gemeldet: $satz"
 }
+bestaetigt() { # bestaetigt QUESTION: one key in a terminal, a line from a pipe
+  local ans=""
+  if [[ -t 0 ]]; then
+    read -r -n 1 -p "$1 [j/N] " ans || ans=""
+    while read -r -s -n 1 -t 0.2 _; do :; done # an Enter typed after it would pick a row in the picker
+    echo
+  else
+    read -r ans || true
+  fi
+  [[ $ans == [jJyY]* ]]
+}
+schliessen() { # schliessen TARGET: the owner closes this tmux session. Whoever looks at it goes to his last one, not out of tmux
+  local k
+  trap '' HUP TERM # it may be the session or the popup this runs in
+  tmux set-option -t "$1:" detach-on-destroy off 2>/dev/null || true # for a client without a last session
+  while IFS= read -r k; do
+    [[ -z $k ]] || tmux switch-client -c "$k" -l 2>/dev/null || true
+  done < <(tmux list-clients -t "$1" -F '#{client_name}' 2>/dev/null)
+  tmux kill-session -t "$1" 2>/dev/null || true
+}
+zu_hier() { # the session this popup belongs to; one that arbeit did not start has no claim, only the question
+  local id n f="" pid st frage
+  [[ ${TMUX:-} =~ ,([0-9]+)$ ]] || die "_zu geht nur in tmux"
+  id="\$${BASH_REMATCH[1]}"
+  if ! fremder_server; then
+    zeilen >/dev/null # a claim follows a name changed in tmux
+    f=$(eintrag_von_tmux "$(pane_info "$id:" '#{session_name}')") || f=""
+  fi
+  if [[ -n $f ]]; then
+    zumachen "$(feld "$f" name)"
+    return
+  fi
+  n=$(pane_info "$id:" '#{session_name}')
+  [[ -n $n ]] || die "keine Sitzung $id"
+  if unter_claude; then
+    protokoll "ABGELEHNT zu $n"
+    die "schließen bestätigt vino selbst"
+  fi
+  frage="Sitzung $n schließen?"
+  while IFS=$'\t' read -r pid _ _ st _; do
+    [[ $st != busy || $(tmux_of_pid "$pid" '#{session_id}') != "$id" ]] || frage="$n arbeitet gerade. Trotzdem schließen?"
+  done < <(live_sessions)
+  bestaetigt "$frage" || return 0
+  schliessen "$id"
+}
 zumachen() { # zumachen NAME [--ja]
-  local name=$1 f z ans
+  local name=$1 f z ans=n frage="Sitzung $1 schließen?"
   f=$(datei "$name")
   [[ -f $f.json ]] || die "keine Sitzung »$name« (arbeit liste)"
   if [[ ${2:-} == --ja ]]; then
@@ -647,22 +693,28 @@ zumachen() { # zumachen NAME [--ja]
     die "schließen bestätigt vino selbst (zeig \"arbeit zu $name\"), oder HEAD hat seine Vollmacht: arbeit zu $name --ja"
   fi
   z=$(stand "$f")
-  if [[ $z == arbeitet ]]; then
+  if [[ $z == arbeitet && ${2:-} != --ja ]]; then
+    frage="$name arbeitet gerade. Trotzdem schließen?"
+  elif [[ $z == arbeitet ]]; then
     echo "$name arbeitet noch. Erst fertig werden lassen."
     exit 1
   fi
   if [[ ${2:-} == --ja ]]; then
     ! unter_claude || [[ $z =~ ^(fertig|wartet|zu)$ ]] || abbruch "zu $name --ja" "$name ist »$z«, das entscheidet vino"
     ans=j
-  else
-    read -r -p "Sitzung $name schließen? [j/N] " ans || ans=""
+  elif bestaetigt "$frage"; then
+    ans=j
   fi
   if [[ $ans != [jJyY]* ]]; then
     echo "Nichts geschlossen."
     return 0
   fi
   protokoll "zu $name"
-  tmux kill-session -t "=$(tname "$name")" 2>/dev/null || true
+  if [[ ${2:-} == --ja ]]; then
+    tmux kill-session -t "=$(tname "$name")" 2>/dev/null || true
+  else
+    schliessen "=$(tname "$name")"
+  fi
   ablegen "$f"
   echo "Geschlossen: $name"
 }
@@ -1379,16 +1431,21 @@ baum() { # zeilen → name<TAB>line: HEAD first, below each session the ones it 
       for (i = 1; i <= anz; i++) zeig(name[i], 0) # two that started each other
     }' <(eltern) -
 }
+auswahl() { # the rows of the picker
+  local lines
+  lines=$(zeilen)
+  [[ -z $lines ]] || baum <<<"$lines"
+}
 wahl() {
   local lines pick
-  lines=$(zeilen)
-  [[ -z $lines ]] || lines=$(baum <<<"$lines")
+  lines=$(auswahl)
   if [[ -z $lines ]]; then
     echo "Keine Sitzungen. Start: arbeit PROJEKT"
     sleep 1
     return 0
   fi
-  pick=$(fzf --prompt 'Sitzung> ' --no-sort --reverse --delimiter '\t' --with-nth 2 --preview "$self _vorschau {1}" --preview-window down:15 <<<"$lines") || return 0
+  pick=$(fzf --prompt 'Sitzung> ' --header 'Enter springt hin · Strg+X schließt die Sitzung' \
+    --bind "ctrl-x:execute($self zu {1})+reload($self _auswahl)" --no-sort --reverse --delimiter '\t' --with-nth 2 --preview "$self _vorschau {1}" --preview-window down:15 <<<"$lines") || return 0
   zeigen "$(tname "${pick%%$'\t'*}")" eigner
 }
 vorschau() {
@@ -1512,6 +1569,8 @@ hin)
   hin "$2"
   ;;
 wahl) wahl ;;
+_auswahl) auswahl ;;
+_zu) zu_hier ;;
 _vorschau) vorschau "${2:-}" ;;
 _menue) menue "${2:-}" ;;
 _taste) taste "${2:-}" ;;

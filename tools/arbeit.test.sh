@@ -60,6 +60,7 @@ printf '#!/bin/sh\necho "kitty $*" >>"$LOG"\n' >"$t/bin/kitty"
 printf '#!/bin/sh\necho "[]"\n' >"$t/bin/hyprctl"
 printf '#!/bin/sh\nexit 0\n' >"$t/bin/true"
 find "$t/bin" -type f -exec chmod +x {} + # not the link to bash
+echtes_fzf=$(command -v fzf)
 export PATH=$t/bin:$PATH
 die() { echo "FAIL: $*" >&2; exit 1; }
 gq() { grep "$@" >/dev/null; } # reads to the end: grep -q stops early, and pipefail then reports the writer's SIGPIPE
@@ -382,8 +383,11 @@ reset
 a alpha >/dev/null
 a alpha "zweites" >/dev/null
 setz alpha zustand arbeitet
-rc=0; echo j | a zu alpha >/dev/null || rc=$?
-[[ $rc == 1 && $(sess) == *alpha* ]]
+rc=0; out=$(echo j | CLAUDECODE=1 a zu alpha 2>&1) || rc=$?
+[[ $rc == 2 && $out == *"bestätigt vino selbst"* && $(sess) == *alpha* ]] || die "a Claude answers itself: $out"
+echo n | a zu alpha >/dev/null
+echo | a zu alpha >/dev/null
+[[ $(sess) == *alpha* && -f $t/state/sitzungen/alpha.json ]] || die "closed without a yes"
 setz alpha zustand fertig
 echo n | a zu alpha >/dev/null
 grep -qx alpha "$TS"
@@ -883,7 +887,8 @@ vino "bash $tool vollmacht weg farbe"; nein 'antwort farbe 1'; [[ $(a vollmacht)
 unberuehrt "$w"
 vino "bash $tool vollmacht farbe 1h" j; h 'antwort farbe 1'; [[ $(ergebnis "$w") == 1 ]] || die "given again: $out"
 # stopp: only while it works; the claim says wartet, sag can go on. A new task after fertig needs the authority too
-zeige "$w" farbe arbeit; h 'stopp farbe'; [[ $rc == 0 && $(ergebnis "$w") == ESC && $(claim farbe zustand) == wartet ]] || die "stopp: $out"
+zeige "$w" farbe arbeit; h 'zu farbe --ja'; [[ $rc == 1 && $out == "farbe arbeitet noch."* ]] || die "zu --ja while it works: $out"
+h 'stopp farbe'; [[ $rc == 0 && $(ergebnis "$w") == ESC && $(claim farbe zustand) == wartet ]] || die "stopp: $out"
 tmux -u capture-pane -p -t "$w" | gq "Bau etwas" && die "the old prompt is left in the input line"
 nein 'stopp farbe'
 ENDE=shell zeige "$w" farbe arbeit; h 'stopp farbe'; [[ $rc == 0 && $(claim farbe zustand) == wartet ]] || die "stopp with a command in the background: $out"
@@ -1074,6 +1079,54 @@ echo garbage >"$HYPR"; springe alpha; neu_offen
 tmux switch-client -c "$(aussen eins display -p '#{pane_tty}')" -t =alpha
 fenster "$fremd" firefox 0 "${fp[eins]}" cockpit 1
 rm -f "$LOG.hypr"; (unset TMUX TMUX_PANE; WAYLAND_DISPLAY=x a naechste); sieht eins alpha zwei; fokus "${fp[eins]}"
+
+# zu from a key: the popup as Alt+X opens it, in the window "eins", with a CLAUDECODE left over in tmux's environment
+klient() { tmux list-clients -F '#{client_name} #{session_name}' | awk -v t="$(aussen eins display -p '#{pane_tty}')" '$1 == t {print $1}'; }
+schaut() { for x in "$@"; do tmux switch-client -c "$(klient)" -t "=$x"; done; } # the last one is on screen
+gibt() { tmux has-session -t "=$1" 2>/dev/null; }
+taste_zu() { # KEY QUESTION
+  tmux display-popup -E -c "$(klient)" -e CLAUDECODE=1 -e "ARBEIT_STATE=$ARBEIT_STATE" -w 100% -h 6 "$BASH $tool _zu" &
+  frage=$2; warte 'aussen eins capture-pane -p | gq -F -- "$frage"'
+  aussen eins send-keys "$1"
+}
+a beta-repo >/dev/null; a head >/dev/null
+tmux new-session -d -s "un'fug x" "sleep 300"
+schaut drei HEAD alpha
+taste_zu n "Sitzung alpha schließen? [j/N]"; sleep 0.5
+gibt alpha && [[ -f $t/state/sitzungen/alpha.json && $(zeigt eins) == alpha ]] || die "No closed it"
+setz alpha zustand arbeitet
+taste_zu j "alpha arbeitet gerade. Trotzdem schließen? [j/N]"
+warte '! gibt alpha && [[ -f $t/state/sitzungen/alt/alpha.json ]]'
+[[ $(zeigt eins) == HEAD ]] || die "not in its last session: $(zeigt eins)"
+taste_zu j "Sitzung HEAD schließen? [j/N]"
+warte '! gibt HEAD && [[ ! -e $t/state/sitzungen/HEAD.json ]]'
+[[ -n $(zeigt eins) ]] || die "out of tmux after HEAD"
+# one without a claim, whatever its name
+schaut beta-repo "un'fug x"
+taste_zu j "Sitzung un'fug x schließen? [j/N]"
+warte "! gibt \"un'fug x\""
+[[ $(zeigt eins) == beta-repo && -f $t/state/sitzungen/beta-repo.json ]] || die "after one without a claim: $(zeigt eins)"
+# the phone looks at the same one: it stays in tmux too
+schaut drei; gibt eins; [[ $(zeigt handy) == eins ]]; schaut eins
+taste_zu j "Sitzung eins schließen? [j/N]"; warte '! gibt eins'
+[[ -n $(zeigt handy) && $(zeigt eins) == drei ]] || die "after eins: phone '$(zeigt handy)', window '$(zeigt eins)'"
+# Ctrl+X in the picker, with the real fzf: the question, then the list again; Enter after j picks no row, Esc leaves
+a plain >/dev/null
+ln -sf "$echtes_fzf" "$t/bin/fzf"
+tmux display-popup -E -c "$(klient)" -e CLAUDECODE=1 -e "ARBEIT_STATE=$ARBEIT_STATE" -e "SHELL=$BASH" -w 100% -h 100% "$BASH $tool wahl" &
+warte 'aussen eins capture-pane -p | gq -F "Strg+X schließt"'; warte 'aussen eins capture-pane -p | gq "plain "'
+aussen eins send-keys plain; sleep 0.5; aussen eins send-keys C-x
+warte 'aussen eins capture-pane -p | gq -F "Sitzung plain schließen? [j/N]"'
+aussen eins send-keys j Enter
+warte '! gibt plain && [[ -f $t/state/sitzungen/alt/plain.json ]]'
+sleep 0.5; aussen eins send-keys C-u; warte 'aussen eins capture-pane -p | gq "beta-repo "'
+aussen eins capture-pane -p | gq "plain " && die "the picker still shows it"
+[[ $(zeigt eins) == drei ]] || die "the picker jumped"
+aussen eins send-keys Escape
+# a Claude gets nothing by it: its stdin is no terminal
+id=$(tmux display -p -t "=drei:" '#{session_id}')
+rc=0; out=$(echo j | TMUX="$t/x/default,1,${id#?}" CLAUDECODE=1 a _zu 2>&1) || rc=$?
+[[ $rc == 2 && $out == *"bestätigt vino selbst"* ]] && gibt drei || die "a Claude closes one without a claim: $rc $out"
 
 echo "part 2 passed"
 exit 0
