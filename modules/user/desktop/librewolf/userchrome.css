@@ -12,6 +12,26 @@
  * Entwickler-Werkzeugen "Browser-Chrome debuggen" und "Externes Debugging" anschalten).
  */
 
+/* Etwas weniger glatt (vino, 2026-12-25): überall dieselbe kleine Rundung wie am Desktop (look.rund, 4 px),
+ * dichtere Tabs, nichts bewegt sich. */
+:root {
+  --border-radius-xsmall: 4px !important;
+  --border-radius-small: 4px !important;
+  --border-radius-medium: 4px !important;
+  --border-radius-large: 4px !important;
+  --border-radius-xlarge: 4px !important;
+  --button-border-radius: 4px !important;
+  --toolbarbutton-border-radius: 4px !important;
+  --tab-border-radius: 4px !important;
+  --urlbar-border-radius: 4px !important;
+  --urlbarview-border-radius: 4px !important;
+  --arrowpanel-border-radius: 4px !important;
+  --panel-border-radius: 4px !important;
+  --tab-min-height: 26px !important;
+  --tab-block-margin: 2px !important;
+}
+* { transition: none !important; }
+
 /* Beispiel: eckige Tabs
 .tab-background { border-radius: 0 !important; }
 */
