@@ -24,6 +24,7 @@ Singleton {
     readonly property string schrift: daten.schrift
     readonly property real schriftPt: daten.schriftPt
     readonly property var befehle: daten.befehle
+    readonly property bool meldungen: daten.meldungen ?? false // the shell is the notification service, else mako
 
     // the colour of a workspace; the scratchpad (id < 0) has none
     function flaechenFarbe(id: int): color {

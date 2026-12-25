@@ -64,6 +64,8 @@ Singleton {
         platte: warnungen.platte,
         fehler: warnungen.fehler,
         hitze: hitze,
+        meldungen: Konfig.meldungen ? Meldungen.neu : 0,
+        ruhe: Konfig.meldungen && Meldungen.ruhe,
         ki: Logik.kiAnteil(ki),
         cpu: cpu,
         ram: ram,
@@ -77,6 +79,8 @@ Singleton {
     property bool menueOffen: false
     property ShellScreen menueSchirm: null
     property var leisten: [] // the bar windows, they enter themselves
+    property var meldungsFenster: null // the window of the popups, enters itself
+    readonly property date jetzt: uhr.date
     // qmllint disable missing-property
     readonly property var ausgaben: Pipewire.nodes.values.filter(n => n.isSink && !n.isStream && n.audio)
     // qmllint enable missing-property
@@ -98,10 +102,21 @@ Singleton {
             return;
         if (!menueOffen) {
             menueStartBereich = nr;
-            const name = Hyprland.focusedMonitor?.name;
-            menueSchirm = Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0];
+            menueSchirm = schirmJetzt();
         }
         menueOffen = !menueOffen;
+    }
+
+    // the screen the owner works on
+    function schirmJetzt(): ShellScreen {
+        const name = Hyprland.focusedMonitor?.name;
+        return Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0];
+    }
+
+    // Reads the flags of stream mode now: a notification must not show its text because the watcher is late.
+    function streamPruefen(): void {
+        streamAuto.pruefen();
+        streamManuell.pruefen();
     }
 
     function menueTun(tat: var): void {
@@ -124,6 +139,12 @@ Singleton {
         case "befehl": // closed first: a lock screen or a new window must not start under the menu
             menueOffen = false;
             Quickshell.execDetached(Konfig.befehle[wert]);
+            break;
+        case "ruhe":
+            Quickshell.execDetached(Konfig.befehle[wert ? "ruheAn" : "ruheAus"]);
+            break;
+        case "meldungenWeg":
+            Meldungen.alleWeg();
             break;
         case "kopieren":
             kopieren(wert);

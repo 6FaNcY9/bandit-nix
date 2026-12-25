@@ -4,6 +4,7 @@ import Quickshell
 
 ShellRoot {
     readonly property Singleton funk: Funk // listens from the start, so the menu opens with the right words
+    readonly property Singleton meldungen: Konfig.meldungen ? Meldungen : null
 
     Variants {
         model: Quickshell.screens
@@ -15,5 +16,11 @@ ShellRoot {
         active: Daten.menueOffen
 
         Menue {}
+    }
+
+    LazyLoader {
+        active: Konfig.meldungen && Meldungen.sichtbar
+
+        MeldungsFenster {}
     }
 }

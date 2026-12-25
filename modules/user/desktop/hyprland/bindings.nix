@@ -6,6 +6,7 @@
   ...
 }: let
   mod = "SUPER";
+  shellMeldungen = config.desktop.meldungen == "leiste";
 
   # Home Manager's Lua renderer requires structured call arguments. Inline
   # values are limited to dispatcher callbacks that must remain Lua code.
@@ -156,11 +157,23 @@
     (execBinding "F11" "~/.local/bin/hypr-screenshot" "region screenshot")
     (execBinding "${mod} + SHIFT + s" "~/.local/bin/hypr-screenshot" "region screenshot")
 
-    # Mako notification controls
-    (execBinding "${mod} + grave" "${pkgs.mako}/bin/makoctl restore" "restore last notification")
-    (execBinding "${mod} + SHIFT + d" "${pkgs.mako}/bin/makoctl mode -t dnd" "toggle do-not-disturb")
+    # Notifications: the desktop bar's (leiste/Meldungen.qml) or mako's
+    (
+      if shellMeldungen
+      then bind "${mod} + grave" ''hl.dsp.global("quickshell:meldungen")'' "Meldungen (Verlauf im Menü)"
+      else execBinding "${mod} + grave" "${pkgs.mako}/bin/makoctl restore" "restore last notification"
+    )
+    (execBinding "${mod} + SHIFT + d" (
+      if shellMeldungen
+      then "${lib.getExe config.desktop.ruhe} toggle"
+      else "${pkgs.mako}/bin/makoctl mode -t dnd"
+    ) "toggle do-not-disturb")
     (execBinding "${mod} + SHIFT + p" "~/.local/bin/waybar-stream toggle" "toggle stream mode (hide IPs, mute)")
-    (execBinding "${mod} + SHIFT + period" "${pkgs.mako}/bin/makoctl dismiss --all" "dismiss all notifications")
+    (
+      if shellMeldungen
+      then bind "${mod} + SHIFT + period" ''hl.dsp.global("quickshell:meldungen-zu")'' "dismiss all notifications"
+      else execBinding "${mod} + SHIFT + period" "${pkgs.mako}/bin/makoctl dismiss --all" "dismiss all notifications"
+    )
   ];
 
   # ─── Media keys ────────────────────────────────────────

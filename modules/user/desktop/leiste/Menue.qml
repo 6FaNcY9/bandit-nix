@@ -15,6 +15,7 @@ PanelWindow { // qmllint disable uncreatable-type
     property var zustand: Logik.menueStart()
     readonly property var bereiche: Logik.bereiche(Funk.daten, zustand.offen, zustand.seite)
     readonly property var da: ({ausgaben: Daten.ausgaben.length, licht: Daten.licht !== null, bereiche: bereiche, bedenkzeit: bedenkzeit.running})
+    readonly property var nummern: Logik.bereichNummern().filter(nr => nr !== 2 || Konfig.meldungen)
     readonly property string frage: zustand.frage
     readonly property string fokus: Logik.menueFokus(zustand, da)
     readonly property int rand: 24
@@ -119,7 +120,7 @@ PanelWindow { // qmllint disable uncreatable-type
             anchors.verticalCenter: parent.verticalCenter
             visible: art !== ""
             art: punkt.daten.punkt
-            farbe: punkt.daten.fehler ? Konfig.fehler : art === "punkt" ? punkt.farbe : Konfig.leise
+            farbe: punkt.daten.fehler ? Konfig.fehler : art === "punkt" ? punkt.farbe : art === "dreieck" ? Konfig.achtung : Konfig.leise
         }
         Schrift {
             id: bezeichnung
@@ -242,7 +243,7 @@ PanelWindow { // qmllint disable uncreatable-type
 
     HyprlandFocusGrab { // a click beside the menu closes it; the bars still get their clicks
         active: true
-        windows: [menue].concat(Daten.leisten)
+        windows: [menue].concat(Daten.leisten, Daten.meldungsFenster ?? [])
         onCleared: Daten.menueOffen = false
     }
 
@@ -369,7 +370,7 @@ PanelWindow { // qmllint disable uncreatable-type
             y: strichOben.y + 2
             width: parent.width
             Repeater {
-                model: Logik.bereichNummern()
+                model: menue.nummern
                 Column {
                     id: platz
                     required property int modelData

@@ -56,13 +56,13 @@
     '';
   };
 
-  # Stream mode (hides IPs and the hostname, mutes mako). The wrappers that mask call it, so it must be in their runtimeInputs:
+  # Stream mode (hides IPs and the hostname, and the text of notifications). The wrappers that mask call it, so it must be in their runtimeInputs:
   # a missing waybar-stream would silently leave the IPs visible.
   # hyprctl comes from the system PATH so it matches the running Hyprland.
   barStream = pkgs.writeShellApplication {
     name = "waybar-stream";
     runtimeInputs = [pkgs.coreutils pkgs.mako pkgs.procps];
-    text = builtins.readFile ../../../tools/waybar-stream.sh;
+    text = "MELDUNGEN=${config.desktop.meldungen}\n" + builtins.readFile ../../../tools/waybar-stream.sh;
   };
 
   # MIC while an app records audio, SCREEN while a screen share runs; empty text hides the module.

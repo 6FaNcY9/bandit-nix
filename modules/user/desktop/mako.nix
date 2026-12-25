@@ -1,3 +1,4 @@
+# Only with desktop.meldungen = "mako": the way back from the desktop bar's own notifications (leiste/default.nix).
 {config, ...}: let
   colors = config.lib.stylix.colors.withHashtag;
 in {
@@ -6,7 +7,7 @@ in {
   # equivalent to dunst's history-pop, and a `mode=dnd` section stands in
   # for dunst's pause/resume toggle.
   services.mako = {
-    enable = true;
+    enable = config.desktop.meldungen == "mako";
 
     settings = {
       font = "${config.stylix.fonts.sansSerif.name} ${toString config.stylix.fonts.sizes.popups}";

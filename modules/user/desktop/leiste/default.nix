@@ -30,6 +30,7 @@
   };
   # C.UTF-8: the states stay English and the names whole. It never asks for a password (that needs --ask).
   nmcli = ["${pkgs.coreutils}/bin/env" "LC_ALL=C.UTF-8" "${pkgs.networkmanager}/bin/nmcli"];
+  ruhe = lib.getExe config.desktop.ruhe;
   warnungen = pkgs.writeShellApplication {
     name = "leiste-warnungen";
     runtimeInputs = [pkgs.coreutils pkgs.gnugrep pkgs.jq waybarDns];
@@ -43,6 +44,7 @@
     schrift = config.stylix.fonts.monospace.name;
     schriftPt = config.stylix.fonts.sizes.desktop;
     inherit (config.look) rund;
+    meldungen = config.desktop.meldungen == "leiste";
     befehle = {
       sitzungen = ["${bin}/arbeit" "zeilen" "--json"];
       netz = [(lib.getExe netz)];
@@ -60,6 +62,8 @@
       bluetoothMehr = ["${pkgs.blueman}/bin/blueman-manager"];
       wlanMehr = ["${pkgs.networkmanagerapplet}/bin/nm-connection-editor"];
       streamAus = ["${bin}/waybar-stream" "toggle"];
+      ruheAn = [ruhe "an"];
+      ruheAus = [ruhe "aus"];
       fensterSuche = [(lib.getExe config.programs.rofi.package) "-show" "window"];
       tonMehr = [(lib.getExe pkgs.pavucontrol)];
       lichtSetzen = [(lib.getExe pkgs.brightnessctl) "set"];
@@ -90,28 +94,61 @@ in {
     default = "neu";
     description = "The bar on top: the own Quickshell shell or Waybar as before.";
   };
-
-  config = lib.mkIf (config.desktop.leiste == "neu") {
-    xdg.configFile."leiste/konfig.json".source = konfig;
-
-    systemd.user.services.leiste = {
-      Unit = {
-        Description = "Desktop bar (Quickshell)";
-        PartOf = ["graphical-session.target"];
-        After = ["graphical-session.target"];
-        ConditionEnvironment = "WAYLAND_DISPLAY";
-        # After a crash of Hyprland the bar cannot start until the next one runs, which can take a login. With a start limit
-        # systemd would give up before that and refuse the new session's start too.
-        StartLimitIntervalSec = 0;
-      };
-      Service = {
-        ExecStart = "${start}";
-        Restart = "on-failure";
-        RestartSec = 2;
-        # Windows opened by a click are children of the bar: a restart must not close them.
-        KillMode = "process";
-      };
-      Install.WantedBy = ["graphical-session.target"];
+  options.desktop.meldungen = lib.mkOption {
+    type = lib.types.enum ["leiste" "mako"];
+    default =
+      if config.desktop.leiste == "neu"
+      then "leiste"
+      else "mako";
+    description = ''
+      Who shows the notifications: the bar (popups, history in the menu) or mako as before. Only one of them runs, both want
+      the D-Bus name org.freedesktop.Notifications.
+    '';
+  };
+  options.desktop.ruhe = lib.mkOption {
+    type = lib.types.package;
+    readOnly = true;
+    description = "The command leiste-ruhe: do not disturb of the bar, on and off.";
+    default = pkgs.writeShellApplication {
+      name = "leiste-ruhe";
+      runtimeInputs = [pkgs.coreutils];
+      text = builtins.readFile ../../../../tools/leiste-ruhe.sh;
     };
   };
+
+  config = lib.mkMerge [
+    {
+      assertions = [
+        {
+          assertion = config.desktop.leiste == "neu" || config.desktop.meldungen == "mako";
+          message = "desktop.meldungen = \"leiste\" needs desktop.leiste = \"neu\"";
+        }
+      ];
+    }
+    (lib.mkIf (config.desktop.leiste == "neu") {
+      xdg.configFile."leiste/konfig.json".source = konfig;
+
+      systemd.user.services.leiste = {
+        Unit = {
+          Description = "Desktop bar (Quickshell)";
+          PartOf = ["graphical-session.target"];
+          After = ["graphical-session.target"] ++ lib.optional (config.desktop.meldungen == "leiste") "mako.service";
+          ConditionEnvironment = "WAYLAND_DISPLAY";
+          # After a crash of Hyprland the bar cannot start until the next one runs, which can take a login. With a start limit
+          # systemd would give up before that and refuse the new session's start too.
+          StartLimitIntervalSec = 0;
+          # A mako that still runs after the switch would keep the notifications for itself.
+          Conflicts = lib.mkIf (config.desktop.meldungen == "leiste") ["mako.service"];
+        };
+        Service = {
+          ExecStart = "${start}";
+          Restart = "on-failure";
+          RestartSec = 2;
+          # Windows opened by a click are children of the bar: a restart must not close them.
+          KillMode = "process";
+        };
+        Install.WantedBy = ["graphical-session.target"];
+      };
+    })
+  ];
 }

@@ -18,6 +18,7 @@ Singleton {
 
     readonly property var daten: ({
         verborgen: Daten.verborgen,
+        meldungen: Konfig.meldungen ? {liste: Meldungen.liste, ruhe: Meldungen.ruhe, jetzt: Daten.jetzt} : null,
         kopiert: Daten.kopiert,
         lan: Daten.netz.lan ?? "",
         tailscale: Daten.netz.tailscale ?? "",

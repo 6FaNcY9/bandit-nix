@@ -6,6 +6,12 @@ FileView {
     property bool da: false
     property bool weg: false
 
+    // asks now and waits for the answer (a flag file in memory: well under a millisecond)
+    function pruefen(): void {
+        reload();
+        waitForJob();
+    }
+
     watchChanges: true
     printErrors: false
     onFileChanged: {

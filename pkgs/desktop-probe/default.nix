@@ -19,6 +19,7 @@
   hyprland,
   jq,
   labwc,
+  libnotify,
   pipewire,
   python3,
   quickshell,
@@ -52,9 +53,14 @@
     schrift = "0xProto Nerd Font Mono";
     schriftPt = 16;
     rund = 4;
-    # every command is the logging stand-in of the script itself, only the VPN watcher is real (NetworkManager is mocked)
+    meldungen = true;
+    # every command is the logging stand-in of the script itself, only the VPN watcher (NetworkManager is mocked) and do not disturb are real
     befehle =
-      {vpnWaechter = ["bash" "${../../tools/leiste-vpn.sh}"];}
+      {
+        vpnWaechter = ["bash" "${../../tools/leiste-vpn.sh}"];
+        ruheAn = ["bash" "${../../tools/leiste-ruhe.sh}" "an"];
+        ruheAus = ["bash" "${../../tools/leiste-ruhe.sh}" "aus"];
+      }
       // lib.genAttrs [
         "sitzungen"
         "netz"
@@ -90,7 +96,7 @@ in
     name = "desktop-probe";
     # German quotes and a literal ~ are text for the photo; the $ is for awk, jq and sed.
     excludeShellChecks = ["SC1111" "SC2016" "SC2088"];
-    runtimeInputs = [bash bubblewrap coreutils dbus foot gawk getconf glib gnugrep gnused grim hyprland jq labwc pipewire python quickshell rofi wireplumber wtype];
+    runtimeInputs = [bash bubblewrap coreutils dbus foot gawk getconf glib gnugrep gnused grim hyprland jq labwc libnotify pipewire python quickshell rofi wireplumber wtype];
     text =
       ''
           PROBE_LEISTE=''${PROBE_LEISTE:-${../../modules/user/desktop/leiste}}

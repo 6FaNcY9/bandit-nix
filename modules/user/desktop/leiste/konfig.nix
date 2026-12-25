@@ -5,8 +5,9 @@
 # befehle: name -> argv; hin, lichtSetzen, vpnAn and vpnAus get one more argument (session name, "55%", UUID).
 #   data (one JSON line on stdout): sitzungen, netz, warnungen; vpnListe prints nmcli lines (logik.js vpnLesen)
 #   run on, one line per change: netzWaechter vpnWaechter
-#   actions: hin zielKopieren vpnKopieren streamAus fensterSuche tonMehr lichtSetzen
+#   actions: hin zielKopieren vpnKopieren streamAus ruheAn ruheAus fensterSuche tonMehr lichtSetzen
 #     lanKopieren tailscaleKopieren bluetoothMehr wlanMehr vpnAn vpnAus sperren schlafen neustart aus abmelden
+# meldungen: the shell is the notification service; false: mako is.
 # pfade: a leading ~ and $VAR are expanded by Konfig.qml.
 {
   schema,
@@ -16,6 +17,7 @@
   schriftPt,
   rund,
   befehle,
+  meldungen,
   pfade ? {},
 }: {
   # the names `farbe` knows (tools/farbe)
@@ -34,7 +36,7 @@
     # one fixed colour per workspace, in turn; never red or yellow, those mean error and attention
     flaechen = map farbe ["base09" "base0B" "base0C" "base0D" "base0E"];
   };
-  inherit schrift schriftPt rund befehle;
+  inherit schrift schriftPt rund befehle meldungen;
   pfade =
     {
       ki = "~/.cache/claude-hud/usage.json";
@@ -43,6 +45,7 @@
       claude = "~/.claude/sessions";
       streamAuto = "$XDG_RUNTIME_DIR/bar-stream-auto";
       streamManuell = "$XDG_RUNTIME_DIR/bar-stream-manual";
+      ruhe = "$XDG_RUNTIME_DIR/bar-ruhe";
       stat = "/proc/stat";
       speicher = "/proc/meminfo";
       # set by the start script: the numbers in these sysfs paths change between boots
