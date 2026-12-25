@@ -8,7 +8,8 @@
   wie = pkgs.writers.writePython3Bin "wie" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/wie.py);
   liefern = pkgs.writeShellApplication {
     name = "liefern";
-    runtimeInputs = [pkgs.coreutils pkgs.gnused];
+    # gpg, sudo and the rest of the scripts' tools come from the owner's PATH
+    runtimeInputs = [pkgs.coreutils pkgs.gnused pkgs.gnugrep pkgs.git pkgs.util-linux];
     text = builtins.readFile ../../../../tools/liefern;
   };
   wt = pkgs.writeShellApplication {

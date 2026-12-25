@@ -21,6 +21,18 @@ Beispiel: zeig "sudo nixos-rebuild switch"
 EOF
   exit 0
 fi
+# Secrets never reach Claude: mask key=value secrets, tokens, bearer/private keys before printing (owner 2026-12-10).
+# shortcut: pattern list, not a guarantee; unusual secret formats can slip through.
+redact() {
+  sed -E \
+    -e 's/((pass(word|wd)?|passphrase|secret|token|api[_-]?key|auth|pin|pwd)[^=:[:space:]]*[[:space:]]*[=:][[:space:]]*)[^[:space:]]+/\1[GESCHWAERZT]/Ig' \
+    -e 's/(Bearer|Basic)[[:space:]]+[A-Za-z0-9._~+\/=-]+/\1 [GESCHWAERZT]/g' \
+    -e 's/\b(AGE-SECRET-KEY-|ghp_|gho_|github_pat_|sk-|xox[abp]-|tskey-|glpat-|fc-)[A-Za-z0-9_-]{20,}/\1[GESCHWAERZT]/g' \
+    -e 's/(--password[= ])[^[:space:]]+/\1[GESCHWAERZT]/g' \
+    -e '/-----BEGIN [A-Z ]*PRIVATE KEY-----/,/-----END [A-Z ]*PRIVATE KEY-----/c [PRIVATER SCHLUESSEL GESCHWAERZT]'
+}
+# zeig --maske: stdin to stdout with the same masking (liefern schau); touches no window
+[ "${1:-}" != --maske ] || { redact; exit; }
 s=sicht
 lines=${ZEIG_LINES:-40}
 tmux has-session -t $s 2>/dev/null || tmux new-session -d -s $s -x 200 -y 50
@@ -53,16 +65,6 @@ if [ "$t" = "$s:zeig.{bottom}" ] && [ -z "$(tmux list-clients -t $s 2>/dev/null)
     sleep 0.5
   fi
 fi
-# Secrets never reach Claude: mask key=value secrets, tokens, bearer/private keys before printing (owner 2026-12-10).
-# shortcut: pattern list, not a guarantee; unusual secret formats can slip through.
-redact() {
-  sed -E \
-    -e 's/((pass(word|wd)?|passphrase|secret|token|api[_-]?key|auth|pin|pwd)[^=:[:space:]]*[[:space:]]*[=:][[:space:]]*)[^[:space:]]+/\1[GESCHWAERZT]/Ig' \
-    -e 's/(Bearer|Basic)[[:space:]]+[A-Za-z0-9._~+\/=-]+/\1 [GESCHWAERZT]/g' \
-    -e 's/\b(AGE-SECRET-KEY-|ghp_|gho_|github_pat_|sk-|xox[abp]-|tskey-|glpat-|fc-)[A-Za-z0-9_-]{20,}/\1[GESCHWAERZT]/g' \
-    -e 's/(--password[= ])[^[:space:]]+/\1[GESCHWAERZT]/g' \
-    -e '/-----BEGIN [A-Z ]*PRIVATE KEY-----/,/-----END [A-Z ]*PRIVATE KEY-----/c [PRIVATER SCHLUESSEL GESCHWAERZT]'
-}
 show() { tmux capture-pane -p -t $t -S -"$lines" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | redact; }
 [ $# -gt 0 ] || { show; exit 0; }
 tmux select-window -t $t

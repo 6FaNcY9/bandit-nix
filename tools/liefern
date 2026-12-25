@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # liefern: one queue for the owner's deploy scripts. Sessions add them, the owner runs them all with one command.
 #   liefern add SKRIPT "Satz"   queue SKRIPT with one sentence in simple German (order = order of adding)
-#   liefern                     show the queue, ask once, run each script in this terminal, stop at the first error
+#                               [--gruppe G]: entries of one group depend on each other (default: see gruppe())
+#   liefern                     show the queue, ask once, run each script in this terminal. A failure blocks only the
+#                               later entries of its group; the rest runs on.
 #   liefern -n                  show the queue only
-# The scripts keep their own gpg/finger/sudo prompts; nothing here signs or deploys by itself.
-# Queue: $LIEFERN_DIR (default ~/.local/state/liefern): warten/<ns>.eintrag = script path + sentence.
+#   liefern schau               read-only: last run and the masked end of each failed log (for Claude)
+# The scripts keep their own finger/sudo prompts; the signing key is unlocked once at the start. Nothing here repairs
+# git state, repeats a step or deploys by itself.
+# Script contract: exit 0 = delivered; exit 20 = not possible right now, stays queued and blocks nothing; anything else
+# = failed. Lines appended to $LIEFERN_NOTIZ show up in the summary.
+# Queue: $LIEFERN_DIR (default ~/.local/state/liefern): warten/<ns>.eintrag = script path, sentence, optional gruppe=G.
+# Runs: laeufe/<date>/NN-<script>.log and stand.tsv (nr status rc gruppe skript satz); laeufe/letzter = the newest.
 # Done entries move to fertig/<date>-<name>.eintrag; a loose script directly in ~ moves along, others stay.
 set -euo pipefail
 # Help first: it must never touch or run the queue.
@@ -14,9 +21,11 @@ liefern – liefert die wartenden Skripte aus (Laptop, Lab, Deploy).
 
   liefern -n                  zeigt nur, was wartet
   liefern                     zeigt, was wartet, fragt einmal, dann läuft alles
+  liefern schau               zeigt den letzten Lauf und seine Fehler
   liefern add SKRIPT "Satz"   stellt ein Skript in die Schlange (macht Claude)
 
-Bei einem Fehler hält es an. Der Rest bleibt in der Schlange.
+Bei einem Fehler wartet nur, was dazugehört. Der Rest läuft weiter.
+Danach reicht es, Claude „liefern schau“ zu sagen. Es zeigt nur, es liefert nie.
 Beispiel: liefern -n
 EOF
   exit 0
@@ -47,13 +56,65 @@ list() {
   done
 }
 
+# gruppe ENTRY: its gruppe= line; else the ~/src project the script is named after (longest match); else its first word
+gruppe() {
+  local g b d best=
+  g=$(sed -n '3s/^gruppe=//p' "$1")
+  if [[ -z $g ]]; then
+    b=$(sed -n 1p "$1")
+    b=${b##*/}
+    b=${b%.sh}
+    for d in "$HOME"/src/*/; do
+      d=${d%/}
+      d=${d##*/}
+      if [[ $b == "$d" || $b == "$d"-* ]] && ((${#d} > ${#best})); then best=$d; fi
+    done
+    g=${best:-${b%%-*}}
+  fi
+  printf '%s' "$g"
+}
+signiert() { grep -vE '^[[:space:]]*#' "$1" | grep -qE -- '(^|[[:space:](])-S([[:space:])]|$)|ship-claude'; }
+# The passphrase window closes after a minute (2026-12-25: it did so in the middle of a merge). One signature on
+# nothing, before anything runs; gpg-agent then keeps the key open for the whole run.
+entsperren() {
+  local key prog i
+  key=$(git config --get user.signingkey) || key=
+  prog=$(git config --get gpg.program) || prog=gpg
+  for i in 1 2 3; do
+    echo "Bitte einmal das GPG-Passwort eingeben (falls ein Fenster kommt)."
+    if echo liefern | "$prog" ${key:+--local-user "$key"} --clearsign >/dev/null; then return 0; fi
+    ((i < 3)) || break
+    read -r -p "Das hat nicht geklappt. Enter = nochmal, n = aufhören. " a || return 1
+    [[ $a != [nN]* ]] || return 1
+  done
+  return 1
+}
+
 case "${1:-}" in
 add)
+  shift
+  g=
+  if [[ ${1:-} == --gruppe ]]; then
+    g=${2:-}
+    [[ $g =~ ^[A-Za-z0-9._-]+$ ]] || {
+      echo "liefern: --gruppe braucht einen Namen ohne Leerzeichen" >&2
+      exit 2
+    }
+    shift 2
+  fi
+  set -- add "$@"
   [[ $# == 3 && -f $2 && -n $3 ]] || {
     echo 'Aufruf: liefern add SKRIPT "Satz" (das Skript muss es geben, der Satz darf nicht leer sein)' >&2
     exit 2
   }
   s=$(realpath -- "$2")
+  bash -n "$s" || {
+    echo "Das Skript hat einen Schreibfehler, nicht eingestellt: $s" >&2
+    exit 1
+  }
+  if grep -qE '^[^#]*git (merge|pull|rebase|cherry-pick|commit)' "$s"; then
+    echo "Achtung: Das Skript ändert einen Haupt-Ordner direkt. Besser ein Wegwerf-Worktree (tools/ship-claude)." >&2
+  fi
   q=("$dir"/warten/*.eintrag)
   for e in "${q[@]}"; do
     [[ $(sed -n 1p "$e") != "$s" ]] || {
@@ -61,48 +122,145 @@ add)
       exit 1
     }
   done
-  printf '%s\n%s\n' "$s" "${3//$'\n'/ }" >"$dir/warten/$(date +%s%N).eintrag"
+  printf '%s\n%s\n' "$s" "${3//$'\n'/ }" >"$dir/warten/neu"
+  [[ -z $g ]] || printf 'gruppe=%s\n' "$g" >>"$dir/warten/neu"
+  mv -- "$dir/warten/neu" "$dir/warten/$(date +%s%N).eintrag"
   echo "Eingestellt als Nr. $((${#q[@]} + 1)): $3"
   ;;
 -n) list || true ;;
+schau)
+  lauf=$dir/laeufe/letzter
+  if [[ ! -f $lauf/stand.tsv ]]; then
+    echo "Noch kein Lauf aufgezeichnet."
+  else
+    echo "Letzter Lauf: $(basename "$(realpath -- "$lauf")")"
+    while IFS=$'\t' read -r nr status rc g s satz; do
+      printf '\n%s. %s (Exit-Code %s, Gruppe %s)\n   %s\n   %s\n' "$nr" "$status" "$rc" "$g" "$satz" "$s"
+      [[ $status == fehler ]] || continue
+      log=("$lauf/$nr"-*.log)
+      ((${#log[@]})) || continue
+      echo "   Protokoll: ${log[0]}"
+      # only through the masking filter; an older zeig would type --maske into the owner's window
+      z=$(command -v zeig) || z=
+      if [[ -n $z ]] && grep -q -- '--maske' "$z"; then
+        tail -n 60 "${log[0]}" | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\r$//' | "$z" --maske | sed 's/^/   | /'
+      else
+        echo "   (Ausgabe nicht gezeigt: der Filter für Geheimnisse, zeig --maske, fehlt)"
+      fi
+    done <"$lauf/stand.tsv"
+    [[ ! -s $lauf/notiz ]] || sed 's/^/Hinweis: /' "$lauf/notiz"
+  fi
+  echo
+  echo "Es wartet:"
+  i=0
+  for e in "$dir"/warten/*.eintrag; do
+    i=$((i + 1))
+    printf '%d. [%s] %s\n   %s\n' "$i" "$(gruppe "$e")" "$(sed -n 2p "$e")" "$(sed -n 1p "$e")"
+  done
+  ((i)) || echo "nichts"
+  ;;
 "")
+  exec 9>"$dir/lock"
+  flock -n 9 || {
+    echo "liefern läuft schon in einem anderen Fenster."
+    exit 1
+  }
   list || exit 0
+  # What the owner says yes to is fixed here: later entries wait, a script changed after this point does not run.
+  summen=() braucht=0
+  for e in "${q[@]}"; do
+    s=$(sed -n 1p "$e")
+    if [[ ! -f $s ]]; then
+      summen+=(fehlt)
+      echo "   Fehlt und wird übersprungen: $s"
+    elif ! bash -n "$s" 2>/dev/null; then
+      summen+=(kaputt)
+      echo "   Schreibfehler, wird übersprungen: $s"
+    else
+      summen+=("$(sha256sum <"$s")")
+      if signiert "$s"; then braucht=1; fi
+    fi
+  done
   read -r -p "Alles liefern? [j/N] " a || a=
   [[ $a == [jJyY]* ]] || {
     echo "Nichts geliefert."
     exit 0
   }
-  n=${#q[@]}
-  i=0
+  if ((braucht)) && ! entsperren; then
+    echo "GPG ist nicht offen, darum wurde nichts gestartet. Alles bleibt in der Schlange; danach wieder: liefern"
+    read -r -p "Enter schließt das Fenster. " _ || true
+    exit 3
+  fi
+  lauf=$dir/laeufe/$(date +%F-%H%M%S-%3N)
+  (umask 077 && mkdir -p "$dir/laeufe" && mkdir "$lauf")
+  ln -sfn "$lauf" "$dir/laeufe/letzter"
+  export LIEFERN_NOTIZ=$lauf/notiz
+  n=${#q[@]} i=0 gut=0 schlecht=0 offen=()
+  declare -A zu=()
   for e in "${q[@]}"; do
     i=$((i + 1))
     s=$(sed -n 1p "$e")
     satz=$(sed -n 2p "$e")
+    g=$(gruppe "$e")
     printf '\n== %d/%d: %s\n   %s\n' "$i" "$n" "$satz" "$s"
-    rc=0
-    if [[ ! -f $s ]]; then
-      why="das Skript gibt es nicht mehr"
-      rc=1
+    rc=- status=fehler why=
+    if [[ -n ${zu[$g]:-} ]]; then
+      status=blockiert why="wartet auf Nr. ${zu[$g]}"
+    elif [[ ${summen[i - 1]} == kaputt ]]; then
+      why="Schreibfehler im Skript"
+    elif [[ ! -f $s ]]; then
+      status=fehlt why="das Skript gibt es nicht mehr"
+    elif [[ $(sha256sum <"$s") != "${summen[i - 1]}" ]]; then
+      status=geaendert why="das Skript wurde nach deinem Ja geändert"
     else
-      bash "$s" || rc=$?
-      why="Exit-Code $rc"
+      # A process substitution, not a pipe: a program the script leaves running must not hold up the queue.
+      # stdin stays the terminal, so passwords and questions work.
+      exec {aus}> >(exec 9>&- && tee -- "$lauf/$i-$(basename "$s").log")
+      tee_pid=$! rc=0
+      bash "$s" >&"$aus" 2>&1 9>&- {aus}>&- || rc=$?
+      exec {aus}>&-
+      for _ in {1..20}; do
+        kill -0 "$tee_pid" 2>/dev/null || break
+        sleep 0.1
+      done
+      case $rc in
+      0) status=geliefert ;;
+      20) status=verschoben why="geht gerade nicht" ;;
+      *) why="Fehler, Exit-Code $rc" ;;
+      esac
     fi
-    if ((rc != 0)); then
-      printf '\nSTOPP bei Nr. %d: %s\n   %s (%s)\n' "$i" "$satz" "$s" "$why"
-      echo "   Die Ausgabe steht darüber: zeig sie Claude. $((n - i + 1)) bleiben in der Schlange; danach wieder: liefern"
-      read -r -p "   Enter schließt das Fenster. " _ || true
-      exit 1
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "$status" "$rc" "$g" "$s" "${satz//$'\t'/ }" >>"$lauf/stand.tsv"
+    if [[ $status != geliefert ]]; then
+      printf '   Nicht geliefert: %s\n' "$why"
+      offen+=("$i. $satz ($why)")
+      if [[ $status != verschoben ]]; then
+        schlecht=$((schlecht + 1))
+        [[ -n ${zu[$g]:-} ]] || zu[$g]=$i
+      fi
+      continue
     fi
+    gut=$((gut + 1))
     stamp=$(date +%F-%H%M)
     name=$(basename "$s")
     # a loose script in ~ is done and goes along (scripts that delete themselves are fine too)
     if [[ -f $s && $(dirname "$s") == "$(realpath -- "$HOME")" ]]; then mv -- "$s" "$dir/fertig/$stamp-$name"; fi
     mv -- "$e" "$dir/fertig/$stamp-$name.eintrag"
   done
-  printf '\nAlles geliefert (%d).\n' "$n"
+  echo
+  if ((${#offen[@]} == 0)); then
+    echo "Alles geliefert ($n)."
+  else
+    echo "Fertig: $gut von $n geliefert. Offen und weiter in der Schlange:"
+    printf '  %s\n' "${offen[@]}"
+  fi
+  [[ ! -s $LIEFERN_NOTIZ ]] || sed 's/^/Hinweis: /' "$LIEFERN_NOTIZ"
+  ((${#offen[@]})) || exit 0
+  ((schlecht == 0)) || echo "Nächster Schritt: Sag Claude: liefern schau. Kopieren musst du nichts."
+  read -r -p "Enter schließt das Fenster. " _ || true
+  ((schlecht == 0)) || exit 1
   ;;
 *)
-  echo 'Aufruf: liefern | liefern -n | liefern add SKRIPT "Satz"' >&2
+  echo 'Aufruf: liefern | liefern -n | liefern schau   | liefern add [--gruppe G] SKRIPT "Satz"' >&2
   exit 2
   ;;
 esac
