@@ -567,7 +567,7 @@ test("sessions: HEAD on top, then asks, waits, works, idle, the longest first, e
         ["3", "dreieck", "garten", "wartet seit 4 min", "Test grün"],
         ["4", "punkt", "bau", "arbeitet gerade", "baut"],
         ["5", "ring", "alt", "fertig seit 2 T", ""],
-        ["6", "ring", "labor", "zu", ""]]);
+        ["6", "ring", "labor", "zu", "ohne arbeit"]]);
     assert.equal(offen(1, mitSitzungen([reihe("HEAD", "fragt", 1)])).zeilen[0].punkt, "frage");
     // an answered question that is still in the data is not shown
     assert.equal(offen(1, mitSitzungen([reihe("a", "arbeitet", 1, {frage: "alt", schritt: "neu"})])).zeilen[1].unten, "neu");
@@ -632,6 +632,17 @@ test("sessions: a long list has nine lines below HEAD and turns pages, HEAD and 
     assert.deepEqual(ziele(offen(1, mitSitzungen(viele(13)), 1)), ["0 HEAD", "1 s08", "2 s09", "3 s10", "4 s11", "5 s12", " "]);
     assert.deepEqual(drueck("1 " + "runter ".repeat(10) + "enter 1", mitSitzungen(viele(13))), {zeile: "b1:s:s08", offen: 1, seite: 1, taten: ["hin s08"]});
     assert.deepEqual(drueck("1 runter 9", mitSitzungen(viele(13))).taten, []);
+});
+
+test("sessions: one that arbeit did not start says so, equal names get their folder", () => {
+    const wild = (name, ordner, mehr) => reihe(name, "arbeitet", 1, {wild: true, tmux: "", sid: "s-" + ordner, ordner, ...mehr});
+    const z = (s, mehr) => offen(1, mitSitzungen(s, mehr)).zeilen.slice(1).map(x => [x.text, x.unten]);
+    assert.deepEqual(z([wild("wiki", "/home/x/src/wiki", {schritt: "liest"})]), [["wiki", "ohne arbeit · liest"]]);
+    const drei = [reihe("wiki", "wartet", 1, {ordner: "", schritt: "baut"}), wild("wiki", "/home/x/src/wiki"), wild("wiki", "/tmp/a\nb/wiki", {seit: vor(0)}), wild("bau", "/bau")];
+    assert.deepEqual(z(drei).sort(), [["bau", "ohne arbeit"], ["wiki (a b)", "ohne arbeit"], ["wiki (src)", "ohne arbeit"], ["wiki", "baut"]]);
+    assert.deepEqual(z([wild("tmp", "/tmp"), reihe("tmp", "zu", 1)]).map(x => x[0]).sort(), ["tmp", "tmp (/)"]);
+    assert.ok(z(drei, {verborgen: true}).every(x => x[0] === "Sitzung" && x[1] === ""));
+    assert.deepEqual(z([wild("a", undefined), wild("a", undefined)]).map(x => x[0]), ["a", "a"]); // an older arbeit
 });
 
 test("sessions: an open list keeps its order, only words and states change", () => {

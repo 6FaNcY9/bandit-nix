@@ -487,7 +487,7 @@ zeilen_json() { # the same rows as one JSON array; the bar and the menu read it
   # the gsub is tname
   roh "$mit" | jq -Rnc --argjson schritte "$schritte" '[inputs | split("\u001f") | (.[0] == "6") as $wild | {
     name: .[1], tmux: (if $wild then "" else .[1] | gsub("[^A-Za-z0-9_/-]"; "_") end), zustand: .[2],
-    seit: (.[4] | tonumber? // null), auftrag: (if $wild then "" else .[8:] | join("\u001f") end), frage: .[7],
+    ordner: (if $wild then .[8:] | join("\u001f") else "" end), seit: (.[4] | tonumber? // null), auftrag: (if $wild then "" else .[8:] | join("\u001f") end), frage: .[7],
     schritt: (if .[5] == "" then "" else $schritte[.[5]] end | objects | .was | strings) // "", art: (if .[6] == "head" then "head" else "projekt" end),
     post: (.[3] == "1"), wild: $wild, sid: .[5]}]'
 }

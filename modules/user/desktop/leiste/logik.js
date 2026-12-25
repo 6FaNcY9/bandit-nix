@@ -559,13 +559,16 @@ function seitWort(seit, jetzt) {
     return s < 60 ? " gerade" : " seit " + (s < 3600 ? Math.floor(s / 60) + " min" : s < 86400 ? Math.floor(s / 3600) + " h" : Math.floor(s / 86400) + " T");
 }
 
-function sitzungsZeile(id, s, jetzt, verborgen) {
+// doppelt: another session has the same name
+function sitzungsZeile(id, s, jetzt, verborgen, doppelt) {
     const kopf = s.art === "head";
-    return zeile(id, verborgen ? "Sitzung" : fremdText(s.name, 80) || "ohne Namen", s.zustand + seitWort(s.seit, jetzt),
+    const text = (s.zustand === "fragt" && s.frage) || s.schritt || s.auftrag || "";
+    const eltern = doppelt && s.wild && s.ordner ? " (" + fremdText(s.ordner.split("/").slice(-2, -1)[0] || "/", 40) + ")" : "";
+    return zeile(id, verborgen ? "Sitzung" : (fremdText(s.name, 80) || "ohne Namen") + eltern, s.zustand + seitWort(s.seit, jetzt),
         // `arbeit head` also starts one that is not there or was closed, whatever the list knows
         [{wort: "Hin", tat: kopf ? ["befehl", "head"] : ["hin", sitzungsZiel(s)]}], {
             punkt: ruft(s) ? rufZeichen(s) : s.zustand === "arbeitet" ? "punkt" : "ring",
-            unten: verborgen ? "" : fremdText((s.zustand === "fragt" && s.frage) || s.schritt || s.auftrag || "", 200)
+            unten: verborgen ? "" : fremdText((s.wild ? "ohne arbeit" + (text ? " · " : "") : "") + text, 200)
         });
 }
 
@@ -600,7 +603,7 @@ function sitzungen(liste, jetzt, verborgen, seite, reihe) {
     const ruf = ["fragt", "wartet"].map(z => [da.filter(s => ruft(s) && s.zustand === z).length, z]).filter(r => r[0] > 0);
     const rest = sitzungsReihe(reihe || [], da).map(e => {
         const s = da.find(x => x.art !== "head" && x.wild === e.wild && x.sid === e.sid && x.name === e.name);
-        return s ? sitzungsZeile(e.id, s, jetzt, verborgen) : zeile(e.id, "beendet", "", [], {unten: ""});
+        return s ? sitzungsZeile(e.id, s, jetzt, verborgen, da.some(x => x !== s && x.name === s.name)) : zeile(e.id, "beendet", "", [], {unten: ""});
     });
     return {
         zustand: !liste ? "noch nicht gelesen" : ruf.length ? ruf.map(r => anzahl(r[0], r[1])).join(", ") : "keine wartet",
