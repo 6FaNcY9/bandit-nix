@@ -6,6 +6,7 @@ import json
 import os
 import random
 import re
+import readline  # noqa: F401  (arrow keys in every input())
 import shlex
 import subprocess
 import sys
@@ -67,7 +68,7 @@ def punkt(b, stand):
     s = stand.get(b["befehl"], {})
     if s.get("richtig", 0) >= GEKONNT:
         return "●"
-    return "◐" if s else "○"
+    return "◐" if s.get("benutzt") or s.get("richtig") else "○"
 
 
 def erklaerung(b):
@@ -141,10 +142,12 @@ def starte(b):
             return False
     befehl = fuelle(b["befehl"], werte)
     print(farbe("$ " + befehl, "gruen") + "\n", flush=True)
-    try:
-        subprocess.run(["bash", "-c", befehl])
-    except KeyboardInterrupt:
-        print()
+    p = subprocess.Popen(["bash", "-c", befehl])
+    while p.returncode is None:
+        try:
+            p.wait()
+        except KeyboardInterrupt:  # the command got the Ctrl+C too and ends in its own time (subprocess.run would kill it)
+            print()
     zaehle(b["befehl"], "benutzt")
     return True
 
@@ -154,18 +157,22 @@ def menue(liste, wort):
         wort = ""
         try:
             if starte(liste[nr]):
-                input("\n" + farbe("Enter = zurück zum Menü ", "grau"))
+                print("\n" + farbe("Enter = zurück zum Menü", "grau"))
+                input()
         except (KeyboardInterrupt, EOFError):
             print()
 
 
 # ── Practice ──
 def glatt(text):
-    """Same command, whatever the spaces and quotes."""
+    """Same command, whatever the spaces, quotes and order of the flags: (words in order, flags sorted)."""
     try:
-        return shlex.split(text)
+        teile = shlex.split(text)
     except ValueError:
-        return text.split()
+        teile = text.split()
+    worte = [t.removesuffix(".service") for t in teile if not t.startswith("-")]
+    flags = [f for t in teile if t.startswith("-") for f in ([t] if t.startswith("--") else t[1:])]
+    return worte, sorted(flags)
 
 
 def richtig(b, antwort):

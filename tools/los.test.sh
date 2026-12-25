@@ -5,7 +5,7 @@ trap 'echo "FAIL at line $LINENO" >&2' ERR
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
-export HOME=$t/home NO_COLOR=1 PATH=$t/bin:$PATH
+export HOME=$t/home NO_COLOR=1 PYTHONDONTWRITEBYTECODE=1 PATH=$t/bin:$PATH
 unset XDG_STATE_HOME XDG_CACHE_HOME LOS_LISTE
 mkdir -p "$HOME" "$t/bin"
 py=$(command -v python3)
@@ -98,5 +98,84 @@ grep -q '●' "$t/rows"
 out=$(los üben <<<'falsch')
 [[ $out == *"Merken:"* && $out == *"0 von 1 richtig."* ]]
 [[ $(jq -r '.[].richtig' "$stand" | grep -v null) == 2 ]]
+
+# practice accepts every working spelling of the real rows, and still tells wrong ones apart
+"$py" - "$here" <<'EOF'
+import os
+import sys
+sys.path.insert(0, sys.argv[1])
+del os.environ["LOS_LISTE"]
+import los
+rows = {b["befehl"]: b for b in los.lade()["befehl"]}
+gut = [("idee <Text>", "idee Flipper bauen"), ("idee <Text>", 'idee "Flipper bauen"'), ("journalctl -b -p err", "journalctl -p err -b"),
+       ("sudo ss -tulpn", "sudo ss -tulnp"), ("nix path-info -Sh /run/current-system", "nix path-info -h -S /run/current-system"),
+       ("systemctl status <Dienst>", "systemctl status sshd.service"), ("nh os switch", "ns")]
+for row, text in gut:
+    assert los.richtig(rows[row], text), text
+for row, text in [("nh os test", "nh os switch"), ("journalctl -b -p err", "journalctl -b"), ("liefern -n", "liefern"), ("pult", "")]:
+    assert not los.richtig(rows[row], text), text
+EOF
+
+# a skipped question does not count as used
+: >"$stand"
+los üben <<<'' >/dev/null
+los </dev/null
+grep -q '○' "$t/rows"
+
+# in a real terminal: Ctrl+C lets the command finish its own cleanup, and the arrow keys edit the line
+cat >"$t/kurz.toml" <<EOF
+[zuerst]
+projekt = "x"
+[[befehl]]
+gruppe = "G"
+was = "Langsam"
+befehl = "trap 'sleep 1; echo sauber >$t/sauber; exit' INT; echo bereit; while :; do sleep 0.1; done"
+teile = [["trap", "x"]]
+[[befehl]]
+gruppe = "G"
+was = "Pfeile"
+befehl = "wie <Wort>"
+probe = { Wort = "x" }
+teile = [["wie", "x"]]
+EOF
+cat >"$t/terminal.py" <<'EOF'
+import os
+import pty
+import sys
+import time
+los, *schritte = sys.argv[1:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["TERM"] = "xterm"
+    os.execv(sys.executable, [sys.executable, los])
+out = b""
+for warte, tippe in zip(schritte[::2], schritte[1::2]):
+    ende = time.time() + 20
+    while warte.encode() not in out:
+        assert time.time() < ende, out
+        out += os.read(fd, 4096)
+    out = b""
+    time.sleep(0.3)
+    os.write(fd, tippe.encode())
+try:
+    while os.read(fd, 4096):
+        pass
+except OSError:
+    pass
+os.waitpid(pid, 0)
+EOF
+echo Langsam >"$t/pick"
+"$py" "$t/terminal.py" "$here/los.py" $'\nbereit' $'\x03' 'Enter = ' $'\r'
+[[ $(cat "$t/sauber") == sauber ]]
+echo Pfeile >"$t/pick"
+"$py" "$t/terminal.py" "$here/los.py" 'Wort: ' $'btp\x1b[Do\r' 'Enter = ' $'\r'
+[[ $(cat "$t/ran") == 'btop|' ]]
+
+# installed layout: the list only in ~/.config/los
+unset LOS_LISTE
+mkdir -p "$t/inst" "$HOME/.config/los"
+cp "$here/los.py" "$t/inst/los"
+cp "$here/los.toml" "$HOME/.config/los/"
+[[ $("$py" "$t/inst/los" liste) == *"nh os rollback"* ]]
 
 echo "los: ok"

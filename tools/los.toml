@@ -31,6 +31,7 @@ gruppe = "Alltag"
 was = "Eine Idee parken, statt sie gleich anzufangen"
 befehl = "idee <Text>"
 probe = { Text = "Flipper bauen" }
+auch = ["idee Flipper bauen"]
 teile = [["idee", "hängt den Text an deine Ideen-Notiz"], ["<Text>", "deine Idee in einem Satz"]]
 woerter = "merken notiz später"
 
@@ -230,9 +231,9 @@ woerter = "suchen find"
 [[befehl]]
 gruppe = "Dateien"
 was = "Einen Text in meiner Nix-Konfiguration finden"
-befehl = "rg <Text> ~/src/bandit-nix"
+befehl = "rg -F <Text> ~/src/bandit-nix"
 probe = { Text = "btop" }
-teile = [["rg", "sucht in den Dateien (ripgrep)"], ["<Text>", "was darin stehen soll"], ["~/src/bandit-nix", "hier liegt dein ganzes System als Code"]]
+teile = [["rg", "sucht in den Dateien (ripgrep)"], ["-F", "nimmt den Text genau so, wie er dasteht (fixed)"], ["<Text>", "was darin stehen soll"], ["~/src/bandit-nix", "hier liegt dein ganzes System als Code"]]
 woerter = "suchen grep config inhalt"
 
 [[befehl]]
@@ -267,6 +268,7 @@ woerter = "server fernsteuern shell"
 [[befehl]]
 gruppe = "Netz"
 was = "Welche Programme lauschen im Netz?"
-befehl = "ss -tulpn"
-teile = [["ss", "zeigt Netzwerk-Verbindungen (socket statistics)"], ["-tu", "TCP und UDP"], ["-l", "nur die, die auf Besuch warten (listen)"], ["-p", "welches Programm"], ["-n", "Nummern statt Namen"]]
+befehl = "sudo ss -tulpn"
+auch = ["ss -tulpn"]
+teile = [["sudo", "als Chef vom System, fragt nach deinem Finger. Ohne sudo fehlen die Namen der System-Dienste"], ["ss", "zeigt Netzwerk-Verbindungen (socket statistics)"], ["-tu", "TCP und UDP"], ["-l", "nur die, die auf Besuch warten (listen)"], ["-p", "welches Programm"], ["-n", "Nummern statt Namen"]]
 woerter = "ports offen sicherheit pentest"
