@@ -563,13 +563,13 @@ function meldungenNeu(liste) {
 }
 
 // The popups: {zeilen: at most MAX_FENSTER, urgent ones first, then the newest; mehr: how many more wait}.
-// ruhe: do not disturb, only urgent ones show; verborgen: stream mode, only the program's name and no words of the sender.
+// ruhe: do not disturb, only urgent ones show; verborgen: stream mode, no word of the sender; the program's name is one too, any sender can choose it.
 function meldungsFenster(liste, ruhe, verborgen) {
     const offen = liste.filter(m => m.offen && (m.dringend || !ruhe));
     const alle = offen.filter(m => m.dringend).concat(offen.filter(m => !m.dringend));
     return {
         zeilen: alle.slice(0, MAX_FENSTER).map(m => ({
-            id: m.id, dringend: m.dringend, leise: m.leise, programm: m.programm,
+            id: m.id, dringend: m.dringend, leise: m.leise, programm: verborgen ? "Meldung" : m.programm,
             titel: verborgen ? "verborgen" : m.titel || (m.text ? "" : "ohne Text"),
             text: verborgen ? "" : m.text,
             aktionen: verborgen ? [] : m.aktionen
@@ -587,7 +587,7 @@ function meldungsZeit(zeit, jetzt) {
 // m: {liste, ruhe, jetzt}
 function meldungen(m, verborgen, seite) {
     const neu = meldungenNeu(m.liste);
-    const liste = m.liste.map(x => zeile("b2:" + x.id, x.programm + (verborgen ? "" : ": " + (x.titel || x.text.split("\n")[0] || "ohne Text")),
+    const liste = m.liste.map(x => zeile("b2:" + x.id, verborgen ? "Meldung" : x.programm + ": " + (x.titel || x.text.split("\n")[0] || "ohne Text"),
         (x.dringend ? "dringend, " : "") + (x.neu ? "neu, " : "") + meldungsZeit(x.zeit, m.jetzt), [], {punkt: x.dringend ? "dreieck" : x.neu ? "punkt" : "ring"}));
     return {
         zustand: neu ? neu + " neu" : "keine",

@@ -469,16 +469,16 @@ test("notifications: do not disturb holds back all but urgent ones, the history 
     assert.equal(L.meldungenNeu(l), 3);
 });
 
-test("notifications: stream mode shows the program and no word of the sender", () => {
-    const l = verlauf(post(1, {titel: "Geheim", text: "Geheim", aktionen: [{id: "Geheim", wort: "Geheim"}]}), post(2, {titel: "", text: "Geheim", dringlichkeit: 2}));
+test("notifications: stream mode shows no word of the sender, not even the name it gives itself", () => {
+    const l = verlauf(post(1, {programm: "Geheim", titel: "Geheim", text: "Geheim", aktionen: [{id: "Geheim", wort: "Geheim"}]}), post(2, {titel: "", text: "Geheim", dringlichkeit: 2}));
     const f = L.meldungsFenster(l, false, true);
-    assert.deepEqual(f.zeilen.map(z => [z.programm, z.titel, z.text, z.aktionen]), [["Mail", "verborgen", "", []], ["Mail", "verborgen", "", []]]);
+    assert.deepEqual(f.zeilen.map(z => [z.programm, z.titel, z.text, z.aktionen]), [["Meldung", "verborgen", "", []], ["Meldung", "verborgen", "", []]]);
     for (const nr of [0, 2]) {
         const b = L.bereiche(mitMeldungen(l, {verborgen: true}), nr, 0);
         assert.doesNotMatch(JSON.stringify(b), /Geheim/);
         assert.match(JSON.stringify(L.bereiche(mitMeldungen(l), 2, 0)), /Geheim/);
     }
-    assert.equal(offen(2, mitMeldungen(l, {verborgen: true})).zeilen[1].text, "Mail");
+    assert.deepEqual(offen(2, mitMeldungen(l, {verborgen: true})).zeilen.slice(1, 3).map(z => [z.text, z.zustand]), [["Meldung", "dringend, neu, 14:02"], ["Meldung", "neu, 14:01"]]);
 });
 
 test("notifications: odd input", () => {
