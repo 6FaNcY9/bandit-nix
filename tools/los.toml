@@ -1,0 +1,272 @@
+# The rows of `los` (tools/los.py). One [[befehl]] block per row, shown in this order.
+#   was      what the owner wants to do, in simple German (this is what he reads and types)
+#   befehl   the real command; a word in <...> is asked for before the start
+#   probe    example values for <...>, used by `los üben`
+#   teile    [part of the command, what it means]
+#   woerter  extra search words
+#   auch     other spellings `los üben` accepts (e.g. the alias)
+# Test: tools/los.test.sh
+
+# The project whose next task is shown on top of the menu.
+[zuerst]
+projekt = "firmengruendung"
+
+# ── Alltag ─────────────────────────────────────────────
+[[befehl]]
+gruppe = "Alltag"
+was = "Was ist heute für die Firma zu tun?"
+befehl = "pult projekt firmengruendung"
+teile = [["pult", "dein Steuerpult"], ["projekt", "zeigt genau ein Projekt"], ["firmengruendung", "der Name vom Projekt"]]
+woerter = "geld kunde arbeit aufgaben"
+
+[[befehl]]
+gruppe = "Alltag"
+was = "Was wartet insgesamt auf mich?"
+befehl = "pult"
+teile = [["pult", "eine Seite: was wartet, was läuft"]]
+woerter = "übersicht aufgaben projekte"
+
+[[befehl]]
+gruppe = "Alltag"
+was = "Eine Idee parken, statt sie gleich anzufangen"
+befehl = "idee <Text>"
+probe = { Text = "Flipper bauen" }
+teile = [["idee", "hängt den Text an deine Ideen-Notiz"], ["<Text>", "deine Idee in einem Satz"]]
+woerter = "merken notiz später"
+
+[[befehl]]
+gruppe = "Alltag"
+was = "Mein eigenes Werkzeug für etwas finden"
+befehl = "wie <Wort>"
+probe = { Wort = "handy" }
+teile = [["wie", "durchsucht deine eigenen Werkzeuge"], ["<Wort>", "worum es geht, zum Beispiel handy"]]
+woerter = "hilfe tool suchen vergessen"
+
+[[befehl]]
+gruppe = "Alltag"
+was = "Fertige Änderungen auf Laptop und Lab bringen"
+befehl = "liefern"
+teile = [["liefern", "startet die Schlange, eine Lieferung nach der anderen"]]
+woerter = "deploy update rebuild installieren"
+
+[[befehl]]
+gruppe = "Alltag"
+was = "Nur ansehen, was zum Liefern wartet"
+befehl = "liefern -n"
+teile = [["liefern", "die Schlange mit fertigen Änderungen"], ["-n", "nur zeigen, nichts ausführen"]]
+woerter = "deploy schlange anzeigen"
+
+# ── Claude ─────────────────────────────────────────────
+[[befehl]]
+gruppe = "Claude"
+was = "In einem Projekt mit Claude arbeiten"
+befehl = "arbeit <Projekt>"
+probe = { Projekt = "bandit-nix" }
+teile = [["arbeit", "springt zur Sitzung oder startet eine"], ["<Projekt>", "der Ordnername aus ~/src"]]
+woerter = "sitzung starten tmux ki"
+
+[[befehl]]
+gruppe = "Claude"
+was = "Welche Claude-Sitzungen laufen gerade?"
+befehl = "arbeit liste"
+teile = [["arbeit", "verwaltet deine Claude-Sitzungen"], ["liste", "alle mit Zustand"]]
+woerter = "sitzungen tmux status"
+
+[[befehl]]
+gruppe = "Claude"
+was = "Eine fertige Claude-Sitzung schließen"
+befehl = "arbeit zu <Name>"
+probe = { Name = "bandit-nix" }
+teile = [["arbeit", "verwaltet deine Claude-Sitzungen"], ["zu", "schließt eine"], ["<Name>", "der Name aus: arbeit liste"]]
+woerter = "sitzung beenden tmux"
+
+# ── Programme (Nix) ────────────────────────────────────
+[[befehl]]
+gruppe = "Programme"
+was = "Ein Programm ausprobieren, ohne es zu installieren"
+befehl = "nix run nixpkgs#<Programm>"
+probe = { Programm = "htop" }
+teile = [["nix run", "holt ein Programm und startet es sofort"], ["nixpkgs", "die große Paket-Sammlung von NixOS"], ["#<Programm>", "welches Paket daraus"]]
+woerter = "nix testen starten installieren paket"
+
+[[befehl]]
+gruppe = "Programme"
+was = "Ein Terminal öffnen, in dem ein Programm da ist"
+befehl = "nix shell nixpkgs#<Programm>"
+probe = { Programm = "nmap" }
+teile = [["nix shell", "neues Terminal mit Extra-Programmen, mit exit ist alles wieder weg"], ["nixpkgs", "die Paket-Sammlung"], ["#<Programm>", "welches Paket daraus"]]
+woerter = "nix werkzeug kurz installieren paket"
+
+[[befehl]]
+gruppe = "Programme"
+was = "Ein Programm in der Paket-Sammlung suchen"
+befehl = "nix search nixpkgs <Wort>"
+probe = { Wort = "htop" }
+teile = [["nix search", "sucht nach Name und Beschreibung"], ["nixpkgs", "die Paket-Sammlung"], ["<Wort>", "dein Suchwort. Der erste Lauf dauert länger, danach geht es schnell"]]
+woerter = "nix finden paket installieren"
+auch = ["nsn <Wort>"]
+
+[[befehl]]
+gruppe = "Programme"
+was = "command not found: Welches Paket hat diesen Befehl?"
+befehl = "nix-locate --minimal --whole-name bin/<Befehl>"
+probe = { Befehl = "htop" }
+teile = [["nix-locate", "weiß, welche Datei in welchem Paket liegt"], ["--minimal", "nur die Paketnamen zeigen"], ["--whole-name", "der Name muss genau passen"], ["bin/<Befehl>", "Programme liegen in Paketen immer im Ordner bin"]]
+woerter = "nix fehlt paket finden fehler"
+
+# ── System (NixOS) ─────────────────────────────────────
+[[befehl]]
+gruppe = "System"
+was = "Ist mein Laptop gesund?"
+befehl = "bandit-health"
+teile = [["bandit-health", "dein eigener Gesundheits-Check"]]
+woerter = "prüfen fehler status test"
+
+[[befehl]]
+gruppe = "System"
+was = "Welche Stände vom System habe ich?"
+befehl = "nh os info"
+teile = [["nh", "Helfer, der Nix-Befehle kürzer und lesbarer macht"], ["os", "es geht um das ganze NixOS"], ["info", "listet alle Stände. Jeder Umbau legt einen neuen an, zu jedem kannst du zurück"]]
+woerter = "nix generation version rückweg"
+
+[[befehl]]
+gruppe = "System"
+was = "Mein System bauen, aber noch nicht einschalten"
+befehl = "nh os build"
+teile = [["nh os", "Helfer für das ganze NixOS"], ["build", "baut nur und zeigt, was sich ändert. Der Laptop bleibt, wie er ist"]]
+woerter = "nix rebuild prüfen testen config"
+
+[[befehl]]
+gruppe = "System"
+was = "Mein System bauen und bis zum Neustart ausprobieren"
+befehl = "nh os test"
+teile = [["nh os", "Helfer für das ganze NixOS"], ["test", "schaltet sofort um. Nach einem Neustart ist der alte Stand wieder da"]]
+woerter = "nix rebuild config"
+auch = ["nt"]
+
+[[befehl]]
+gruppe = "System"
+was = "Mein System bauen und fest einschalten"
+befehl = "nh os switch"
+teile = [["nh os", "Helfer für das ganze NixOS"], ["switch", "schaltet um und bleibt nach dem Neustart. Es nimmt den Stand, der gerade in ~/src/bandit-nix liegt. Fertige Zweige bringt liefern dorthin"]]
+woerter = "nix rebuild aktivieren config"
+auch = ["ns"]
+
+[[befehl]]
+gruppe = "System"
+was = "Etwas ist kaputt: zurück zum vorigen Stand"
+befehl = "nh os rollback"
+teile = [["nh os", "Helfer für das ganze NixOS"], ["rollback", "schaltet auf den Stand davor. Deine eigenen Dateien bleiben unberührt"]]
+woerter = "nix rückgängig fehler undo generation"
+
+[[befehl]]
+gruppe = "System"
+was = "Wie groß ist mein System?"
+befehl = "nix path-info -Sh /run/current-system"
+teile = [["nix path-info", "zeigt Daten zu etwas Gebautem"], ["-S", "mit allem, was dazugehört"], ["-h", "in lesbaren Zahlen wie GiB"], ["/run/current-system", "der Stand, der gerade läuft"]]
+woerter = "nix speicher platz store"
+
+[[befehl]]
+gruppe = "System"
+was = "Zeigen, welche alten Stände Platz fressen"
+befehl = "nh clean all --keep 10 --dry"
+teile = [["nh clean all", "räumt alte Stände und unbenutzte Pakete weg. Fragt nach deinem Finger"], ["--keep 10", "die neuesten 10 bleiben"], ["--dry", "nur zeigen, nichts löschen. Ohne dieses Wort löscht es wirklich"]]
+woerter = "nix speicher platz müll aufräumen garbage generation"
+
+# ── Dienste und Fehler ─────────────────────────────────
+[[befehl]]
+gruppe = "Fehler"
+was = "Welche Dienste sind abgestürzt?"
+befehl = "systemctl --failed"
+teile = [["systemctl", "steuert alle Dienste (Programme im Hintergrund)"], ["--failed", "nur die mit Fehler"]]
+woerter = "systemd service kaputt"
+
+[[befehl]]
+gruppe = "Fehler"
+was = "Läuft ein bestimmter Dienst?"
+befehl = "systemctl status <Dienst>"
+probe = { Dienst = "sshd" }
+teile = [["systemctl", "steuert alle Dienste"], ["status", "läuft er, seit wann, letzte Meldungen. q beendet"], ["<Dienst>", "der Name, zum Beispiel sshd"]]
+woerter = "systemd service"
+
+[[befehl]]
+gruppe = "Fehler"
+was = "Was sagt ein bestimmter Dienst?"
+befehl = "journalctl -b -u <Dienst>"
+probe = { Dienst = "sshd" }
+teile = [["journalctl", "liest das Tagebuch vom System. Pfeile blättern, q beendet"], ["-b", "nur seit dem letzten Start"], ["-u <Dienst>", "nur von diesem Dienst (u = unit)"]]
+woerter = "log meldungen systemd"
+
+[[befehl]]
+gruppe = "Fehler"
+was = "Alle Fehler seit dem letzten Start"
+befehl = "journalctl -b -p err"
+teile = [["journalctl", "liest das Tagebuch vom System. Pfeile blättern, q beendet"], ["-b", "nur seit dem letzten Start (boot)"], ["-p err", "nur echte Fehler (p = priority)"]]
+woerter = "log meldungen kaputt"
+
+[[befehl]]
+gruppe = "Fehler"
+was = "Was macht den Laptop langsam oder heiß?"
+befehl = "btop"
+teile = [["btop", "zeigt Prozessor, Speicher, Netz und Programme live. q beendet es"]]
+woerter = "cpu ram leistung prozess warm"
+
+# ── Dateien ────────────────────────────────────────────
+[[befehl]]
+gruppe = "Dateien"
+was = "Dateien mit den Pfeiltasten durchsehen"
+befehl = "yazi"
+teile = [["yazi", "Datei-Manager im Terminal. Pfeile bewegen, Enter öffnet, q beendet"]]
+woerter = "ordner manager tui"
+
+[[befehl]]
+gruppe = "Dateien"
+was = "Eine Datei nach ihrem Namen finden"
+befehl = "fd <Name> ~"
+probe = { Name = "rechnung" }
+teile = [["fd", "sucht Dateinamen"], ["<Name>", "ein Teil vom Namen reicht"], ["~", "wo gesucht wird, hier dein ganzer Ordner"]]
+woerter = "suchen find"
+
+[[befehl]]
+gruppe = "Dateien"
+was = "Einen Text in meiner Nix-Konfiguration finden"
+befehl = "rg <Text> ~/src/bandit-nix"
+probe = { Text = "btop" }
+teile = [["rg", "sucht in den Dateien (ripgrep)"], ["<Text>", "was darin stehen soll"], ["~/src/bandit-nix", "hier liegt dein ganzes System als Code"]]
+woerter = "suchen grep config inhalt"
+
+[[befehl]]
+gruppe = "Dateien"
+was = "Wie voll ist die Platte?"
+befehl = "df -h /"
+teile = [["df", "zeigt freien Platz (disk free)"], ["-h", "in lesbaren Zahlen wie GB"], ["/", "die Hauptplatte"]]
+woerter = "speicher platz ssd"
+
+# ── Netz ───────────────────────────────────────────────
+[[befehl]]
+gruppe = "Netz"
+was = "WLAN auswählen"
+befehl = "nmtui"
+teile = [["nmtui", "Netzwerk-Menü im Terminal (nm = NetworkManager)"]]
+woerter = "wifi verbinden internet"
+
+[[befehl]]
+gruppe = "Netz"
+was = "Ist das Lab erreichbar?"
+befehl = "ping -c 3 bandit-lab"
+teile = [["ping", "klopft bei einem Rechner an"], ["-c 3", "dreimal, dann aufhören (c = count)"], ["bandit-lab", "der Name vom Rechner"]]
+woerter = "server verbindung test"
+
+[[befehl]]
+gruppe = "Netz"
+was = "Am Lab arbeiten"
+befehl = "ssh bandit-lab"
+teile = [["ssh", "öffnet ein Terminal auf einem anderen Rechner. Mit exit kommst du zurück"], ["bandit-lab", "der Name vom Rechner"]]
+woerter = "server fernsteuern shell"
+
+[[befehl]]
+gruppe = "Netz"
+was = "Welche Programme lauschen im Netz?"
+befehl = "ss -tulpn"
+teile = [["ss", "zeigt Netzwerk-Verbindungen (socket statistics)"], ["-tu", "TCP und UDP"], ["-l", "nur die, die auf Besuch warten (listen)"], ["-p", "welches Programm"], ["-n", "Nummern statt Namen"]]
+woerter = "ports offen sicherheit pentest"

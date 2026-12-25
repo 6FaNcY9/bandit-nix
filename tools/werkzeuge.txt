@@ -3,6 +3,7 @@
 # quelle: hm (home-manager ~/.local/bin), paket (nix package on PATH), extern:<repo> (built elsewhere)
 # hilfe: ok = `name --hilfe` passes checks.werkzeuge (ci/werkzeuge.nix); offen = not yet
 # Not a tool (menus, waybar, foreign programs): tools/werkzeuge.ausnahmen
+los | das Menü für alles: zeigt, erklärt und startet den richtigen Befehl | menü hilfe start lernen üben nix befehle anfang | los | hm | ok
 wie | findet das passende Werkzeug zu einem Wort | suchen finden hilfe werkzeug tool befehl vergessen | wie minecraft | hm | ok
 liefern | liefert die wartenden Skripte aus (Laptop, Lab, Deploy) | deploy ausliefern schlange queue rebuild installieren update | liefern -n | hm | ok
 arbeit | startet eine Claude-Sitzung pro Projekt, mit Namen in tmux | arbeit sitzung claude projekt tmux head auftrag delegieren liste einreihen resume | arbeit bandit-nix "Prüfe den Flake-Check" | hm | ok

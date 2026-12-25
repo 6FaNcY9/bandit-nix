@@ -12,6 +12,7 @@
     lage
     pult
     wie
+    los
     liefern
     wt
     farbe
@@ -146,6 +147,9 @@ in {
       ".local/bin/wie".source = "${wie}/bin/wie";
       ".config/wie/werkzeuge.txt".source = ../../../../tools/werkzeuge.txt;
       ".config/wie/werkzeuge.ausnahmen".source = ../../../../tools/werkzeuge.ausnahmen;
+      # `los`: the learning menu, plain German to the real command (tools/los.py, rows in tools/los.toml).
+      ".local/bin/los".source = "${los}/bin/los";
+      ".config/los/los.toml".source = ../../../../tools/los.toml;
       # Headless-Chrome jobs on the first free cluster node (tools/auslagern).
       ".local/bin/auslagern".source = "${auslagern}/bin/auslagern";
       # The shared memory on Albert's PC while the lab is off (tools/gedaechtnis).

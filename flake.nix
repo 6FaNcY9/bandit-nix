@@ -536,6 +536,7 @@
         test-gleich
         test-tmux-leiste
         test-wie
+        test-los
         test-farbe
         test-palette
         test-launcher

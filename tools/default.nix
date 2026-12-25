@@ -23,6 +23,7 @@ in {
   lage = pkgs.writers.writePython3Bin "lage" {flakeIgnore = ["E501"];} (builtins.readFile ./lage.py);
   pult = pkgs.writers.writePython3Bin "pult" {flakeIgnore = ["E501"];} (builtins.readFile ./pult.py);
   wie = pkgs.writers.writePython3Bin "wie" {flakeIgnore = ["E501"];} (builtins.readFile ./wie.py);
+  los = pkgs.writers.writePython3Bin "los" {flakeIgnore = ["E501"];} (builtins.readFile ./los.py);
   liefern = pkgs.writeShellApplication {
     name = "liefern";
     # The queued scripts inherit this PATH: no util-linux here, its mount and su would hide the system's setuid ones.
