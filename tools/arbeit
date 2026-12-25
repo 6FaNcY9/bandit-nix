@@ -1210,6 +1210,8 @@ haken() { # hook JSON on stdin; prints at most the JSON that gives Claude its ti
       if [[ $(feld "$g" art) != head && ($(feld "$g" zustand) == zu || -z $(pane_info "$(feld "$g" pane)" '#{pane_id}')) ]]; then
         f=$g # started again in the shell of a closed one; title and project are looked at below
         aendern "$f" --arg p "$p" --argjson b "$([[ -n $titel ]] && echo false || echo true)" '.pane = $p | .benennen = $b'
+        # its start may be from before this tmux server: then no pane number of it counts (eintrag_von_pane)
+        eintrag_von_pane "$p" >/dev/null || aendern "$f" --argjson t "$(now)" '.start = $t'
       else
         ziel=$(frei "$ziel")
         umziehen "$p" "$ziel" || return 0

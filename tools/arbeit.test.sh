@@ -858,6 +858,10 @@ unten=$(tmux list-panes -t "$b" -F '#{pane_id}' | grep -vx -- "$b")
 setz beta-repo zustand zu
 neustart "$unten" -c "$S/beta-repo" claude
 ev "$unten" SessionStart b2 "$S/beta-repo" startup; passt "$unten" beta-repo
+# the closed one is from before tmux itself was started again: the claim must count for the new server
+setz beta-repo zustand zu start 5; ev "$unten" SessionStart b2b "$S/beta-repo" startup
+im "$unten" 'bash "$ARBEIT_TOOL" fertig ok'; [[ $rc == 0 && $(claim beta-repo ergebnis) == ok ]] || die "claim from an older tmux server: $out"
+setz beta-repo ergebnis "" zustand wartet
 # resumed there with a conversation of another project: its title and project win
 setz beta-repo zustand zu; neustart "$unten" -c "$S/alpha/.worktrees/farben" claude
 ev "$unten" SessionStart b3 "$S/alpha/.worktrees/farben" resume alpha/login
