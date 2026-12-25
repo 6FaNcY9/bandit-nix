@@ -6,7 +6,7 @@ const path = require("node:path");
 
 // ".pragma library" is QML, not JavaScript
 const quelle = fs.readFileSync(path.join(__dirname, "logik.js"), "utf8").replace(/^\.pragma library/, "");
-const L = new Function(quelle + "; return {kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil};")();
+const L = new Function(quelle + "; return {kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGelesen, meldungenNeu, meldungsFenster};")();
 
 const CH = 16 * 4 / 3 * 0.62; // 0xProto at 16 pt
 const sitzung = (name, zustand, seit = 0, mehr = {}) => ({name, tmux: name, zustand, seit, art: name === "HEAD" ? "head" : "projekt", wild: false, sid: "s-" + name, ...mehr});
@@ -409,4 +409,137 @@ test("sections: the VPN list of nmcli", () => {
         {id: "u1", name: "Labor", zustand: "an"}, {id: "u3", name: "Büro: Wien\\1", zustand: "aus"},
         {id: "u4", name: "A", zustand: "verbindet"}, {id: "u5", name: "B", zustand: "trennt"}]);
     assert.deepEqual(L.vpnLesen(""), []);
+});
+
+// ── notifications ──
+const um = (h, m) => new Date(2026, 11, 24, h, m).getTime();
+const post = (id, mehr = {}, zeit = um(14, id)) => L.meldung({id, programm: "Mail", titel: "Titel " + id, text: "Text " + id, dringlichkeit: 1, aktionen: [], ...mehr}, zeit);
+const verlauf = (...m) => m.reduce(L.meldungRein, []);
+const mitMeldungen = (liste, mehr = {}) => ({...funk, meldungen: {liste, ruhe: false, jetzt: new Date(2026, 11, 24, 15, 0)}, ...mehr});
+const ids = f => f.zeilen.map(z => z.id);
+
+test("notifications: newest first, unread count, reading", () => {
+    let l = verlauf(post(1), post(2), post(3));
+    assert.deepEqual(l.map(m => m.id), [3, 2, 1]);
+    assert.equal(L.meldungenNeu(l), 3);
+    l = L.meldungZu(l, 2, false); // timed out: nobody has read it
+    assert.equal(L.meldungenNeu(l), 3);
+    l = L.meldungZu(l, 3, true); // clicked away
+    assert.equal(L.meldungenNeu(l), 2);
+    assert.deepEqual(ids(L.meldungsFenster(l, false, false)), [1]);
+    assert.equal(l.length, 3);
+    l = L.meldungenGelesen(l);
+    assert.equal(L.meldungenNeu(l), 0);
+    assert.equal(L.meldungenGelesen(l), l); // the same list: nothing to redraw
+    assert.deepEqual(ids(L.meldungsFenster(l, false, false)), [1]); // read, but still open
+    // a replaced one is news again, once, on top
+    l = verlauf(post(1), post(2), post(1, {titel: "anders"}));
+    assert.deepEqual(l.map(m => [m.id, m.titel]), [[1, "anders"], [2, "Titel 2"]]);
+});
+
+test("notifications: the history has an end, an open urgent one goes last", () => {
+    const viele = Array.from({length: 60}, (_, i) => post(i + 1, {}, um(14, 0)));
+    const l = verlauf(post(100, {dringlichkeit: 2}), ...viele);
+    assert.equal(l.length, 50);
+    assert.equal(l[0].id, 60);
+    assert.equal(l.at(-1).id, 100);
+    assert.equal(verlauf(...viele.map((m, i) => ({...m, dringend: true}))).length, 50);
+    assert.equal(verlauf(...viele.map((m, i) => ({...m, dringend: true})))[0].id, 60);
+});
+
+test("notifications: how long a popup stays", () => {
+    assert.deepEqual([[1, -1], [0, -1], [2, -1], [1, 2000], [0, 9000], [2, 2000], [1, 0]].map(([d, w]) => L.meldungDauer(d, w)),
+        [10000, 5000, 0, 2000, 9000, 0, 0]);
+    assert.equal(L.meldungDauer(1, 2147483647), 86400000);
+});
+
+test("notifications: few popups, urgent ones first, the rest as a number", () => {
+    const l = verlauf(post(1, {dringlichkeit: 2}), post(2), post(3), post(4), post(5), post(6, {dringlichkeit: 0}));
+    const f = L.meldungsFenster(l, false, false);
+    assert.deepEqual([ids(f), f.mehr], [[1, 6, 5], 3]);
+    assert.deepEqual(f.zeilen.map(z => [z.dringend, z.leise]), [[true, false], [false, true], [false, false]]);
+    assert.deepEqual(L.meldungsFenster([], false, false), {zeilen: [], mehr: 0});
+});
+
+test("notifications: do not disturb holds back all but urgent ones, the history has them", () => {
+    const l = verlauf(post(1), post(2, {dringlichkeit: 2}), post(3, {dringlichkeit: 0}));
+    assert.deepEqual(ids(L.meldungsFenster(l, true, false)), [2]);
+    assert.equal(L.meldungsFenster(l, true, false).mehr, 0);
+    assert.equal(offen(2, mitMeldungen(l)).zeilen.length, 5);
+    assert.equal(L.meldungenNeu(l), 3);
+});
+
+test("notifications: stream mode shows the program and no word of the sender", () => {
+    const l = verlauf(post(1, {titel: "Geheim", text: "Geheim", aktionen: [{id: "Geheim", wort: "Geheim"}]}), post(2, {titel: "", text: "Geheim", dringlichkeit: 2}));
+    const f = L.meldungsFenster(l, false, true);
+    assert.deepEqual(f.zeilen.map(z => [z.programm, z.titel, z.text, z.aktionen]), [["Mail", "verborgen", "", []], ["Mail", "verborgen", "", []]]);
+    for (const nr of [0, 2]) {
+        const b = L.bereiche(mitMeldungen(l, {verborgen: true}), nr, 0);
+        assert.doesNotMatch(JSON.stringify(b), /Geheim/);
+        assert.match(JSON.stringify(L.bereiche(mitMeldungen(l), 2, 0)), /Geheim/);
+    }
+    assert.equal(offen(2, mitMeldungen(l, {verborgen: true})).zeilen[1].text, "Mail");
+});
+
+test("notifications: odd input", () => {
+    const leer = post(1, {programm: "", titel: "", text: " \n\t\n"});
+    assert.deepEqual([leer.programm, leer.titel, leer.text], ["Programm", "", ""]);
+    assert.equal(L.meldungsFenster([leer], false, false).zeilen[0].titel, "ohne Text");
+    assert.equal(offen(2, mitMeldungen([leer])).zeilen[1].text, "Programm: ohne Text");
+    const nurText = post(1, {titel: "", text: "eins\nzwei"});
+    assert.equal(L.meldungsFenster([nurText], false, false).zeilen[0].titel, "");
+    assert.equal(offen(2, mitMeldungen([nurText])).zeilen[1].text, "Mail: eins");
+    const lang = post(1, {programm: "p".repeat(1e6), titel: "x".repeat(1e6), text: "y\n".repeat(1e6), aktionen: Array.from({length: 9}, (_, i) => ({id: "a" + i, wort: "w".repeat(99)}))});
+    assert.ok(lang.programm.length <= 30 && lang.titel.length <= 200 && lang.text.length <= 600);
+    assert.equal(lang.aktionen.length, 3);
+    assert.ok(lang.aktionen.every(a => a.wort.length <= 20));
+    // markup stays the text it is; nothing is interpreted, removed or loaded
+    const html = '<b>fett</b> <img src="file:///etc/passwd"> <a href="https://example.com">x</a> &amp;';
+    assert.equal(post(1, {text: html}).text, html);
+    assert.equal(post(1, {titel: "$(id) `id` ; id"}).titel, "$(id) `id` ; id");
+    assert.equal(post(1, {titel: "a\nb\u202ec\u0007"}).titel, "a b c");
+    assert.equal(post(1, {text: "a\r\n\n\nb\u2028c"}).text, "a\nb c");
+    assert.equal(L.fremdText("ab😀cd", 4), "ab…"); // no half emoji
+    assert.deepEqual(post(1, {aktionen: [{id: "default", wort: ""}, {id: "ja", wort: "Ja"}]}).aktionen, [{id: "default", wort: "Öffnen"}, {id: "ja", wort: "Ja"}]);
+    assert.equal(post(1, {dringlichkeit: 7}).dringend, false);
+});
+
+test("notifications: the section in the menu", () => {
+    const alt = {...post(9, {titel: "Alt"}, new Date(2026, 11, 23, 9, 5).getTime()), neu: false};
+    const l = [post(3, {dringlichkeit: 2}), post(2), alt];
+    assert.deepEqual(L.bereiche(mitMeldungen(l), 0, 0).map(b => [b.nr, b.zustand])[0], [2, "2 neu"]);
+    assert.equal(L.bereiche(mitMeldungen([alt]), 0, 0)[0].zustand, "keine");
+    assert.deepEqual(bild(offen(2, mitMeldungen(l))), ["b2:schalter | Nicht stören |  | an,aus", "b2:3 | Mail: Titel 3 | dringend, neu, 14:03 | ",
+        "b2:2 | Mail: Titel 2 | neu, 14:02 | ", "b2:9 | Mail: Alt | 23.12. 09:05 | ", "b2:weg |  |  | Alle weg"]);
+    assert.deepEqual(offen(2, mitMeldungen(l)).zeilen.map(z => z.punkt), ["", "dreieck", "punkt", "ring", ""]);
+    assert.deepEqual(bild(offen(2, mitMeldungen([]))), ["b2:schalter | Nicht stören |  | an,aus"]);
+    const viele = mitMeldungen(verlauf(...Array.from({length: 14}, (_, i) => post(i + 1))));
+    assert.equal(offen(2, viele).zeilen.length, 12);
+    assert.equal(offen(2, viele).zeilen[10].knoepfe[0].wort, "5 weitere …");
+    assert.equal(offen(2, viele, 1).zeilen[1].id, "b2:5");
+    assert.equal(L.bereichNummer("meldungen"), 2);
+});
+
+test("notifications: keys in the section", () => {
+    const d = mitMeldungen([post(2), post(1)]);
+    assert.deepEqual(drueck("2", d), {zeile: "b2", offen: 2, seite: 0, taten: []});
+    assert.equal(drueck("2 enter", d).offen, 0);
+    assert.deepEqual(drueck("2 runter enter", d).taten, ["ruhe true"]);
+    assert.deepEqual(drueck("2 runter enter", mitMeldungen([], {meldungen: {...d.meldungen, ruhe: true}})).taten, ["ruhe false"]);
+    assert.deepEqual(drueck("2 runter runter enter runter enter", d).taten, []); // a line of the history does nothing
+    assert.deepEqual(drueck("2 runter runter runter runter enter", d).taten, ["meldungenWeg"]);
+    assert.equal(drueck("runter runter runter enter", d).offen, 2);
+    assert.equal(drueck("2 3", d).offen, 3);
+    // mako shows them: no section, and its number does nothing
+    assert.equal(drueck("2").offen, 0);
+    assert.deepEqual(L.bereiche(funk, 0, 0).map(b => b.nr), [3, 4, 5]);
+});
+
+test("notifications: the buttons of the bar", () => {
+    assert.equal(text(finde({meldungen: 3}, "meldung")), "Meldung 3");
+    assert.deepEqual(finde({meldungen: 3}, "meldung").klick, ["menue", "meldungen"]);
+    assert.equal(finde({meldungen: 0}, "meldung"), undefined);
+    assert.equal(text(finde({ruhe: true}, "ruhe")), "Nicht stören");
+    assert.deepEqual(finde({ruhe: true}, "ruhe").klick, ["befehl", "ruheAus"]);
+    assert.equal(finde({ruhe: false}, "ruhe"), undefined);
 });

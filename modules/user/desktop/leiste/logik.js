@@ -202,6 +202,10 @@ function rechteZeile(z) {
         warnung("platte", "Platte", z.platte + "%");
     if (z.fehler === null || z.fehler > 0) // null: systemd did not answer
         warnung("fehler", "Fehler", z.fehler === null ? "?" : String(z.fehler), "fehler");
+    if (z.meldungen > 0)
+        reihe.push(knopf("meldung", "Meldung", String(z.meldungen), ["menue", "meldungen"]));
+    if (z.ruhe)
+        reihe.push(knopf("ruhe", "", "Nicht stören", ["befehl", "ruheAus"]));
     if (z.ki !== null)
         reihe.push(z.ki >= 85 ? knopf("ki", "KI", z.ki + "%", ["menue", "arbeit"], "achtung", "dreieck") : knopf("ki", "KI", z.ki + "%", ["menue", "arbeit"]));
     last("cpu", "CPU", z.cpu);
@@ -339,8 +343,8 @@ function menueTaste(z, taste, da) {
     const richtung = {links: -1, rechts: 1, hoch: -1, runter: 1}[taste];
     if (taste === "stumm")
         return {z: z, tat: ["stumm"]};
-    if (/^[1-9]$/.test(taste))
-        return {z: BEREICHE[taste] ? menueBereich(z, Number(taste), true) : z, tat: null};
+    if (/^[1-9]$/.test(taste)) // 2 is missing while mako shows the notifications
+        return {z: BEREICHE[taste] && (taste !== "2" || da.bereiche.some(b => b.nr === 2)) ? menueBereich(z, Number(taste), true) : z, tat: null};
     if (taste === "hoch" || taste === "runter") {
         const i = Math.max(0, Math.min(zeilen.length - 1, zeilen.indexOf(zeile) + richtung));
         return {z: zeilen[i] === z.zeile ? z : menueGehe(z, zeilen[i], 0), tat: null};
@@ -387,6 +391,7 @@ function menueKlick(z, zeile, i, da) {
 // The numbers are fixed (plan, section 3); the missing ones come in the next steps. aufSchalter: its number key goes to its switch.
 
 var BEREICHE = {
+    2: {name: "meldungen", titel: "Meldungen", aufSchalter: false},
     3: {name: "bluetooth", titel: "Bluetooth", aufSchalter: true},
     4: {name: "wlan", titel: "WLAN", aufSchalter: false},
     5: {name: "vpn", titel: "VPN", aufSchalter: false}
@@ -402,8 +407,8 @@ function bereichNummer(name) {
 }
 
 // A name from outside (a network, a device) in one line: no line breaks and no signs that turn the writing direction.
-function einzeilig(name) {
-    return name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, " ").trim() || "ohne Namen";
+function einzeilig(name, leer) {
+    return name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, " ").trim() || (leer ?? "ohne Namen");
 }
 
 function staerkeWort(anteil) {
@@ -495,12 +500,110 @@ function vpn(liste, name, seite) {
     };
 }
 
+// ── notifications ──
+// Everything in them comes from other programs: it is cut and cleaned here, shown as plain text and never run.
+// The history is a list, newest first, of {id, programm, titel, text, dringend, leise, aktionen: [{id, wort}], zeit (ms),
+// neu: unread, offen: the sender's notification still lives, so its popup may show}.
+
+var MAX_VERLAUF = 50;
+var MAX_FENSTER = 3; // popups at once
+var MAX_AKTIONEN = 3;
+
+// Cut before cleaning, so that a huge text costs nothing. `zeilen`: keeps line breaks, without empty lines.
+function fremdText(text, n, zeilen) {
+    const roh = String(text).slice(0, 2 * n);
+    const teile = (zeilen ? roh.split("\n") : [roh]).map(z => einzeilig(z, "").replace(/\s+/g, " ")).filter(z => z !== "");
+    return kurz(teile.join("\n"), n).replace(/[\ud800-\udbff](?=…?$)/, ""); // no half emoji at the cut
+}
+
+// n: {id, programm, titel, text, dringlichkeit: 0..2, aktionen: [{id, wort}]}
+function meldung(n, zeit) {
+    return {
+        id: n.id,
+        programm: fremdText(n.programm, 30) || "Programm",
+        titel: fremdText(n.titel, 200),
+        text: fremdText(n.text, 600, true),
+        dringend: n.dringlichkeit === 2,
+        leise: n.dringlichkeit === 0,
+        // "default" often has no word of its own
+        aktionen: n.aktionen.slice(0, MAX_AKTIONEN).map(a => ({id: a.id, wort: fremdText(a.wort, 20) || "Öffnen"})),
+        zeit: zeit, neu: true, offen: true
+    };
+}
+
+// How long a popup stays, in ms; 0 = until it is closed. As with mako: the sender's wish (-1 = none), else 5 s and 10 s.
+// Other than there an urgent one always stays, whatever the sender wants.
+function meldungDauer(dringlichkeit, wunsch) {
+    return dringlichkeit === 2 ? 0 : wunsch >= 0 ? Math.min(wunsch, 86400000) : dringlichkeit === 0 ? 5000 : 10000;
+}
+
+// A new or a replaced notification goes to the top. Too many: the oldest goes, an urgent one that is still open last.
+function meldungRein(liste, m) {
+    const neu = [m].concat(liste.filter(x => x.id !== m.id));
+    while (neu.length > MAX_VERLAUF) {
+        let i = neu.length - 1;
+        while (i > 0 && neu[i].offen && neu[i].dringend)
+            i--;
+        neu.splice(i || neu.length - 1, 1);
+    }
+    return neu;
+}
+
+// closed; `gesehen`: by the owner, so it is no news any more
+function meldungZu(liste, id, gesehen) {
+    return liste.map(m => m.id === id ? Object.assign({}, m, {offen: false, neu: m.neu && !gesehen}) : m);
+}
+
+function meldungenGelesen(liste) {
+    return liste.some(m => m.neu) ? liste.map(m => Object.assign({}, m, {neu: false})) : liste;
+}
+
+function meldungenNeu(liste) {
+    return liste.filter(m => m.neu).length;
+}
+
+// The popups: {zeilen: at most MAX_FENSTER, urgent ones first, then the newest; mehr: how many more wait}.
+// ruhe: do not disturb, only urgent ones show; verborgen: stream mode, only the program's name and no words of the sender.
+function meldungsFenster(liste, ruhe, verborgen) {
+    const offen = liste.filter(m => m.offen && (m.dringend || !ruhe));
+    const alle = offen.filter(m => m.dringend).concat(offen.filter(m => !m.dringend));
+    return {
+        zeilen: alle.slice(0, MAX_FENSTER).map(m => ({
+            id: m.id, dringend: m.dringend, leise: m.leise, programm: m.programm,
+            titel: verborgen ? "verborgen" : m.titel || (m.text ? "" : "ohne Text"),
+            text: verborgen ? "" : m.text,
+            aktionen: verborgen ? [] : m.aktionen
+        })),
+        mehr: Math.max(0, alle.length - MAX_FENSTER)
+    };
+}
+
+function meldungsZeit(zeit, jetzt) {
+    const d = new Date(zeit);
+    const tag = d.toDateString() === jetzt.toDateString() ? "" : uhrText(d, false).slice(3, 10);
+    return tag + uhrText(d, true);
+}
+
+// m: {liste, ruhe, jetzt}
+function meldungen(m, verborgen, seite) {
+    const neu = meldungenNeu(m.liste);
+    const liste = m.liste.map(x => zeile("b2:" + x.id, x.programm + (verborgen ? "" : ": " + (x.titel || x.text.split("\n")[0] || "ohne Text")),
+        (x.dringend ? "dringend, " : "") + (x.neu ? "neu, " : "") + meldungsZeit(x.zeit, m.jetzt), [], {punkt: x.dringend ? "dreieck" : x.neu ? "punkt" : "ring"}));
+    return {
+        zustand: neu ? neu + " neu" : "keine",
+        zeilen: [schalterZeile("b2:schalter", "Nicht stören", m.ruhe, an => ["ruhe", an], "")]
+            .concat(blaettern(2, liste, MAX_ZEILEN - 2, seite))
+            .concat(liste.length ? [zeile("b2:weg", "", "", [{wort: "Alle weg", tat: ["meldungenWeg"]}])] : [])
+    };
+}
+
 // d: what Daten.qml knows (funk); offen/seite: from the menu's state. Every section has its head; only the open one has lines.
+// Without d.meldungen (mako shows them) there is no section 2.
 // Stream mode replaces every name and address by "verborgen"; the ids keep the real ones, they are never shown.
 function bereiche(d, offen, seite) {
     const name = n => d.verborgen ? "verborgen" : einzeilig(n);
-    const inhalt = {3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite)};
-    return bereichNummern().map(nr => {
+    const inhalt = {2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite)};
+    return bereichNummern().filter(nr => nr !== 2 || d.meldungen).map(nr => {
         const b = inhalt[nr]();
         return {nr: nr, titel: BEREICHE[nr].titel, zustand: b.zustand, zeilen: nr === offen ? b.zeilen : []};
     });
