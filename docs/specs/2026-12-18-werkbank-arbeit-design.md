@@ -185,14 +185,24 @@ It cannot move a running session to another folder in a clean way (the registere
 | `fertig` | `arbeit fertig "satz"` | task done, sentence stored in `ergebnis` |
 | `zu` | SessionEnd hook, or pid gone | Claude closed, shell remains |
 
-  One hook script `arbeit-zustand.sh` for all four events; exits at once when `ARBEIT_NAME` is empty. It also stores `session_id` as `sid` in the claim file.
+  One hook script `arbeit-zustand.sh` for these events and SessionStart; exits at once outside tmux and `arbeit`. It also stores `session_id` as `sid` in the claim file.
 - Follow-up: `arbeit sag <name> "text"` → `bm write chat/<device>-<sid8>/<ts>-<von>.md` (skipped for no-egress folders, lib-egress.sh) and, only in state `wartet`, types `[<von>] <text>` + Enter into the Claude pane. State `arbeitet`/`fragt`: nothing is typed; the chat hook delivers it with the next prompt, and `arbeit liste` shows `✉`.
 - `arbeit fertig`: sets state, writes `chat/<ARBEIT_VON>/…` with the sentence. HEAD sees it before its next prompt (memory-chat.sh).
 - Stale claim (no tmux session): moved to `sitzungen/alt/`, never deleted.
+- `arbeit lies <name> [lines]` (2026-12-25): last answers from the conversation file, for HEAD and the owner's own shell. The process tree says who asks, not the environment. It is a rule, not a barrier: all sessions run as one user. No-egress folders, and sessions that touched one, are refused. `lies`, `sag`, `zu` go to `~/.local/state/arbeit/protokoll`.
+
+### Names (2026-12-25)
+
+- The claim belongs to the tmux pane. `ARBEIT_NAME` stays in the process after a rename, so it only counts without tmux.
+- `arbeit-zustand.sh` calls `arbeit _haken` on SessionStart, UserPromptSubmit and Stop. It keeps tmux name, claim, the children's `von` and Claude's own title (`sessionTitle`) the same.
+- Form `<projekt>` or `<projekt>/<topic>`; a worktree's name is its topic. A new topic comes from the first real prompt after a start without `arbeit` and after `/clear` ("ja, weiter", commands and system text do not count). A lasting change of project or worktree changes the name at the next prompt or turn end.
+- A Claude in somebody else's tmux session (a window in HEAD) moves into its own. `sicht`, `claude -p`, background jobs and subagents are left alone. HEAD keeps its name.
+- A name by hand stays (`/rename`, `tmux rename-session`, a tmux session named before Claude started; claim field `hand`). A taken name gets `-2`, `-3`.
+- Claude Code takes no title at SessionStart after `/clear`; it follows with the next prompt.
 
 ## 7. tmux interface
 
-- Picker `arbeit wahl` in `display-popup -E -w 80% -h 60%`: fzf over `arbeit liste`, sorted `fragt`, `wartet`, `fertig`, `arbeitet`, `zu`; preview = last 15 lines of that session's Claude pane; Enter = switch.
+- Picker `arbeit wahl` in `display-popup -E -w 80% -h 60%`: fzf over `arbeit liste`, HEAD first, below each session the ones it started (indented), then the owner's own, each level sorted `fragt`, `wartet`, `fertig`, `arbeitet`, `zu`; preview = last 15 lines of that session's Claude pane; Enter = switch.
 - Keys without prefix (added to `modules/shared/tmux.conf`; all existing Alt keys stay):
 
 | Key | Does |
