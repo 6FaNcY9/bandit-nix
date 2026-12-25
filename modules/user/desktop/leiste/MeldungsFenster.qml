@@ -76,7 +76,17 @@ PanelWindow { // qmllint disable uncreatable-type
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: if (!ruhig.running) Meldungen.ausloesen(meldung.modelData, "default") // as with mako; without one it only closes
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    // As with mako: left runs the default action (without one it only closes), right closes. In stream mode both
+                    // only close: what the action opens would be on the shared screen.
+                    onClicked: mouse => {
+                        if (ruhig.running)
+                            return;
+                        if (mouse.button === Qt.RightButton || Daten.verborgen)
+                            Meldungen.zu(meldung.modelData);
+                        else
+                            Meldungen.ausloesen(meldung.modelData, "default");
+                    }
                 }
                 Column {
                     id: inhalt

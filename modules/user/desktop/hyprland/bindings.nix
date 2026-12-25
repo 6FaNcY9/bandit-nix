@@ -239,7 +239,7 @@
   prettyKeys =
     builtins.replaceStrings
     ["SUPER" "SHIFT" "CTRL" "SPACE" "semicolon" "code:49" "period" "mouse:272" "mouse:273" "mouse_down" "mouse_up" "XF86"]
-    ["Super" "Shift" "Ctrl" "Space" ";" "^ (links neben der 1)" "." "Maus links" "Maus rechts" "Rad runter" "Rad hoch" ""];
+    ["Super" "Shift" "Ctrl" "Space" ";" "^ (links der 1)" "." "Maus links" "Maus rechts" "Rad runter" "Rad hoch" ""];
   menuRow = group: b: "${group}\t${prettyKeys (builtins.head b._args)}\t${(builtins.elemAt b._args 2).description}\n";
 in {
   home.file.".local/share/keybinds-menu/hyprland.tsv".text =

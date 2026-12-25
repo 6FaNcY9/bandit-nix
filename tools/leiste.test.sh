@@ -92,7 +92,8 @@ for _ in {1..100}; do
   w=$(cat "$t/waechter" 2>/dev/null) && g=$(pgrep -P "$w") && [[ $(ps -o comm= -p "$w,$g" | sort | tr '\n' ' ') == "grep sleep " ]] && break
   sleep 0.05
 done
-lebt "$w" && lebt "$g"
+lebt "$w"
+lebt "$g"
 kill -9 "$leiste"
 for _ in {1..100}; do lebt "$w" || lebt "$g" || break; sleep 0.05; done
 if lebt "$w" || lebt "$g"; then kill "$w" "$g"; echo "FAIL: watcher left" >&2; exit 1; fi

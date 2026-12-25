@@ -305,8 +305,8 @@ pruefe() { # pruefe WAS COMMAND...: waits for the command to succeed
 lautstaerke() { [[ $(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) == "Volume: $1" ]]; }
 helligkeit() { [[ $(cat "$F/licht/brightness") == "$1" ]]; }
 gerufen() { [[ $(grep -cx "$1" /probe/aufrufe.log) == "$2" ]]; } # gerufen COMMAND TIMES
-klick() { # klick X Y
-  echo "$1 $2" >&8
+klick() { # klick X Y [rechts]
+  echo "$*" >&8
   sleep 0.4
 }
 doppelklick() { # doppelklick X Y: 0.2 s between the two
@@ -897,6 +897,21 @@ testen_meldungen() {
   klick 1900 70
   pruefe "Klick auf die Meldung löst ihre Standard-Aktion aus" eval '[[ $(cat /probe/antwort) == default ]]'
   pruefe "und schließt sie auch" popup_weg
+
+  a=$(melde -u critical -A default=Zeigen "Neue Post" >/probe/antwort 2>&1 & echo $!)
+  bis popup_da
+  sleep 0.6
+  klick 1900 70 rechts
+  pruefe "Rechtsklick schließt sie nur" eval 'popup_weg && [[ ! -s /probe/antwort ]]'
+  : >"$XDG_RUNTIME_DIR/bar-stream-manual"
+  sleep 0.6
+  a=$(melde -A default=Zeigen "Neue Post" >/probe/antwort 2>&1 & echo $!)
+  bis popup_da
+  sleep 0.6
+  klick 1900 70
+  pruefe "Stream-Modus: ein Klick öffnet nichts, er schließt nur" eval 'popup_weg && [[ ! -s /probe/antwort ]]'
+  rm -f "$XDG_RUNTIME_DIR/bar-stream-manual"
+  sleep 0.6
 
   # markup stays text: with "<b>" as a tag the place after the word would be empty in both
   local foto

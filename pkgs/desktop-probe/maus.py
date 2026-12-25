@@ -1,4 +1,4 @@
-"""A mouse and a keyboard for the cage that stay plugged in (tools/desktop-probe). Lines on stdin: "X Y" is a left click there,
+"""A mouse and a keyboard for the cage that stay plugged in (tools/desktop-probe). Lines on stdin: "X Y" is a left click there, "X Y rechts" a right one,
 "taste MODIFIERS CODE" one key with the evdev code CODE on the layout "at" (wtype brings its own codes, so it never shows a dead key).
 
 wlrctl plugs its pointer in and out with every call; Qt then misses the click. Raw Wayland, no library needed."""
@@ -62,11 +62,12 @@ for zeile in sys.stdin:
     if zeile.startswith("taste "):
         taste(*map(int, zeile.split()[1:]))
         continue
-    x, y = map(int, zeile.split())
+    x, y, *rechts = zeile.split()
+    x, y = int(x), int(y)
     sende(MAUS, 1, struct.pack("=IIIII", 0, x, y, BREITE, HOEHE))  # motion_absolute
     sende(MAUS, 4)  # frame
     time.sleep(0.1)
     for zustand in 1, 0:
-        sende(MAUS, 2, struct.pack("=III", 0, 272, zustand))  # button, BTN_LEFT
+        sende(MAUS, 2, struct.pack("=III", 0, 273 if rechts else 272, zustand))  # button, BTN_RIGHT or BTN_LEFT
         sende(MAUS, 4)
         time.sleep(0.05)

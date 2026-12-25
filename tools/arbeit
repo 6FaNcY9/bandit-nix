@@ -1410,7 +1410,7 @@ naechste() { # next session that asks or waits, after the current one; wraps
   list=$(zeilen | awk -F'\t' '$1 <= 2 {print $2}' | while read -r n; do tname "$n" && echo; done)
   [[ -n $list ]] || return 0
   nxt=$(awk -v c="$cur" '{l[NR] = $0} $0 == c {i = NR} END{print l[(i % NR) + 1]}' <<<"$list")
-  [[ $nxt == "$cur" ]] || zeigen "$nxt" eigner
+  [[ $nxt == "$cur" && -n ${ARBEIT_CLIENT:-}${TMUX:-} ]] || zeigen "$nxt" eigner # a key of the desktop still has to bring its window
 }
 hin() { # hin NAME|SID: the owner picked exactly this session (bar, menu)
   local n

@@ -1070,6 +1070,10 @@ springe alpha; neu_offen
 fenster "${fp[eins]}" cockpit 0 "${fp[eins]}" cockpit 1; springe alpha; neu_offen
 fenster "${fp[eins]}" claude-zeigt 0; springe alpha; neu_offen
 echo garbage >"$HYPR"; springe alpha; neu_offen
+# Super+N without the bar: the only session that waits is on screen already, but another window has the focus
+tmux switch-client -c "$(aussen eins display -p '#{pane_tty}')" -t =alpha
+fenster "$fremd" firefox 0 "${fp[eins]}" cockpit 1
+rm -f "$LOG.hypr"; (unset TMUX TMUX_PANE; WAYLAND_DISPLAY=x a naechste); sieht eins alpha zwei; fokus "${fp[eins]}"
 
 echo "part 2 passed"
 exit 0
