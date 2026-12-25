@@ -11,7 +11,8 @@
   importantRows = [
     ["Wichtig" "Super+H / F1" "Alle Tasten (dieses Menü)"]
     ["Wichtig" "Super+Return" "Terminal"]
-    ["Wichtig" "Super+C" "HEAD: du redest, HEAD verteilt"]
+    ["Wichtig" "Super+C" "Sitzungen; dann 0: HEAD, 1 bis 9: hin"]
+    ["Wichtig" "Super+N" "Nächste Sitzung, die fragt oder wartet"]
     ["Wichtig" "Super+Strg+C" "Sitzung wählen"]
     ["Wichtig" "cockpit ORDNER" "Cockpit im Ordner (im Terminal tippen)"]
     ["Wichtig" "Super+W" "Werkbank für ein Projekt"]

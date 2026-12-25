@@ -2,10 +2,10 @@
 # schema: the scheme's name as in lib/repository.nix lookRoles; becomes `thema`, "" for a look the menu does not offer.
 # rund: corner radius in px (config.look.rund).
 # farbe: base16 slot name -> "#rrggbb"; focus: the slot of the accent (lib/repository.nix lookRoles).
-# befehle: name -> argv; hin, lichtSetzen, vpnAn and vpnAus get one more argument (session name, "55%", UUID).
+# befehle: name -> argv; hin, hinweis, lichtSetzen, vpnAn and vpnAus get one more argument (session name, text, "55%", UUID).
 #   data (one JSON line on stdout): sitzungen, netz, warnungen; vpnListe prints nmcli lines (logik.js vpnLesen)
 #   run on, one line per change: netzWaechter vpnWaechter
-#   actions: hin zielKopieren vpnKopieren streamAus ruheAn ruheAus fensterSuche tonMehr lichtSetzen
+#   actions: hin head hinweis zielKopieren vpnKopieren streamAus ruheAn ruheAus fensterSuche tonMehr lichtSetzen
 #     lanKopieren tailscaleKopieren bluetoothMehr wlanMehr vpnAn vpnAus sperren schlafen neustart aus abmelden
 # meldungen: the shell is the notification service; false: mako is.
 # pfade: a leading ~ and $VAR are expanded by Konfig.qml.

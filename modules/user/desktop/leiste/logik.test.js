@@ -6,7 +6,7 @@ const path = require("node:path");
 
 // ".pragma library" is QML, not JavaScript
 const quelle = fs.readFileSync(path.join(__dirname, "logik.js"), "utf8").replace(/^\.pragma library/, "");
-const L = new Function(quelle + "; return {kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGelesen, meldungenNeu, meldungsFenster};")();
+const L = new Function(quelle + "; return {kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsZiel, menueBei, menueHinweis};")();
 
 const CH = 16 * 4 / 3 * 0.62; // 0xProto at 16 pt
 const sitzung = (name, zustand, seit = 0, mehr = {}) => ({name, tmux: name, zustand, seit, art: name === "HEAD" ? "head" : "projekt", wild: false, sid: "s-" + name, ...mehr});
@@ -57,7 +57,7 @@ test("stream mode: no window and no session button shows a name", () => {
     assert.equal(text(k(s[1])), "? Sitzung fragt");
     assert.equal(text(k(s[2])), "▲ Sitzung wartet");
     assert.equal(text(k(...s)), "? Sitzung +1 warten");
-    assert.equal(text(k(s[3])), "● 1 läuft");
+    assert.equal(text(k(s[3])), "● 1 arbeitet");
     assert.deepEqual(k(s[1]).klick, ["befehl", "hin", "aiia/kasse"]); // it still goes there
     assert.doesNotMatch(texte({...einsatz, sitzungen: s, verborgen: true, mikro: true, stumm: true, netz: false, dns: "offen"}).join(" "), /aiia|kasse|wiki|wild|192|198/);
 });
@@ -123,9 +123,9 @@ test("session button", () => {
     assert.equal(knopf(sitzung("HEAD", "wartet"), sitzung("a", "fertig"), sitzung("b", "zu")), null);
     assert.equal(knopf(sitzung("HEAD", "arbeitet")), null);
     const eine = knopf(sitzung("HEAD", "arbeitet"), sitzung("a", "arbeitet"));
-    assert.equal(text(eine), "● 1 läuft");
+    assert.equal(text(eine), "● 1 arbeitet");
     assert.equal(eine.art, "leise");
-    assert.equal(text(knopf(sitzung("a", "arbeitet"), sitzung("b", "arbeitet"), sitzung("c", "arbeitet", 1, {wild: true}))), "● 3 laufen");
+    assert.equal(text(knopf(sitzung("a", "arbeitet"), sitzung("b", "arbeitet"), sitzung("c", "arbeitet", 1, {wild: true}))), "● 3 arbeiten");
 });
 
 test("right half: everyday, target, stream", () => {
@@ -545,4 +545,137 @@ test("notifications: the buttons of the bar", () => {
     assert.equal(text(finde({ruhe: true}, "ruhe")), "Nicht stören");
     assert.deepEqual(finde({ruhe: true}, "ruhe").klick, ["befehl", "ruheAus"]);
     assert.equal(finde({ruhe: false}, "ruhe"), undefined);
+});
+
+// ── sessions ──
+const jetzt = new Date(2026, 11, 24, 15, 0);
+const vor = min => jetzt.getTime() / 1000 - min * 60;
+const reihe = (name, zustand, min, mehr = {}) => sitzung(name, zustand, min === null ? null : vor(min), {auftrag: "", schritt: "", frage: "", ...mehr});
+const sechs = [ // as arbeit sorts them: by state and name
+    reihe("wiki", "fragt", 2, {frage: "Blau oder rot?", schritt: "liest"}), reihe("HEAD", "wartet", 300), reihe("garten", "wartet", 4, {schritt: "Test grün"}),
+    reihe("laden/kasse", "wartet", 90, {auftrag: "Bau die Kasse"}), reihe("alt", "fertig", 60 * 50), reihe("bau", "arbeitet", 0, {schritt: "baut"}), reihe("labor", "zu", null, {wild: true, tmux: ""})];
+const mitSitzungen = (sitzungen, mehr = {}) => ({...funk, sitzungen, jetzt, ...mehr});
+const ziele = b => b.zeilen.map(z => z.nummer + " " + z.text);
+
+test("sessions: HEAD on top, then asks, waits, works, idle, the longest first, each with sign, word and time", () => {
+    const b = offen(1, mitSitzungen(sechs));
+    assert.deepEqual([b.titel, b.zustand], ["Sitzungen", "1 fragt, 2 warten"]); // a waiting HEAD does not count
+    assert.deepEqual(b.zeilen.map(z => [z.nummer, z.punkt, z.text, z.zustand, z.unten]), [
+        ["0", "ring", "HEAD", "wartet seit 5 h", ""],
+        ["1", "frage", "wiki", "fragt seit 2 min", "Blau oder rot?"],
+        ["2", "dreieck", "laden/kasse", "wartet seit 1 h", "Bau die Kasse"],
+        ["3", "dreieck", "garten", "wartet seit 4 min", "Test grün"],
+        ["4", "punkt", "bau", "arbeitet gerade", "baut"],
+        ["5", "ring", "alt", "fertig seit 2 T", ""],
+        ["6", "ring", "labor", "zu", ""]]);
+    assert.equal(offen(1, mitSitzungen([reihe("HEAD", "fragt", 1)])).zeilen[0].punkt, "frage");
+    // an answered question that is still in the data is not shown
+    assert.equal(offen(1, mitSitzungen([reihe("a", "arbeitet", 1, {frage: "alt", schritt: "neu"})])).zeilen[1].unten, "neu");
+    assert.equal(L.bereiche(mitSitzungen(sechs), 0, 0)[0].nr, 1);
+    assert.equal(L.bereichNummer("sitzungen"), 1);
+});
+
+test("sessions: the closed line", () => {
+    const wort = (...s) => L.bereiche(mitSitzungen(s), 0, 0)[0].zustand;
+    assert.equal(wort(), "keine wartet");
+    assert.equal(wort(reihe("HEAD", "wartet", 1), reihe("a", "arbeitet", 1), reihe("b", "fertig", 1)), "keine wartet");
+    assert.equal(wort(reihe("a", "wartet", 1)), "1 wartet");
+    assert.equal(wort(reihe("a", "fragt", 1), reihe("HEAD", "fragt", 1)), "2 fragen");
+    assert.equal(L.bereiche(mitSitzungen(null), 0, 0)[0].zustand, "noch nicht gelesen");
+});
+
+test("sessions: without any, HEAD can still be started", () => {
+    const b = offen(1, mitSitzungen([]));
+    assert.deepEqual(b.zeilen.map(z => [z.nummer, z.text, z.zustand, z.unten]), [["0", "HEAD", "zu", "startet, wenn du hingehst"]]);
+    const taten = s => L.menueTaste(L.menueBei(1, {...alles, bereiche: L.bereiche(mitSitzungen(s), 0, 0)}), "0", {...alles, bereiche: L.bereiche(mitSitzungen(s), 1, 0)}).tat;
+    assert.deepEqual(taten([]), ["befehl", "head"]);
+    assert.deepEqual(taten([reihe("HEAD", "zu", 5)]), ["befehl", "head"]); // Claude was closed: hin would show an empty shell
+    assert.deepEqual(taten([reihe("HEAD", "arbeitet", 5)]), ["hin", "HEAD"]);
+    assert.deepEqual(offen(1, mitSitzungen(null)).zeilen.map(z => [z.text, z.zustand, z.unten]), [["HEAD", "", ""]]); // nothing is claimed before the answer
+});
+
+test("sessions: digits jump while the list has the focus, elsewhere they open sections", () => {
+    const d = mitSitzungen(sechs);
+    const auf = L.menueBei(1, {...alles, bereiche: L.bereiche(d, 0, 0)}); // Super+C
+    assert.deepEqual([auf.zeile, auf.offen], ["b1:head", 1]);
+    const drin = tasten => drueck(tasten, d, auf);
+    assert.deepEqual(drin("0").taten, ["hin HEAD"]);
+    assert.deepEqual(drin("enter").taten, ["hin HEAD"]);
+    assert.deepEqual(["1", "2", "6"].map(n => drin(n).taten[0]), ["hin wiki", "hin laden/kasse", "hin s-labor"]); // one that arbeit did not start: by its sid
+    assert.deepEqual(drin("7"), {zeile: "b1:head", offen: 1, seite: 0, taten: []}); // no such line: no other section opens
+    assert.deepEqual(drin("runter runter enter").taten, ["hin laden/kasse"]);
+    assert.deepEqual(drin("links rechts runter hoch hoch").taten, []);
+    // on the section's own line and everywhere else a digit opens a section
+    assert.deepEqual(drin("hoch 3"), {zeile: "b3:schalter", offen: 3, seite: 0, taten: []});
+    assert.deepEqual(drueck("1", d), {zeile: "b1", offen: 1, seite: 0, taten: []});
+    assert.deepEqual(drueck("1 4", d).offen, 4);
+    assert.deepEqual(drueck("1 runter 4", d).taten, ["hin bau"]);
+    assert.equal(drueck("1 enter", d).offen, 0);
+    assert.deepEqual(drueck("0 runter 0 3 0", d), {zeile: "b3:schalter", offen: 3, seite: 0, taten: []});
+    assert.match(L.menueHinweis("b1:head"), /0 HEAD · 1–9 Sitzung/);
+    for (const z of ["b1", "ton", "b3:schalter", "fuss"])
+        assert.match(L.menueHinweis(z), /Zahl öffnet/);
+    // the other sections open as before
+    assert.equal(L.menueBei(3, {...alles, bereiche: L.bereiche(d, 0, 0)}).zeile, "b3:schalter");
+    assert.equal(L.menueBei(2, {...alles, bereiche: L.bereiche(d, 0, 0)}).offen, 0); // mako shows the notifications
+    // a click is the same as Enter
+    assert.deepEqual(L.menueKlick(auf, "b1:s:garten", 0, {...alles, bereiche: L.bereiche(d, 1, 0)}).tat, ["hin", "garten"]);
+});
+
+test("sessions: a long list has nine lines below HEAD and turns pages, HEAD and the digits stay", () => {
+    const viele = n => [reihe("HEAD", "arbeitet", 1)].concat(Array.from({length: n}, (_, i) => reihe("s" + String(i).padStart(2, "0"), "wartet", 99 - i)));
+    assert.deepEqual(ziele(offen(1, mitSitzungen(viele(9)))).at(-1), "9 s08");
+    const b = offen(1, mitSitzungen(viele(13)));
+    assert.deepEqual([b.zeilen.length, b.zeilen[8].nummer, b.zeilen[9].nummer, b.zeilen[9].knoepfe[0].wort], [10, "8", "", "5 weitere …"]);
+    assert.deepEqual(ziele(offen(1, mitSitzungen(viele(13)), 1)), ["0 HEAD", "1 s08", "2 s09", "3 s10", "4 s11", "5 s12", " "]);
+    assert.deepEqual(drueck("1 " + "runter ".repeat(10) + "enter 1", mitSitzungen(viele(13))), {zeile: "b1:s:s08", offen: 1, seite: 1, taten: ["hin s08"]});
+    assert.deepEqual(drueck("1 runter 9", mitSitzungen(viele(13))).taten, []);
+});
+
+test("sessions: odd names and texts stay one short line of text and reach arbeit as they are", () => {
+    for (const name of ['we"ird \'x\'', "$(id) `id`; rm -rf ~", "--ja", "<b>fett</b>", "a b"]) {
+        const b = offen(1, mitSitzungen([reihe(name, "fragt", 1, {frage: name})]));
+        assert.deepEqual([b.zeilen[1].text, b.zeilen[1].unten, b.zeilen[1].knoepfe[0].tat], [name, name, ["hin", name]]);
+    }
+    const z = offen(1, mitSitzungen([reihe("a\nb\u202ec" + "x".repeat(1e5), "fragt", 1, {frage: "eins\nzwei\u0007" + "y".repeat(1e6)})])).zeilen[1];
+    assert.match(z.text, /^a b cx+…$/);
+    assert.match(z.unten, /^eins zwei y+…$/);
+    assert.ok(z.text.length <= 80 && z.unten.length <= 200);
+    // names like the menu's own lines, and one name twice
+    const gleich = offen(1, mitSitzungen([reihe("head", "wartet", 3), reihe("weitere", "wartet", 2), reihe("x", "zu", null, {wild: true, tmux: "", sid: "head"}), reihe("HEAD", "zu", 1)]));
+    assert.equal(new Set(gleich.zeilen.map(x => x.id)).size, 4);
+    assert.equal(offen(1, mitSitzungen([reihe("", "zu", 1)])).zeilen[1].text, "ohne Namen");
+});
+
+test("sessions: stream mode shows no name, no step and no question, but still jumps", () => {
+    const d = mitSitzungen(sechs.map(s => ({...s, schritt: "Geheim", auftrag: "Geheim", frage: "Geheim"})), {verborgen: true});
+    const b = offen(1, d);
+    assert.equal(b.zustand, "1 fragt, 2 warten");
+    assert.ok(b.zeilen.every(z => z.text === "Sitzung" && z.unten === ""));
+    assert.deepEqual(b.zeilen.slice(0, 2).map(z => z.zustand), ["wartet seit 5 h", "fragt seit 2 min"]);
+    assert.doesNotMatch(JSON.stringify(b.zeilen.map(({id, knoepfe, ...sichtbar}) => sichtbar)), /Geheim|HEAD|wiki|garten|laden|labor/);
+    assert.deepEqual(drueck("1 runter 1", d).taten, ["hin wiki"]);
+    assert.equal(offen(1, mitSitzungen([], {verborgen: true})).zeilen[0].unten, "");
+});
+
+test("sessions: Super+N goes to the one that asks or waits longest, then to the next", () => {
+    const n = (titel, s = sechs) => (r => r && L.sitzungsZiel(r))(L.naechsteSitzung(s, titel));
+    assert.equal(n(""), "wiki"); // a question goes first, as in the list and on the bar
+    assert.equal(n("HEAD"), "wiki");
+    assert.equal(n("wiki"), "laden/kasse");
+    assert.equal(n("laden/kasse"), "garten");
+    assert.equal(n("garten"), "wiki");
+    assert.equal(n("wiki", [sechs[0]]), "wiki");
+    assert.equal(n("", [reihe("HEAD", "wartet", 1), reihe("a", "arbeitet", 1)]), null); // HEAD waits all day
+    assert.equal(n("", [reihe("HEAD", "fragt", 1)]), "HEAD");
+    assert.equal(n("", [reihe("x", "fragt", null, {wild: true, tmux: ""})]), "s-x");
+    assert.equal(n("", []), null);
+});
+
+test("notifications: a transient one is no news and leaves no trace", () => {
+    const l = verlauf(post(1), post(2, {fluechtig: true}));
+    assert.equal(L.meldungenNeu(l), 1);
+    assert.deepEqual(ids(L.meldungsFenster(l, false, false)), [2, 1]);
+    assert.deepEqual(L.meldungZu(l, 2, false).map(m => m.id), [1]);
+    assert.deepEqual(L.meldungZu(l, 1, false).map(m => m.id), [2, 1]);
 });

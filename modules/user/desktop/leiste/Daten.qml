@@ -20,6 +20,7 @@ Singleton {
     id: daten
 
     property var sitzungen: []
+    property bool sitzungenDa: false // read at least once
     property var netz: ({vpn: "", ziel: "", netz: true, lan: "", tailscale: ""})
     property var warnungen: ({fehler: 0, platte: 0, dns: ""})
     property var ki: ({})
@@ -101,6 +102,7 @@ Singleton {
         if (bereich !== "" && !nr)
             return;
         if (!menueOffen) {
+            streamPruefen();
             menueStartBereich = nr;
             menueSchirm = schirmJetzt();
         }
@@ -113,7 +115,18 @@ Singleton {
         return Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0];
     }
 
-    // Reads the flags of stream mode now: a notification must not show its text because the watcher is late.
+    // Super+N: to the next session that asks or waits. arbeit finds or opens the window.
+    function naechste(): void {
+        menueOffen = false;
+        const fenster = ToplevelManager.activeToplevel;
+        const s = Logik.naechsteSitzung(sitzungen, Logik.istTerminal(fenster?.appId ?? "") ? fenster.title : "");
+        if (s)
+            Quickshell.execDetached(Konfig.befehle.hin.concat(Logik.sitzungsZiel(s)));
+        else
+            Quickshell.execDetached(Konfig.befehle.hinweis.concat(sitzungenDa ? "Keine Sitzung wartet." : "Die Sitzungen sind noch nicht gelesen."));
+    }
+
+    // Reads the flags of stream mode now: a notification or a session must not show its text because the watcher is late.
     function streamPruefen(): void {
         streamAuto.pruefen();
         streamManuell.pruefen();
@@ -139,6 +152,11 @@ Singleton {
         case "befehl": // closed first: a lock screen or a new window must not start under the menu
             menueOffen = false;
             Quickshell.execDetached(Konfig.befehle[wert]);
+            break;
+        case "hin":
+            if (menueOffen) // a held key or a double click jumps once
+                Quickshell.execDetached(Konfig.befehle.hin.concat(wert));
+            menueOffen = false;
             break;
         case "ruhe":
             Quickshell.execDetached(Konfig.befehle[wert ? "ruheAn" : "ruheAus"]);
@@ -181,6 +199,16 @@ Singleton {
         name: "menue"
         description: "Menü auf und zu"
         onPressed: daten.menue("")
+    }
+    GlobalShortcut { // Super+C, and Alt+S in tmux (tools/arbeit _menue)
+        name: "sitzungen"
+        description: "Menü bei Sitzungen auf und zu"
+        onPressed: daten.menue("sitzungen")
+    }
+    GlobalShortcut { // Super+N
+        name: "naechste"
+        description: "Zur nächsten Sitzung, die fragt oder wartet"
+        onPressed: daten.naechste()
     }
     GlobalShortcut { // hypr-screenshot (hyprland/scripts.nix)
         name: "menue-zu"
@@ -269,7 +297,14 @@ Singleton {
     Abfrage {
         id: sitzungenHolen
         command: Konfig.befehle.sitzungen
-        onAntwort: text => daten.sitzungen = Logik.jsonOder(text, daten.sitzungen)
+        onAntwort: text => {
+            const neu = Logik.jsonOder(text, daten.sitzungen);
+            if (neu === daten.sitzungen)
+                return;
+            daten.streamPruefen();
+            daten.sitzungen = neu;
+            daten.sitzungenDa = true;
+        }
     }
     Timer { // not restarted by further changes: a busy folder must not starve it
         id: sitzungenBald

@@ -13,7 +13,7 @@ PanelWindow { // qmllint disable uncreatable-type
     id: menue
 
     property var zustand: Logik.menueStart()
-    readonly property var bereiche: Logik.bereiche(Funk.daten, zustand.offen, zustand.seite)
+    readonly property var bereiche: Logik.bereiche(Object.assign({sitzungen: Daten.sitzungenDa ? Daten.sitzungen : null, jetzt: Daten.jetzt}, Funk.daten), zustand.offen, zustand.seite)
     readonly property var da: ({ausgaben: Daten.ausgaben.length, licht: Daten.licht !== null, bereiche: bereiche, bedenkzeit: bedenkzeit.running})
     readonly property var nummern: Logik.bereichNummern().filter(nr => nr !== 2 || Konfig.meldungen)
     readonly property string frage: zustand.frage
@@ -36,7 +36,7 @@ PanelWindow { // qmllint disable uncreatable-type
 
     onFrageChanged: if (frage) bedenkzeit.restart()
     onZustandChanged: Funk.bereich = zustand.offen
-    Component.onCompleted: if (Daten.menueStartBereich) taste(String(Daten.menueStartBereich))
+    Component.onCompleted: if (Daten.menueStartBereich) zustand = Logik.menueBei(Daten.menueStartBereich, da)
 
     screen: Daten.menueSchirm
     WlrLayershell.namespace: "leiste-menue"
@@ -106,27 +106,42 @@ PanelWindow { // qmllint disable uncreatable-type
         }
     }
 
-    // One line of an open section: sign, name, state in words, and its buttons or its switch on the right.
+    // One line of an open section: sign, name, state in words, and its buttons or its switch on the right. A session has a
+    // second line of text instead, and its digit in front while the digits mean sessions.
     component BereichsZeile: Zeile {
         id: punkt
         required property color farbe
         // gone from the list, but not yet from the model
-        readonly property var daten: menue.bereiche.reduce((s, b) => s ?? b.zeilen.find(z => z.id === name), undefined) ?? ({punkt: "", text: "", zustand: "", fehler: false, schalter: null, knoepfe: []})
-        height: 46
+        readonly property var daten: menue.bereiche.reduce((s, b) => s ?? b.zeilen.find(z => z.id === name), undefined) ?? ({punkt: "", text: "", zustand: "", fehler: false, schalter: null, unten: null, nummer: "", knoepfe: []})
+        readonly property bool doppelt: daten.unten !== null
+        readonly property int mitte: daten.unten ? 20 : height / 2 // of the first line of text
+        height: doppelt ? 62 : 46
 
+        MouseArea {
+            anchors.fill: parent
+            enabled: punkt.doppelt
+            onClicked: menue.klick(punkt.name, 0)
+        }
+        Schrift {
+            x: 26
+            y: punkt.mitte - height / 2
+            visible: Logik.inSitzungen(menue.fokus)
+            text: punkt.daten.nummer
+            font.bold: true
+        }
         Zeichen {
             id: zeichen
             x: 64
-            anchors.verticalCenter: parent.verticalCenter
+            y: punkt.mitte - height / 2
             visible: art !== ""
             art: punkt.daten.punkt
-            farbe: punkt.daten.fehler ? Konfig.fehler : art === "punkt" ? punkt.farbe : art === "dreieck" ? Konfig.achtung : Konfig.leise
+            farbe: punkt.daten.fehler ? Konfig.fehler : art === "punkt" ? punkt.farbe : art === "dreieck" || art === "frage" ? Konfig.achtung : Konfig.leise
         }
         Schrift {
             id: bezeichnung
             x: 64 + (zeichen.visible ? 25 : 0)
             width: Math.min(implicitWidth, rechts.x - 14 - x - (wort.text === "" ? 0 : wort.implicitWidth + 20))
-            anchors.verticalCenter: parent.verticalCenter
+            y: punkt.mitte - height / 2
             text: punkt.daten.text
             elide: Text.ElideRight
         }
@@ -134,20 +149,30 @@ PanelWindow { // qmllint disable uncreatable-type
             id: wort
             anchors.left: bezeichnung.right
             anchors.leftMargin: 20
-            anchors.verticalCenter: parent.verticalCenter
+            y: punkt.mitte - height / 2
             text: punkt.daten.zustand
             color: punkt.daten.fehler ? Konfig.fehler : Konfig.leise
+        }
+        Schrift {
+            x: bezeichnung.x
+            y: 45 - height / 2
+            width: rechts.x - 14 - x
+            visible: punkt.doppelt
+            text: punkt.daten.unten ?? ""
+            color: Konfig.leise
+            font.pointSize: Konfig.schriftPt * 0.8
+            elide: Text.ElideRight
         }
         Item {
             id: rechts
             anchors.right: parent.right
             anchors.rightMargin: 14
-            width: punkt.daten.schalter === null ? knoepfe.width : schalter.width
+            width: punkt.doppelt ? 0 : punkt.daten.schalter === null ? knoepfe.width : schalter.width
             height: parent.height
             Knoepfe {
                 id: knoepfe
                 zeile: punkt.name
-                visible: punkt.daten.schalter === null
+                visible: punkt.daten.schalter === null && !punkt.doppelt
                 anchors.verticalCenter: parent.verticalCenter
             }
             MenueSchalter {
@@ -264,7 +289,7 @@ PanelWindow { // qmllint disable uncreatable-type
                 [Qt.Key_Return]: "enter",
                 [Qt.Key_Enter]: "enter",
                 [Qt.Key_M]: "stumm"
-            })[ereignis.key] ?? (/^[1-9]$/.test(ereignis.text) ? ereignis.text : "");
+            })[ereignis.key] ?? (/^[0-9]$/.test(ereignis.text) ? ereignis.text : "");
             ereignis.accepted = true;
             if (ereignis.key === Qt.Key_Escape)
                 Daten.menueOffen = false;
@@ -387,7 +412,7 @@ PanelWindow { // qmllint disable uncreatable-type
             x: menue.rand
             anchors.bottom: strich.top
             anchors.bottomMargin: 12
-            text: "Pfeile wählen · Enter löst aus · Zahl öffnet · M stumm · Esc zu"
+            text: Logik.menueHinweis(menue.fokus)
             color: Konfig.leise
             font.pointSize: Konfig.schriftPt * 0.8
         }

@@ -72,6 +72,7 @@ Singleton {
                     titel: n.summary,
                     text: n.body,
                     dringlichkeit: n.urgency,
+                    fluechtig: n.transient,
                     aktionen: n.actions.map(a => ({id: a.identifier, wort: a.text})) // qmllint disable missing-property
                 }, Date.now()));
                 const dauer = Logik.meldungDauer(n.urgency, n.expireTimeout);

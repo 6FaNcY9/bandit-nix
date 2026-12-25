@@ -74,6 +74,33 @@ function rufZeichen(s) {
     return s.zustand === "fragt" ? "frage" : "dreieck";
 }
 
+// What needs the owner first; the longest first within a state. The words are those of `arbeit`.
+function nachBedarf(a, b) {
+    const rang = s => (["fragt", "wartet", "arbeitet", "fertig"].indexOf(s.zustand) + 5) % 5; // any other word: last
+    const seit = s => s.seit === null ? Infinity : s.seit;
+    return rang(a) - rang(b) || (seit(a) === seit(b) ? 0 : seit(a) - seit(b));
+}
+
+function rufer(sitzungen) {
+    return sitzungen.filter(ruft).sort(nachBedarf);
+}
+
+// "2 arbeiten": arbeit's word with its number
+function anzahl(n, zustand) {
+    return n + " " + (n === 1 ? zustand : {fragt: "fragen", wartet: "warten", arbeitet: "arbeiten"}[zustand]);
+}
+
+// what `arbeit hin` takes
+function sitzungsZiel(s) {
+    return s.wild ? s.sid : s.name;
+}
+
+// Super+N: the first that calls, or the one after the session the owner looks at (titel: of the active terminal, else ""); null = none
+function naechsteSitzung(sitzungen, titel) {
+    const alle = rufer(sitzungen);
+    return alle.length ? alle[(alle.findIndex(s => s.tmux !== "" && s.tmux === titel) + 1) % alle.length] : null;
+}
+
 // roh: [{adr, appId, title, alter, flaeche, flaecheName, aktiv}] -> the same windows with name and sign, sorted by
 // workspace (scratchpad, id < 0, last) and age
 function fensterListe(roh, sitzungen, verborgen) {
@@ -137,19 +164,14 @@ function knopf(id, wort, wert, klick, art, zeichen) {
 }
 
 function sitzungsKnopf(sitzungen, verborgen) {
-    const alter = s => s.seit === null ? Infinity : s.seit;
-    const rufer = sitzungen.filter(ruft).sort((a, b) => {
-        if (a.zustand !== b.zustand)
-            return a.zustand === "fragt" ? -1 : 1;
-        return alter(a) === alter(b) ? 0 : alter(a) - alter(b);
-    });
-    if (rufer.length > 0) {
-        const s = rufer[0];
-        const rest = rufer.length > 1 ? "+" + (rufer.length - 1) + " warten" : s.zustand;
-        return knopf("sitzung", "", (verborgen ? "Sitzung" : kurz(letzterTeil(s.name), MAX_ZEICHEN)) + " " + rest, ["befehl", "hin", s.wild ? s.sid : s.name], "ruf", rufZeichen(s));
+    const alle = rufer(sitzungen);
+    if (alle.length > 0) {
+        const s = alle[0];
+        const rest = alle.length > 1 ? "+" + (alle.length - 1) + " warten" : s.zustand;
+        return knopf("sitzung", "", (verborgen ? "Sitzung" : kurz(letzterTeil(s.name), MAX_ZEICHEN)) + " " + rest, ["befehl", "hin", sitzungsZiel(s)], "ruf", rufZeichen(s));
     }
     const n = sitzungen.filter(s => s.zustand === "arbeitet" && s.art !== "head").length;
-    return n === 0 ? null : knopf("sitzung", "", n + (n === 1 ? " läuft" : " laufen"), ["menue", "sitzungen"], "leise", "punkt");
+    return n === 0 ? null : knopf("sitzung", "", anzahl(n, "arbeitet"), ["menue", "sitzungen"], "leise", "punkt");
 }
 
 function uhrText(d, einsatz) {
@@ -330,8 +352,23 @@ function menueBereich(z, nr, mitListe) {
     return {zeile: nr && mitListe && BEREICHE[nr].aufSchalter ? "b" + nr + ":schalter" : "b" + (nr || z.offen), spalte: 0, frage: "", offen: nr, seite: 0};
 }
 
+// The focus is in the list of sessions, not only on the section's own line: the digits mean sessions and no sections.
+function inSitzungen(zeile) {
+    return zeile.startsWith("b1:");
+}
+
+// the state of a menu that opens at section nr; "Sitzungen" has the focus in its list at once
+function menueBei(nr, da) {
+    const z = menueTaste(menueStart(), String(nr), da).z;
+    return nr === 1 ? menueGehe(z, "b1:head", 0) : z;
+}
+
+function menueHinweis(zeile) {
+    return inSitzungen(zeile) ? "0 HEAD · 1–9 Sitzung · Pfeile wählen · Enter springt · Esc zu" : "Pfeile wählen · Enter löst aus · Zahl öffnet · M stumm · Esc zu";
+}
+
 // one key: {z: the new state, tat: what to do or null}
-// taste: links rechts hoch runter enter stumm 1..9, and an/aus for a click on one half of a switch
+// taste: links rechts hoch runter enter stumm 0..9, and an/aus for a click on one half of a switch
 // da: {ausgaben: number of outputs, licht: is there a brightness, bereiche: see bereiche(), bedenkzeit: the question has just
 // appeared: the second half of a double-click lands on "Ja", so the footer takes no answer yet}
 function menueTaste(z, taste, da) {
@@ -343,8 +380,14 @@ function menueTaste(z, taste, da) {
     const richtung = {links: -1, rechts: 1, hoch: -1, runter: 1}[taste];
     if (taste === "stumm")
         return {z: z, tat: ["stumm"]};
-    if (/^[1-9]$/.test(taste)) // 2 is missing while mako shows the notifications
-        return {z: BEREICHE[taste] && (taste !== "2" || da.bereiche.some(b => b.nr === 2)) ? menueBereich(z, Number(taste), true) : z, tat: null};
+    if (/^[0-9]$/.test(taste)) {
+        if (inSitzungen(zeile)) { // here the digits are the sessions
+            const ziel = da.bereiche.find(b => b.nr === 1).zeilen.find(s => s.nummer === taste);
+            return ziel ? {z: menueGehe(z, ziel.id, 0), tat: ziel.knoepfe[0].tat} : {z: z, tat: null};
+        }
+        // 2 is missing while mako shows the notifications
+        return {z: da.bereiche.some(b => b.nr === Number(taste)) ? menueBereich(z, Number(taste), true) : z, tat: null};
+    }
     if (taste === "hoch" || taste === "runter") {
         const i = Math.max(0, Math.min(zeilen.length - 1, zeilen.indexOf(zeile) + richtung));
         return {z: zeilen[i] === z.zeile ? z : menueGehe(z, zeilen[i], 0), tat: null};
@@ -391,6 +434,7 @@ function menueKlick(z, zeile, i, da) {
 // The numbers are fixed (plan, section 3); the missing ones come in the next steps. aufSchalter: its number key goes to its switch.
 
 var BEREICHE = {
+    1: {name: "sitzungen", titel: "Sitzungen", aufSchalter: false},
     2: {name: "meldungen", titel: "Meldungen", aufSchalter: false},
     3: {name: "bluetooth", titel: "Bluetooth", aufSchalter: true},
     4: {name: "wlan", titel: "WLAN", aufSchalter: false},
@@ -418,8 +462,10 @@ function staerkeWort(anteil) {
 // The ids: "b4:mehr" and the like are the menu's own lines. A network can have any name, so its id is "b4:netz:" + name;
 // a Bluetooth device ("b3:/org/bluez/…") and a VPN ("b5:" + UUID) never look like one of them.
 // A line of a section. punkt: null or the sign in front; schalter: null or on/off, its buttons are then [an, aus].
+// unten: null or a second, dim line of text; such a line has no visible button, a click anywhere on it is its first one.
+// nummer: the digit that jumps to it.
 function zeile(id, text, zustand, knoepfe, mehr) {
-    return Object.assign({id: id, punkt: "", text: text, zustand: zustand, fehler: false, schalter: null, knoepfe: knoepfe}, mehr);
+    return Object.assign({id: id, punkt: "", text: text, zustand: zustand, fehler: false, schalter: null, unten: null, nummer: "", knoepfe: knoepfe}, mehr);
 }
 
 function schalterZeile(id, text, an, tat, zustand, mehr) {
@@ -500,10 +546,47 @@ function vpn(liste, name, seite) {
     };
 }
 
+// ── sessions ──
+// The rows of `arbeit zeilen --json`. Names, tasks, steps and questions come from other programs: cut, cleaned, plain text.
+
+var MAX_SITZUNGEN = 9; // below HEAD, each with its digit
+
+// arbeit's own steps; "" when nobody knows since when
+function seitWort(seit, jetzt) {
+    if (seit === null)
+        return "";
+    const s = Math.floor(jetzt.getTime() / 1000) - seit;
+    return s < 60 ? " gerade" : " seit " + (s < 3600 ? Math.floor(s / 60) + " min" : s < 86400 ? Math.floor(s / 3600) + " h" : Math.floor(s / 86400) + " T");
+}
+
+function sitzungsZeile(s, jetzt, verborgen) {
+    const kopf = s.art === "head";
+    return zeile(kopf ? "b1:head" : (s.wild ? "b1:w:" : "b1:s:") + sitzungsZiel(s), verborgen ? "Sitzung" : fremdText(s.name, 80) || "ohne Namen", s.zustand + seitWort(s.seit, jetzt),
+        // `arbeit head` also starts one that is not there or was closed
+        [{wort: "Hin", tat: kopf && s.zustand === "zu" ? ["befehl", "head"] : ["hin", sitzungsZiel(s)]}], {
+            punkt: ruft(s) ? rufZeichen(s) : s.zustand === "arbeitet" ? "punkt" : "ring",
+            unten: verborgen ? "" : fremdText((s.zustand === "fragt" && s.frage) || s.schritt || s.auftrag || "", 200)
+        });
+}
+
+// liste: null = not read yet
+function sitzungen(liste, jetzt, verborgen, seite) {
+    const da = liste || [];
+    const kopf = da.find(s => s.art === "head") || {name: "HEAD", art: "head", wild: false, zustand: liste ? "zu" : "", seit: null, auftrag: liste ? "startet, wenn du hingehst" : ""};
+    const ruf = ["fragt", "wartet"].map(z => [da.filter(s => ruft(s) && s.zustand === z).length, z]).filter(r => r[0] > 0);
+    const rest = da.filter(s => s.art !== "head").sort(nachBedarf).map(s => sitzungsZeile(s, jetzt, verborgen));
+    return {
+        zustand: !liste ? "noch nicht gelesen" : ruf.length ? ruf.map(r => anzahl(r[0], r[1])).join(", ") : "keine wartet",
+        zeilen: [sitzungsZeile(kopf, jetzt, verborgen)].concat(blaettern(1, rest, MAX_SITZUNGEN, seite))
+            .map((z, i) => z.unten === null ? z : Object.assign(z, {nummer: String(i)}))
+    };
+}
+
 // ── notifications ──
 // Everything in them comes from other programs: it is cut and cleaned here, shown as plain text and never run.
 // The history is a list, newest first, of {id, programm, titel, text, dringend, leise, aktionen: [{id, wort}], zeit (ms),
-// neu: unread, offen: the sender's notification still lives, so its popup may show}.
+// neu: unread, offen: the sender's notification still lives, so its popup may show, fluechtig: "transient", only a popup: it is
+// never news and leaves the history when it closes}.
 
 var MAX_VERLAUF = 50;
 var MAX_FENSTER = 3; // popups at once
@@ -516,7 +599,7 @@ function fremdText(text, n, zeilen) {
     return kurz(teile.join("\n"), n).replace(/[\ud800-\udbff](?=…?$)/, ""); // no half emoji at the cut
 }
 
-// n: {id, programm, titel, text, dringlichkeit: 0..2, aktionen: [{id, wort}]}
+// n: {id, programm, titel, text, dringlichkeit: 0..2, fluechtig, aktionen: [{id, wort}]}
 function meldung(n, zeit) {
     return {
         id: n.id,
@@ -527,7 +610,7 @@ function meldung(n, zeit) {
         leise: n.dringlichkeit === 0,
         // "default" often has no word of its own
         aktionen: n.aktionen.slice(0, MAX_AKTIONEN).map(a => ({id: a.id, wort: fremdText(a.wort, 20) || "Öffnen"})),
-        zeit: zeit, neu: true, offen: true
+        zeit: zeit, neu: !n.fluechtig, offen: true, fluechtig: n.fluechtig === true
     };
 }
 
@@ -551,7 +634,7 @@ function meldungRein(liste, m) {
 
 // closed; `gesehen`: by the owner, so it is no news any more
 function meldungZu(liste, id, gesehen) {
-    return liste.map(m => m.id === id ? Object.assign({}, m, {offen: false, neu: m.neu && !gesehen, aktionen: []}) : m);
+    return liste.filter(m => m.id !== id || !m.fluechtig).map(m => m.id === id ? Object.assign({}, m, {offen: false, neu: m.neu && !gesehen, aktionen: []}) : m);
 }
 
 function meldungenGelesen(liste) {
@@ -598,12 +681,12 @@ function meldungen(m, verborgen, seite) {
 }
 
 // d: what Daten.qml knows (funk); offen/seite: from the menu's state. Every section has its head; only the open one has lines.
-// Without d.meldungen (mako shows them) there is no section 2.
+// Without d.meldungen (mako shows them) there is no section 2, without d.sitzungen (null: not read yet) no section 1.
 // Stream mode replaces every name and address by "verborgen"; the ids keep the real ones, they are never shown.
 function bereiche(d, offen, seite) {
     const name = n => d.verborgen ? "verborgen" : einzeilig(n);
-    const inhalt = {2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite)};
-    return bereichNummern().filter(nr => nr !== 2 || d.meldungen).map(nr => {
+    const inhalt = {1: () => sitzungen(d.sitzungen, d.jetzt, d.verborgen, seite), 2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite)};
+    return bereichNummern().filter(nr => nr === 1 ? d.sitzungen !== undefined : nr !== 2 || d.meldungen).map(nr => {
         const b = inhalt[nr]();
         return {nr: nr, titel: BEREICHE[nr].titel, zustand: b.zustand, zeilen: nr === offen ? b.zeilen : []};
     });

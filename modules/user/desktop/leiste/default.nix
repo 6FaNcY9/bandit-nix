@@ -55,6 +55,8 @@
       vpnAn = nmcli ++ ["connection" "up" "uuid"];
       vpnAus = nmcli ++ ["connection" "down" "uuid"];
       hin = ["${bin}/arbeit" "hin"];
+      head = ["${bin}/arbeit" "head"];
+      hinweis = ["${pkgs.libnotify}/bin/notify-send" "--transient" "--expire-time=3000" "--app-name=Sitzungen"];
       zielKopieren = ["${bin}/waybar-target" "copy" "target"];
       vpnKopieren = ["${bin}/waybar-target" "copy" "vpn"];
       lanKopieren = [(lib.getExe netz) "kopieren" "lan"];
