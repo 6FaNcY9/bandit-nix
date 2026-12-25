@@ -1,5 +1,6 @@
 """Exercise the generated updater with real Git and isolated activation endpoints."""
 
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -35,17 +36,19 @@ def executable(path, body):
 
 def scenario(source, failure="", already_active=False, history="fresh",
              args=("apply",), expect="ok", env=None, failed_before=False,
-             new_kernel=False, boot_selected=False):
+             new_kernel=False, boot_selected=False, locked=False):
     """history: how the deployed checkout relates to the remote tip.
     fresh      no checkout yet (the updater clones)
     ff         remote is one commit ahead of the checkout
     downgrade  remote was force-moved back to an older commit
     diverged   remote history was rewritten (force-push)
     tagshadow  a tag named origin/main points at an off-main commit
-    expect: ok | refused | usage | check-warns | manual-only | blocked
+    expect: ok | refused | usage | check-warns | manual-only | blocked | reboot | locked
+            | rollback-failed
     failed_before: the remote tip is marked as a rolled-back candidate
     new_kernel: the candidate has other kernel modules than the booted system
     boot_selected: the candidate is already the boot profile (not running)
+    locked: another run holds the updater's lock
     """
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -82,11 +85,12 @@ def scenario(source, failure="", already_active=False, history="fresh",
         for system in (old, candidate):
             executable(system / "bin/switch-to-configuration", f'''
 echo "{system.name}:$1" >> "$FIXTURE/actions"
+if [[ "$FAILURE" == rollback && "{system.name}:$1" == old:test ]]; then exit 1; fi
 [[ "$1" == boot ]] || ln -sfn {shlex.quote(str(system))} "$FIXTURE/current"
 if [[ "$FAILURE" == switch && "{system.name}:$1" == candidate:switch ]]; then exit 1; fi
 ''')
             executable(system / "sw/bin/bandit-lab-health", '''
-[[ "$FAILURE" != health ]]
+[[ "$FAILURE" != health && "$FAILURE" != rollback ]]
 ''')
             (system / "kernel").symlink_to(root / "kernel")
             modules = "modules-new" if new_kernel and system == candidate else "modules"
@@ -131,14 +135,17 @@ ln -sfn "$4" "$2"
             assert count >= 1, f"updater no longer invokes {command} via a store path"
         updater = root / "updater"
         updater.write_text(script)
-        result = subprocess.run(
-            ["bash", str(updater), *args], text=True, capture_output=True,
-            stdin=subprocess.DEVNULL,
-            env={**{k: v for k, v in os.environ.items() if k != "INVOCATION_ID"},
-                 "FIXTURE": str(root), "FAILURE": failure,
-                 "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
-                 **(env or {})},
-        )
+        with open(root / "lock", "w") as lock:
+            if locked:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            result = subprocess.run(
+                ["bash", str(updater), *args], text=True, capture_output=True,
+                stdin=subprocess.DEVNULL,
+                env={**{k: v for k, v in os.environ.items() if k != "INVOCATION_ID"},
+                     "FIXTURE": str(root), "FAILURE": failure,
+                     "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+                     **(env or {})},
+            )
         actions = (root / "actions").read_text() if (root / "actions").exists() else ""
         output = result.stdout + result.stderr
         detail = output + actions
@@ -153,6 +160,17 @@ ln -sfn "$4" "$2"
             assert result.returncode == 0, detail
             assert "Non-fast-forward (" in output and "will refuse" in output, detail
             assert actions == "", detail
+        elif expect == "locked":
+            assert result.returncode == 0, detail
+            assert "another lab-update run is in progress" in output, detail
+            assert actions == "" and not marker.exists(), detail
+        elif expect == "rollback-failed":
+            # The run reports that the old configuration did not come back, and still
+            # marks the candidate so the timer does not try it again.
+            assert result.returncode != 0, detail
+            assert "ERROR: could not restore the running configuration" in output, detail
+            assert "old:test" in actions, detail
+            assert marker.read_text().strip() == git("rev-parse", "main", repo=remote), detail
         elif expect == "blocked":
             assert result.returncode != 0 and "rolled back (marker" in output, detail
             assert "build" not in actions and "switch" not in actions, detail
@@ -201,7 +219,8 @@ ln -sfn "$4" "$2"
                 assert "candidate:test" not in actions, detail
             assert not marker.exists(), detail
         name = failure or ("already active" if already_active else history)
-        print(f"PASS: {name} [{label}] -> {expect if failure == '' else 'rolled back'}")
+        outcome = "rolled back" if failure and expect == "ok" else expect
+        print(f"PASS: {name} [{label}] -> {outcome}")
 
 
 source = Path(sys.argv[1]).read_text()
@@ -238,3 +257,7 @@ scenario(source, history="ff", failed_before=True, expect="blocked")
 # that would fail and roll back; a later run with the boot already selected does nothing.
 scenario(source, history="ff", new_kernel=True, expect="reboot")
 scenario(source, history="ff", new_kernel=True, boot_selected=True, expect="reboot")
+# A second run while one is going is a harmless no-op.
+scenario(source, history="ff", locked=True, expect="locked")
+# A rollback that fails itself is reported, and the candidate is still marked.
+scenario(source, failure="rollback", history="ff", expect="rollback-failed")
