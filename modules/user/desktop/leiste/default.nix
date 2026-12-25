@@ -128,6 +128,17 @@ in {
     (lib.mkIf (config.desktop.leiste == "neu") {
       xdg.configFile."leiste/konfig.json".source = konfig;
 
+      # A notification sent while the bar is down starts it and waits for it, as with mako. Only systemd starts it (so there is
+      # never a second one); when the unit fails or has no Wayland, dbus-broker gives the sender an error at once.
+      xdg.dataFile."dbus-1/services/org.freedesktop.Notifications.service" = lib.mkIf (config.desktop.meldungen == "leiste") {
+        text = ''
+          [D-BUS Service]
+          Name=org.freedesktop.Notifications
+          Exec=${pkgs.coreutils}/bin/false
+          SystemdService=leiste.service
+        '';
+      };
+
       systemd.user.services.leiste = {
         Unit = {
           Description = "Desktop bar (Quickshell)";
@@ -144,6 +155,8 @@ in {
           ExecStart = "${start}";
           Restart = "on-failure";
           RestartSec = 2;
+          # A core dump would put the text of the notifications on the disk.
+          LimitCORE = 0;
           # Windows opened by a click are children of the bar: a restart must not close them.
           KillMode = "process";
         };
