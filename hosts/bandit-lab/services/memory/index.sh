@@ -44,12 +44,20 @@ if ! gawk -v today="$(date +%F)" -v full="$tmp2" -v own="${sources[0]%%=*}" '
     sub(/^ +/, "", s); sub(/ +$/, "", s)
     return length(s) > n ? substr(s, 1, n - 1) "…" : s
   }
-  function flush(   j, n, m, p, d) {
+  function flush(   j, n, m, p, d, nm) {
+    gsub(/^["\047]|["\047]$/, "", dev)
     if (np && !sens && sto == own && dev != "") {
       n = split(dev, d, ";")
       for (j = 1; j <= n; j++)
-        if ((m = split(d[j], p, "|")) >= 2 && clean(p[1], 24) != "")
-          device[clean(p[1], 24)] = clean(p[1], 24) ": " clean(p[2], 40) (m > 2 && clean(p[3], 60) != "" ? " (" clean(p[3], 60) ")" : "") ", projects/" proj
+        if ((m = split(d[j], p, "|")) >= 2 && (nm = clean(p[1], 24)) != "") {
+          # Two notes with the same device: the active one wins, else the first.
+          if (nm in device) {
+            print "device " nm " is in two notes: " devnote[nm] ", " proj > "/dev/stderr"
+            if (st != "active" || devst[nm] == "active") continue
+          }
+          devnote[nm] = proj; devst[nm] = st
+          device[nm] = clean(p[1], 24) ": " clean(p[2], 40) (m > 2 && clean(p[3], 60) != "" ? " (" clean(p[3], 60) ")" : "") ", projects/" proj
+        }
     }
     if (!np || st == "done") return
     k = sprintf("%06d\t%s\t%s\t%s", 999999 - late, 99999999 - gensub(/-/, "", "g", chg), proj, sto)
@@ -79,7 +87,10 @@ if ! gawk -v today="$(date +%F)" -v full="$tmp2" -v own="${sources[0]%%=*}" '
   fm && $0 == "---" { fm = 0; next }
   fm && /^status:/ { v = $0; sub(/^status:[ \t]*/, "", v); gsub(/["\047 \t\r]/, "", v); if (v ~ /^(active|paused|done)$/) st = v; next }
   fm && /^repo:/ { v = $0; sub(/^repo:[ \t]*/, "", v); gsub(/^["\047]|["\047\r]$/, "", v); if (v != "") repo = v; next }
-  fm && /^geraet:/ { v = $0; sub(/^geraet:[ \t]*/, "", v); gsub(/^["\047]|["\047\r]$/, "", v); dev = v; next }
+  # Basic Memory wraps long front matter values onto indented lines.
+  fm && /^geraet:/ { dev = $0; sub(/^geraet:[ \t]*/, "", dev); ingeraet = 1; next }
+  fm && ingeraet && /^[ \t]+[^ \t]/ { v = $0; sub(/^[ \t]+/, "", v); dev = dev " " v; next }
+  { ingeraet = 0 }
   fm && /^sensitive:/ { v = $0; sub(/^sensitive:[ \t]*/, "", v); gsub(/["\047 \t\r]/, "", v); if (tolower(v) == "true") sens = 1; next }
   fm { next }
   sens { next }

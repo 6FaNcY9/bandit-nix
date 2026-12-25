@@ -13,7 +13,7 @@ this is the plain-command equivalent for agents without an MCP client (DSH).
         `append --section S` is translated to insert_after_section.
   bm search <query> [--mitschriften] [--project P]
         ten hits, hand-written notes before session transcripts and messages;
-        --mitschriften shows only those (sessions/, aktiv/, chat/, inbox/, imports/)
+        --mitschriften shows only those, up to 30 (sessions/, aktiv/, chat/, inbox/, imports/)
   bm find <name> [--project P]             (notes by name)
   bm list [path] [--project P]
   bm context <identifier> [--project P]
@@ -152,9 +152,15 @@ def ranked(results, transcripts_only=False, limit=10):
 
 
 def search(query, transcripts_only):
-    # 100 is the server's page limit; the first 10 are often transcripts only.
-    results = json.loads(fetch("bm_search", {"query": query, "page_size": 100, "output_format": "json"}))["results"]
-    shown = ranked(results, transcripts_only)
+    # 100 is the server's page limit. Common words fill whole pages with transcripts: read on, at most 5 pages.
+    results, page, more = [], 0, True
+    while more and page < 5 and len(ranked(results, transcripts_only, 1000)) - (
+            0 if transcripts_only else len(ranked(results, True, 1000))) < 10:
+        page += 1
+        answer = json.loads(fetch("bm_search", {"query": query, "page": page, "page_size": 100, "output_format": "json"}))
+        results += answer["results"]
+        more = answer.get("has_more", False)
+    shown = ranked(results, transcripts_only, 30 if transcripts_only else 10)
     if not shown:
         print("Nothing found for %r." % query)
     for r in shown:
@@ -162,9 +168,11 @@ def search(query, transcripts_only):
         excerpt = " ".join((r.get("matched_chunk") or r.get("content") or "").split())
         if excerpt:
             print("    " + excerpt[:200])
-    left = len(ranked(results, True, 100)) - len(ranked(shown, True, 100))
-    if left:
-        print("\n%d more in session transcripts: bm search --mitschriften ..." % left)
+    if transcripts_only:
+        if more or len(ranked(results, True, 1000)) > len(shown):
+            print("\nMore than %d hits: use more or rarer words." % len(shown))
+    elif len(ranked(results, True, 1000)) > len(ranked(shown, True, 1000)):
+        print("\nMore in session transcripts: bm search --mitschriften ...")
 
 
 def take(argv, flag):

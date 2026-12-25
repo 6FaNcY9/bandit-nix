@@ -77,6 +77,15 @@ assert asked == ["netz dns", "netz"], asked
 many = [{"file_path": "sessions/%d.md" % i} for i in range(20)] + [{"file_path": "projects/pi.md"}]
 assert [r["file_path"] for r in bm.ranked(many)][:2] == ["projects/pi.md", "sessions/0.md"]
 assert len(bm.ranked(many)) == 10
+# a first page full of transcripts: read on until notes come
+pages = {1: ([{"file_path": "sessions/%d.md" % i, "title": "t"} for i in range(100)], True),
+         2: ([{"file_path": "projects/spaet.md", "title": "t"}], False)}
+bm.fetch = lambda tool, args: json.dumps({"results": pages[args["page"]][0], "has_more": pages[args["page"]][1]})
+seen = []
+bm.print = lambda *a: seen.append(a[0])
+bm.search("status", False)
+del bm.print
+assert seen[0].startswith("- projects/spaet.md"), seen[:2]
 EOF
 )
 want="projects/pi.md regeln/r.md sessions/a.md lagebild.md chat/x/b.md sessions/a.md lagebild.md chat/x/b.md"
