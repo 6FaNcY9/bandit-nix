@@ -46,7 +46,8 @@
     inherit (config.look) rund;
     meldungen = config.desktop.meldungen == "leiste";
     befehle = {
-      sitzungen = ["${bin}/arbeit" "zeilen" "--json"];
+      # timeout ends the children of a hanging call too; the bar's own limit (Abfrage.qml) reaches only the first process
+      sitzungen = ["${pkgs.coreutils}/bin/timeout" "-k" "1" "14" "${bin}/arbeit" "zeilen" "--json"];
       netz = [(lib.getExe netz)];
       warnungen = [(lib.getExe warnungen)];
       netzWaechter = ["${pkgs.iproute2}/bin/ip" "-o" "monitor" "link" "address" "route"];

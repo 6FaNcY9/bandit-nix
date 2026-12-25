@@ -632,6 +632,7 @@ setz HEAD zustand arbeitet; setz beta-repo zustand fragt
 kitty_zeigt() { local i; for ((i = 0; i < 100; i++)); do ! grep -qxF "kitty --class cockpit tmux attach -t =$1" "$LOG" || return 0; sleep 0.05; done; die "no terminal with $1: $(cat "$LOG")"; }
 taste sitzungen none; kitty_zeigt HEAD
 taste naechste none; kitty_zeigt beta-repo
+CURSESSION=beta-repo taste naechste none; kitty_zeigt beta-repo # tmux names the phone's session: no window here shows it
 HYPR_RC=1 taste sitzungen 'quickshell:sitzungen -> Menü'; kitty_zeigt HEAD
 rc=0; taste menue-zu none 2>/dev/null || rc=$?
 [[ $rc == 2 ]] || die "_taste with another name: $rc"

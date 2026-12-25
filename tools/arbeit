@@ -245,7 +245,7 @@ von() {
 }
 # The tmux client in a window of this desktop → CLIENT<TAB>ADDRESS of the window: the focused one, else a cockpit window.
 # A client of the phone is in none of them. Two windows of one process: nobody knows whose the client is, so neither counts;
-# the window of `zeig` keeps what it shows.
+# the windows of `zeig` and hypr-cockpit keep what they show.
 fensterklient() {
   local pid name p st f addr
   local -A klient=() # process above a client → the client used last
@@ -264,7 +264,7 @@ fensterklient() {
     printf '%s\t%s' "${klient[$p]}" "$addr"
     return 0
   done < <(timeout 2 hyprctl clients -j 2>/dev/null | jq -r '[group_by(.pid)[] | select(length == 1)[0]] | sort_by(.focusHistoryID)[]
-    | select(.class == "cockpit" or (.focusHistoryID == 0 and .class != "claude-zeigt")) | "\(.pid) \(.address)"' 2>/dev/null)
+    | select(.class == "cockpit" or (.focusHistoryID == 0 and (.class | IN("claude-zeigt", "cockpit-log") | not))) | "\(.pid) \(.address)"' 2>/dev/null)
   return 1
 }
 # zeigen NAME [eigner]: bring the owner's terminal to session NAME. A Claude calling arbeit never takes the
@@ -1400,11 +1400,12 @@ vorschau() {
   return 0
 }
 naechste() { # next session that asks or waits, after the current one; wraps
-  local cur list nxt
-  if [[ -n ${ARBEIT_CLIENT:-} ]]; then
-    cur=$(tmux display -p -c "$ARBEIT_CLIENT" '#{session_name}' 2>/dev/null) || cur=""
-  else
+  local cur="" list nxt k=${ARBEIT_CLIENT:-}
+  if [[ -z $k && -n ${TMUX:-} ]]; then
     cur=$(tmux display -p '#{session_name}' 2>/dev/null) || cur=""
+  else # outside tmux: what the window here shows; tmux itself would name the client used last, maybe the phone
+    [[ -n $k ]] || k=$(fensterklient) || k=""
+    [[ -z $k ]] || cur=$(tmux display -p -c "${k%%$'\t'*}" '#{session_name}' 2>/dev/null) || cur=""
   fi
   list=$(zeilen | awk -F'\t' '$1 <= 2 {print $2}' | while read -r n; do tname "$n" && echo; done)
   [[ -n $list ]] || return 0
