@@ -588,6 +588,7 @@ testen_meldungen() {
   sleep 2.5 # the sound is shown for a moment
   pruefe "ohne Meldung kein Knopf in der Leiste" eval '! knopf_da'
   menue_auf
+  # shellcheck disable=SC2034 # used in the eval strings below
   keine=$(stand_foto)
   tasten Escape
   bis menue_weg
@@ -628,6 +629,7 @@ testen_meldungen() {
   # markup stays text: with "<b>" as a tag the place after the word would be empty in both
   local foto
   melde Test fett && bis popup_da && sleep 0.4
+  # shellcheck disable=SC2034 # used in the eval strings below
   foto=$(bild "1810,110 80x40")
   lua 'hl.dsp.global("quickshell:meldungen-zu")'
   pruefe "Super+Umschalt+. schließt alle" popup_weg
