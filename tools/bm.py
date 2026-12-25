@@ -152,14 +152,16 @@ def ranked(results, transcripts_only=False, limit=10):
 
 
 def search(query, transcripts_only):
-    # 100 is the server's page limit. Common words fill whole pages with transcripts: read on, at most 5 pages.
+    # 100 is the server's page limit. Common words fill whole pages with transcripts: read on, at most 3 pages (2 s each).
     results, page, more = [], 0, True
-    while more and page < 5 and len(ranked(results, transcripts_only, 1000)) - (
+    while more and page < 3 and len(ranked(results, transcripts_only, 1000)) - (
             0 if transcripts_only else len(ranked(results, True, 1000))) < 10:
         page += 1
         answer = json.loads(fetch("bm_search", {"query": query, "page": page, "page_size": 100, "output_format": "json"}))
-        results += answer["results"]
-        more = answer.get("has_more", False)
+        known = {r["file_path"] for r in results}
+        new = [r for r in answer["results"] if r["file_path"] not in known]
+        results += new
+        more = answer.get("has_more", False) and bool(new)
     shown = ranked(results, transcripts_only, 30 if transcripts_only else 10)
     if not shown:
         print("Nothing found for %r." % query)

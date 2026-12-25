@@ -84,17 +84,19 @@ run > /dev/null
 [[ $(cat "$v/lagebild.md") != *SENS-ROLE* && $(cat "$v/lagebild.md") != *FIRMA-ROLE* ]] || fail "foreign or sensitive device listed"
 # A long value is wrapped by Basic Memory (plain and quoted); the key after it is still read.
 printf -- '---\ngeraet: lab | Hauptserver | eins,\n  zwei; slayer | Gaming-PC\nstatus: active\n---\n' > "$v/projects/netz.md"
-printf -- '---\nstatus: active\ngeraet: "pi | Netzwerkserver |\n  DNS"\nrepo: r\n---\n' > "$v/projects/netz2.md"
+printf -- '---\nstatus: active\ngeraet: "pi | Netzwerkserver |\n  DNS"\nrepo: r,\n  x; falsch | Rolle\n---\n' > "$v/projects/netz2.md"
 # The same device in a finished note does not win, and is reported.
 printf -- '---\nstatus: done\ngeraet: pi | ALT-ROLLE\n---\n' > "$v/projects/zz-alt.md"
 printf -- '---\nstatus: done\ngeraet: pi | ALT-ROLLE\n---\n' > "$v/projects/aa-alt.md"
+# Right after a note that ends with geraet: a wrapped repo is not a device.
+printf -- '---\nrepo: r,\n  falsch | Rand\n---\n' > "$v/projects/ab-rand.md"
 run 2> "$t/err" > /dev/null
 [ "$(sed -n '/^## Devices/,/^$/p' "$v/lagebild.md")" = "## Devices
 - lab: Hauptserver (eins, zwei), projects/netz
 - pi: Netzwerkserver (DNS), projects/netz2
 - slayer: Gaming-PC, projects/netz" ] || fail "wrapped devices: $(sed -n '/^## Devices/,/^$/p' "$v/lagebild.md")"
 grep -q 'device pi is in two notes' "$t/err" || fail "collision not reported"
-rm -f "$v/projects/zz-alt.md" "$v/projects/aa-alt.md"
+rm -f "$v/projects/zz-alt.md" "$v/projects/aa-alt.md" "$v/projects/ab-rand.md"
 for i in {10..30}; do printf -- '---\ngeraet: d%s | r\n---\n' "$i" > "$v/projects/d$i.md"; done
 run > /dev/null
 [ "$(sed -n '/^## Devices/,/^$/p' "$v/lagebild.md" | grep -c '^- ')" = 12 ] || fail "more than 12 devices"

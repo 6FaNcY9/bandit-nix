@@ -79,18 +79,18 @@ if ! gawk -v today="$(date +%F)" -v full="$tmp2" -v own="${sources[0]%%=*}" '
   BEGINFILE {
     flush()
     np = FILENAME != "/dev/null"; proj = FILENAME; sub(/.*\//, "", proj); sub(/\.md$/, "", proj)
-    sto = store; chg = changed; st = "active"; repo = "-"; dev = ""; fm = sens = 0; open = doing = late = 0
+    sto = store; chg = changed; st = "active"; repo = "-"; dev = ""; fm = sens = ingeraet = 0; open = doing = late = 0
     split("", htitle); split("", ctitle); split("", hwho); split("", hdue); split("", hlate)
   }
   { sub(/\r$/, "") }
+  # Basic Memory wraps long front matter values onto indented lines. Keep the reset above every other rule.
+  fm && /^geraet:/ { dev = $0; sub(/^geraet:[ \t]*/, "", dev); ingeraet = 1; next }
+  fm && ingeraet && /^[ \t]+[^ \t]/ { v = $0; sub(/^[ \t]+/, "", v); dev = dev " " v; next }
+  { ingeraet = 0 }
   FNR == 1 && $0 == "---" { fm = 1; next }
   fm && $0 == "---" { fm = 0; next }
   fm && /^status:/ { v = $0; sub(/^status:[ \t]*/, "", v); gsub(/["\047 \t\r]/, "", v); if (v ~ /^(active|paused|done)$/) st = v; next }
   fm && /^repo:/ { v = $0; sub(/^repo:[ \t]*/, "", v); gsub(/^["\047]|["\047\r]$/, "", v); if (v != "") repo = v; next }
-  # Basic Memory wraps long front matter values onto indented lines.
-  fm && /^geraet:/ { dev = $0; sub(/^geraet:[ \t]*/, "", dev); ingeraet = 1; next }
-  fm && ingeraet && /^[ \t]+[^ \t]/ { v = $0; sub(/^[ \t]+/, "", v); dev = dev " " v; next }
-  { ingeraet = 0 }
   fm && /^sensitive:/ { v = $0; sub(/^sensitive:[ \t]*/, "", v); gsub(/["\047 \t\r]/, "", v); if (tolower(v) == "true") sens = 1; next }
   fm { next }
   sens { next }
