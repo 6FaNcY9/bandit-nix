@@ -200,7 +200,7 @@ def main():
     if store:
         if store not in STORES:
             sys.exit("bm: unknown store %r (main, firma, albert)" % store)
-        globals()["URL"] = STORES[store]
+        globals()["URL"] = os.environ.get("BM_URL") or STORES[store]
     section = take(argv, "--section")
     # Before any command runs: "bm write x --help" must not write.
     if "-h" in argv or "--help" in argv:

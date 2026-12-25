@@ -47,8 +47,9 @@ done
 [[ $(python3 -I bm.py --store firma write projects/x --help <<<"text") == "bm write "* ]] || { echo "FAIL: late --help" >&2; exit 1; }
 [[ $(python3 -I bm.py read --hilfe) == "bm – "* ]] || { echo "FAIL: read --hilfe" >&2; exit 1; }
 
-# test_store_only: "bm --store firma" is the overview (here: closed port), not a traceback
-out=$(python3 -I bm.py --store firma 2>&1 </dev/null) || true
-[[ $out != *Traceback* ]] || { echo "FAIL: $out" >&2; exit 1; }
+# test_store_only: "bm --store firma" is the overview, not a traceback. BM_URL wins over --store
+# (as the help says), so this test reaches the closed port and never the real store.
+out=$(python3 -I bm.py --store firma 2>&1 </dev/null) && { echo "FAIL: exit 0" >&2; exit 1; }
+[[ $out == "bm: cannot reach http://127.0.0.1:1/mcp"* ]] || { echo "FAIL: $out" >&2; exit 1; }
 
 echo ok
