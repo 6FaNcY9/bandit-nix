@@ -19,7 +19,7 @@
 in {
   imports = [
     ./prometheus.nix
-    ./dashboards.nix
+    ./dashboards
     ./alerting.nix
     ./notify.nix
     ./netwatch.nix
