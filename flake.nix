@@ -411,6 +411,13 @@
         inherit (nixpkgs) lib;
       };
 
+      meldungen = import ./ci/meldungen.nix {
+        inherit pkgs;
+        inherit (nixpkgs) lib;
+        bandit = self.nixosConfigurations.bandit-ci;
+        user = repoConfig.workstation.username;
+      };
+
       farben-vm = import ./ci/farben-vm.nix {
         inherit pkgs inputs;
         farbe = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/farbe".source;
