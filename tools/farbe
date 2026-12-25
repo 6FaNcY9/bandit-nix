@@ -84,6 +84,7 @@ aktiviere() {
   g=$(gen "$1") && [[ -x $g/activate ]] || return 1
   timeout "$frist" "$g/activate" --driver-version 1 >"$stand/protokoll" 2>&1 9>&- </dev/null
 }
+# The wallpaper is drawn in the colours of the palette (tools/schreibtisch/hintergrund.py).
 # Kitty, mako and waybar are reloaded by the activation itself. Hyprland and tmux read their files only when told to;
 # neither is restarted.
 nachladen() {
@@ -96,6 +97,9 @@ nachladen() {
   local -x TMUX_TMPDIR=${TMUX_TMPDIR:-$XDG_RUNTIME_DIR}
   if timeout 5 tmux has-session 2>/dev/null; then
     timeout 5 tmux source-file "${XDG_CONFIG_HOME:-$HOME/.config}/tmux/tmux.conf" >/dev/null 2>&1 || true
+  fi
+  if [[ -x $HOME/.local/bin/hintergrund ]]; then
+    timeout 60 "$HOME/.local/bin/hintergrund" neu >/dev/null 2>&1 || true
   fi
 }
 

@@ -46,6 +46,8 @@
     (bind "${mod} + k" ''hl.dsp.focus({ direction = "down" })'' "focus window down")
     (bind "${mod} + l" ''hl.dsp.focus({ direction = "up" })'' "focus window up")
     (bind "${mod} + semicolon" ''hl.dsp.focus({ direction = "right" })'' "focus window right")
+    # the layout "at" has no semicolon without Shift, ö is the key in its place
+    (bind "${mod} + odiaeresis" ''hl.dsp.focus({ direction = "right" })'' "focus window right")
     (bind "${mod} + Left" ''hl.dsp.focus({ direction = "left" })'' "focus window left")
     (bind "${mod} + Down" ''hl.dsp.focus({ direction = "down" })'' "focus window down")
     (bind "${mod} + Up" ''hl.dsp.focus({ direction = "up" })'' "focus window up")
@@ -58,6 +60,7 @@
     (bind "${mod} + SHIFT + k" ''hl.dsp.window.move({ direction = "down", group_aware = true })'' "move window down")
     (bind "${mod} + SHIFT + l" ''hl.dsp.window.move({ direction = "up", group_aware = true })'' "move window up")
     (bind "${mod} + SHIFT + semicolon" ''hl.dsp.window.move({ direction = "right", group_aware = true })'' "move window right")
+    (bind "${mod} + SHIFT + odiaeresis" ''hl.dsp.window.move({ direction = "right", group_aware = true })'' "move window right")
     (bind "${mod} + SHIFT + Left" ''hl.dsp.window.move({ direction = "left", group_aware = true })'' "move window left")
     (bind "${mod} + SHIFT + Down" ''hl.dsp.window.move({ direction = "down", group_aware = true })'' "move window down")
     (bind "${mod} + SHIFT + Up" ''hl.dsp.window.move({ direction = "up", group_aware = true })'' "move window up")
@@ -83,6 +86,23 @@
     (bind "${mod} + a" "hl.dsp.focus({ last = true })" "focus last window")
     (bind "${mod} + g" ''hl.dsp.workspace.toggle_special("scratchpad")'' "toggle scratchpad workspace")
     (bind "${mod} + SHIFT + g" ''hl.dsp.window.move({ workspace = "special:scratchpad" })'' "move window to scratchpad")
+  ];
+
+  # ─── Arrangements per workspace (kacheln.lua): dwm's layouts and main window, i3's tabs and stack ───
+  kachelBindings = [
+    (bind "${mod} + y" "function() kacheln.weiter(1) end" "nächste Anordnung")
+    (bind "${mod} + SHIFT + y" "function() kacheln.weiter(-1) end" "vorige Anordnung")
+    (bind "${mod} + SHIFT + Return" "function() kacheln.nach_vorn() end" "zum Hauptfenster machen")
+    (bindWithOptions "${mod} + plus" "function() kacheln.breiter(0.05) end" {repeating = true;} "Hauptfenster breiter")
+    (bindWithOptions "${mod} + minus" "function() kacheln.breiter(-0.05) end" {repeating = true;} "Hauptfenster schmaler")
+    (bind "${mod} + CTRL + plus" "function() kacheln.hauptzahl(1) end" "ein Hauptfenster mehr")
+    (bind "${mod} + CTRL + minus" "function() kacheln.hauptzahl(-1) end" "ein Hauptfenster weniger")
+    (bind "${mod} + CTRL + g" "function() kacheln.aus_ablage() end" "Fenster aus der Ablage holen")
+  ];
+
+  # ─── The settings (../schreibtisch.nix) in a small terminal window ───
+  menueBindings = [
+    (execBinding "${mod} + comma" "~/.local/bin/einstellungen fenster" "Einstellungen")
   ];
 
   # i3's tabbed containers: Hyprland groups with a tab bar (own menu group "Tabs").
@@ -216,6 +236,7 @@
     (bindWithOptions "k" "hl.dsp.window.resize({ x = 0, y = 10, relative = true })" {repeating = true;} "resize window down")
     (bindWithOptions "l" "hl.dsp.window.resize({ x = 0, y = -10, relative = true })" {repeating = true;} "resize window up")
     (bindWithOptions "semicolon" "hl.dsp.window.resize({ x = 10, y = 0, relative = true })" {repeating = true;} "resize window right")
+    (bindWithOptions "odiaeresis" "hl.dsp.window.resize({ x = 10, y = 0, relative = true })" {repeating = true;} "resize window right")
     (bindWithOptions "Left" "hl.dsp.window.resize({ x = -10, y = 0, relative = true })" {repeating = true;} "resize window left")
     (bindWithOptions "Down" "hl.dsp.window.resize({ x = 0, y = 10, relative = true })" {repeating = true;} "resize window down")
     (bindWithOptions "Up" "hl.dsp.window.resize({ x = 0, y = -10, relative = true })" {repeating = true;} "resize window up")
@@ -228,6 +249,8 @@
   # One source for the keybinds menu: each list belongs to a group, rows are
   # written at build time as "group<TAB>keys<TAB>description".
   menuGroups = [
+    ["Einstellungen" menueBindings]
+    ["Anordnung" kachelBindings]
     ["Fenster" (directionalFocus ++ directionalMove ++ layoutBindings ++ mouseBindings)]
     ["Fenster" (map (b: b // {_args = ["Resize-Modus: ${builtins.head b._args}"] ++ builtins.tail b._args;}) resizeBindings)]
     ["Tabs" tabBindings]
@@ -238,8 +261,8 @@
   ];
   prettyKeys =
     builtins.replaceStrings
-    ["SUPER" "SHIFT" "CTRL" "SPACE" "semicolon" "code:49" "period" "mouse:272" "mouse:273" "mouse_down" "mouse_up" "XF86"]
-    ["Super" "Shift" "Ctrl" "Space" ";" "^ (links der 1)" "." "Maus links" "Maus rechts" "Rad runter" "Rad hoch" ""];
+    ["SUPER" "SHIFT" "CTRL" "SPACE" "semicolon" "odiaeresis" "comma" "plus" "minus" "code:49" "period" "mouse:272" "mouse:273" "mouse_down" "mouse_up" "XF86"]
+    ["Super" "Shift" "Ctrl" "Space" ";" "Ö" "Komma" "Plus" "Minus" "^ (links der 1)" "." "Maus links" "Maus rechts" "Rad runter" "Rad hoch" ""];
   menuRow = group: b: "${group}\t${prettyKeys (builtins.head b._args)}\t${(builtins.elemAt b._args 2).description}\n";
 in {
   home.file.".local/share/keybinds-menu/hyprland.tsv".text =
@@ -250,6 +273,8 @@ in {
       directionalFocus
       ++ directionalMove
       ++ layoutBindings
+      ++ kachelBindings
+      ++ menueBindings
       ++ tabBindings
       ++ appBindings
       ++ systemBindings

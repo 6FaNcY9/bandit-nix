@@ -408,9 +408,14 @@ in {
     ];
   };
 
+  # First the arrangements (the binds call them), last the owner's own settings (tools/schreibtisch/einstellungen.py writes
+  # the file): they win over everything above. pcall: a broken file must not cost the desktop its config.
+  # kacheln.wieder() brings back what every workspace had before a reload.
   # Cockpit (hypr-cockpit): a reload (nh os switch) drops the runtime workspace rules; workspaces with a
   # state file get their master layout back while the config loads, so the Cockpit stays as it was.
   wayland.windowManager.hyprland.extraConfig = ''
+    dofile("${./kacheln.lua}")
+    kacheln.wieder()
     do
       local dir = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/hypr-cockpit/"
       for id = 1, 10 do
@@ -421,5 +426,6 @@ in {
         end
       end
     end
+    pcall(dofile, (os.getenv("XDG_STATE_HOME") or (os.getenv("HOME") .. "/.local/state")) .. "/desktop/hypr.lua")
   '';
 }

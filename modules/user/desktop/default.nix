@@ -18,6 +18,7 @@
     ./minecraft-keys.nix
     ./keybinds-menu.nix
     ./palette.nix
+    ./schreibtisch.nix
     ./obsidian.nix
     ./discord.nix
     ./phone-link.nix

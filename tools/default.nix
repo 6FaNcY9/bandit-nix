@@ -3,7 +3,23 @@
 {
   pkgs,
   rofi ? pkgs.rofi,
-}: {
+}: let
+  # The settings and the wallpapers of the desktop: Python files with one entry (tools/schreibtisch/einstieg.py).
+  schreibtisch = pkgs.runCommandLocal "schreibtisch" {} ''
+    mkdir "$out"
+    cp ${./schreibtisch}/*.py "$out"
+    cp ${../themes/free-net.svg} "$out/free-net.svg"
+    ${pkgs.python3}/bin/python3 -m compileall -q --invalidation-mode unchecked-hash "$out"
+  '';
+  schreibtischTool = name:
+    pkgs.writeShellApplication {
+      inherit name;
+      runtimeInputs = [pkgs.resvg pkgs.imagemagick pkgs.foot];
+      text = ''exec ${pkgs.python3}/bin/python3 ${schreibtisch}/einstieg.py ${name} "$@"'';
+    };
+in {
+  einstellungen = schreibtischTool "einstellungen";
+  hintergrund = schreibtischTool "hintergrund";
   lage = pkgs.writers.writePython3Bin "lage" {flakeIgnore = ["E501"];} (builtins.readFile ./lage.py);
   pult = pkgs.writers.writePython3Bin "pult" {flakeIgnore = ["E501"];} (builtins.readFile ./pult.py);
   wie = pkgs.writers.writePython3Bin "wie" {flakeIgnore = ["E501"];} (builtins.readFile ./wie.py);

@@ -8,6 +8,8 @@ liefern | liefert die wartenden Skripte aus (Laptop, Lab, Deploy) | deploy ausli
 arbeit | startet eine Claude-Sitzung pro Projekt, mit Namen in tmux | arbeit sitzung claude projekt tmux head auftrag delegieren liste einreihen resume | arbeit bandit-nix "Prüfe den Flake-Check" | hm | ok
 arbeit-messen | misst, wie lange deine Claude-Sitzungen auf dich warten, als Bericht | messen messung zahlen statistik warten sitzung claude bericht tasten | arbeit-messen --name heute --tage 1 | hm | ok
 farbe | wechselt die Farben vom ganzen Desktop | farbe farben palette thema dunkel hell gruvbox dracula catppuccin bernstein nachtblau papier aussehen | farbe papier | hm | ok
+einstellungen | ändert Fenster, Maus, Tasten, Aussehen und Sperrzeiten, sofort | einstellungen settings fenster lücke rahmen ecken maus touchpad tastatur schrift sperren | einstellungen setze fenster.luecke 8 | hm | ok
+hintergrund | wechselt das Hintergrundbild in deinen Farben | hintergrund wallpaper bild muster labyrinth platine höhenlinien | hintergrund regel110 | hm | ok
 aufraeumen | räumt lose Dateien aus ~ nach ~/Eingang, mit Rückweg | aufräumen home ordner dateien ordnung eingang zurück | aufraeumen | hm | ok
 wt | Branch-Ordner (Worktrees) anlegen, zeigen, aufräumen | git branch worktree ordner aufräumen sweep | wt new mein-thema | hm | ok
 mc | Minecraft auf dem Lab an- und ausschalten | minecraft spiel server welt backup an aus | mc status | hm | ok
