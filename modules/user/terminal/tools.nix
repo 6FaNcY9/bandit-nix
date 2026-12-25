@@ -45,7 +45,7 @@ in {
           set -g status-left-length 40
           set -g status-left "#S #(git -C #{q:pane_current_path} branch --show-current 2>/dev/null) "
           set -g status-right-length 120
-          set -g status-right "#(~/.local/bin/arbeit zeile --tmux 2>/dev/null)Alt+s Sitzungen · Alt+0 HEAD · Super+h alle Tasten · %H:%M "
+          set -g status-right "#(~/.local/bin/arbeit zeile --tmux 2>/dev/null)Alt+m Menü · Alt+s Sitzungen · Alt+0 HEAD · %H:%M "
           # divider line over the full width, no arrows marking the active pane
           set -g pane-border-indicators off
           # plain line on top of each pane; Claude's HUD sits in Claude's own status row (owner 2026-12-17)

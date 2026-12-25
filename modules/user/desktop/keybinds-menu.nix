@@ -13,10 +13,11 @@
   importantRows = [
     ["Wichtig" "Super+H / F1" "Alle Tasten (dieses Menü)"]
     ["Wichtig" "Super+Return" "Terminal"]
-    ["Wichtig" "Super+C" "Cockpit: Claude, lage, Shell"]
-    ["Wichtig" "Super+Strg+C" "Cockpit für ein Projekt wählen"]
+    ["Wichtig" "Super+C" "HEAD: du redest, HEAD verteilt"]
+    ["Wichtig" "Super+Strg+C" "Sitzung wählen"]
     ["Wichtig" "cockpit ORDNER" "Cockpit im Ordner (im Terminal tippen)"]
     ["Wichtig" "Super+W" "Werkbank für ein Projekt"]
+    ["Wichtig" "Alt+M" "tmux: Menü mit allen tmux-Tasten"]
     ["Wichtig" "Alt+H / J / K / L" "tmux: Teil wechseln (wie vim)"]
     ["Wichtig" "Alt+← / Alt+→" "tmux: Fenster/Projekt wechseln"]
     ["Wichtig" "Alt+T" "tmux: neues Fenster"]
@@ -24,6 +25,11 @@
   ];
   # Static rows for tmux, the browser and IntelliJ (their defaults or tools.nix), as [group keys desc].
   staticRows = [
+    ["tmux" "Alt+M" "Menü mit allen tmux-Tasten"]
+    ["tmux" "Alt+S" "Sitzung wählen"]
+    ["tmux" "Alt+0" "HEAD"]
+    ["tmux" "Alt+N" "Nächste Sitzung, die wartet"]
+    ["tmux" "Alt+Z" "Zurück zur letzten Sitzung"]
     ["tmux" "Alt+T" "Neues Fenster"]
     ["tmux" "Alt+W" "Fenster schließen"]
     ["tmux" "Alt+← / Alt+→" "Fenster wechseln"]
