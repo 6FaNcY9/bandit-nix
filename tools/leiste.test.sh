@@ -115,4 +115,28 @@ ist "$(SYS="a.service b.service" USR=c.service PLATTE=92 DNS=off warn)" '{"fehle
 ist "$(USR=kaputt DNS=none warn)" '{"fehler":null,"platte":41,"dns":""}'
 ist "$(DNS=kaputt warn)" '{"fehler":0,"platte":41,"dns":""}'
 
+# closing from the bar: the "j" goes to arbeit with the name as one argument; a refusal is told, in stream mode without its text
+stub arbeit <<'EOS'
+#!/usr/bin/env bash
+read -r ans; printf '%s|' "$ans" "$@" >"$RUF"
+[[ -z ${NEIN:-} ]] || { echo "arbeit: keine Sitzung »$2«" >&2; exit 2; }
+echo "Geschlossen: $2"
+EOS
+stub notify-send <<'EOS'
+#!/usr/bin/env bash
+printf '%s|' "$@" >"$MELDUNG"
+EOS
+stub waybar-stream <<'EOS'
+#!/usr/bin/env bash
+exit "${STREAM:-1}"
+EOS
+export RUF=$t/ruf MELDUNG=$t/meldung
+zu() { rm -f "$MELDUNG"; bash "$here/leiste-zu.sh" "$t/stub/arbeit" "$t/stub/waybar-stream" "$1"; cat "$MELDUNG" 2>/dev/null || true; }
+ist "$(zu "un'fug \$(x) y")" ""
+ist "$(cat "$RUF")" "j|zu|un'fug \$(x) y|"
+ist "$(NEIN=1 zu laden/kasse)" '-a|arbeit|--|Sitzung nicht geschlossen|keine Sitzung »laden/kasse«|'
+for x in 0 2 127; do # on, or nobody can tell
+  ist "$(NEIN=1 STREAM=$x zu laden/kasse)" '-a|arbeit|--|Sitzung nicht geschlossen|Grund: im Terminal »arbeit zu« aufrufen|'
+done
+
 echo ok

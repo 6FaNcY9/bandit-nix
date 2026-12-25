@@ -28,6 +28,11 @@
     runtimeInputs = [pkgs.glib pkgs.gnugrep pkgs.util-linux];
     text = builtins.readFile ../../../../tools/leiste-vpn.sh;
   };
+  zu = pkgs.writeShellApplication {
+    name = "leiste-zu";
+    runtimeInputs = [pkgs.libnotify];
+    text = builtins.readFile ../../../../tools/leiste-zu.sh;
+  };
   # C.UTF-8: the states stay English and the names whole. It never asks for a password (that needs --ask).
   nmcli = ["${pkgs.coreutils}/bin/env" "LC_ALL=C.UTF-8" "${pkgs.networkmanager}/bin/nmcli"];
   ruhe = lib.getExe config.desktop.ruhe;
@@ -58,9 +63,7 @@
       vpnAus = nmcli ++ ["connection" "down" "uuid"];
       hin = ["${bin}/arbeit" "hin"];
       head = ["${bin}/arbeit" "head"];
-      # The menu has asked: the "j" is the owner's. The same `arbeit zu` as anywhere, without --ja: it refuses under a Claude and with
-      # a CLAUDECODE in the bar's own environment. The name is an argument of its own.
-      zu = ["${pkgs.runtimeShell}" "-c" "echo j | \"$0\" zu \"$1\"" "${bin}/arbeit"];
+      zu = [(lib.getExe zu) "${bin}/arbeit" "${bin}/waybar-stream"]; # and the name, an argument of its own
       zielKopieren = ["${bin}/waybar-target" "copy" "target"];
       vpnKopieren = ["${bin}/waybar-target" "copy" "vpn"];
       lanKopieren = [(lib.getExe netz) "kopieren" "lan"];

@@ -57,7 +57,7 @@ in {
   test-leiste =
     scriptTest "leiste" (pkgs.lib.fileset.toSource {
       root = ../.;
-      fileset = pkgs.lib.fileset.unions [../modules/user/desktop/leiste ../tools/leiste.test.sh ../tools/leiste-netz.sh ../tools/leiste-ruhe.sh ../tools/leiste-vpn.sh ../tools/leiste-warnungen.sh];
+      fileset = pkgs.lib.fileset.unions [../modules/user/desktop/leiste ../tools/leiste.test.sh ../tools/leiste-netz.sh ../tools/leiste-ruhe.sh ../tools/leiste-vpn.sh ../tools/leiste-warnungen.sh ../tools/leiste-zu.sh];
     }) ''
       bash tools/leiste.test.sh
       cd modules/user/desktop/leiste
