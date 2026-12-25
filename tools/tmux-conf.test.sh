@@ -25,6 +25,10 @@ grep -qE 'M-z +switch-client -l' <<<"$with"
 for k in M-t M-w M-Left M-Right M-Enter M-d M-o M-h M-j M-k M-l; do
   grep -qE "bind-key +-T root +$k " <<<"$with" || { echo "FAIL: old key $k gone"; exit 1; }
 done
+# the window title is the session name: the desktop bar finds a session by it
+titel=$(tmux -L arbeit-test -f "$conf" start-server \; show-options -g; tmux -L arbeit-test kill-server 2>/dev/null || true)
+grep -qx 'set-titles on' <<<"$titel"
+grep -qxE 'set-titles-string "?#S"?' <<<"$titel"
 # without arbeit (server tmux): loads, no arbeit keys
 without=$(keys "$t/ohne")
 grep -qE 'bind-key +-T root +M-t ' <<<"$without"
