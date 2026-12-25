@@ -46,6 +46,10 @@ in {
     };
   };
 
+  # SearXNG logs the full address of every failed engine request, search terms included, and has no
+  # setting against it. Lines with an address never reach the journal; the ErrorContext lines stay.
+  systemd.services.searx.serviceConfig.LogFilterPatterns = "~https?://";
+
   systemd.services.searx-seed = {
     description = "Generate the SearXNG secret key once on this host";
     before = ["searx-init.service" "searx.service"];

@@ -30,6 +30,7 @@ in {
       ./services/musik
       ./services/musik-suche
       ./services/searxng
+      ./services/bsearch-web
       ./services/lagebericht
       ./services/labdash
       ./services/platz

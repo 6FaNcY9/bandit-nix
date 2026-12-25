@@ -55,6 +55,7 @@ still succeeds; restart it after the console is ready.
 | https://bandit-lab.tail7facc9.ts.net:8445 | mcbots dashboard | mcbots | `mcbots-https` (bandit-craft), per-port serve, not a Service |
 | https://bandit-lab.tail7facc9.ts.net:8446 | mcbots worker API | mcbots | `mcbots-https` (bandit-craft), per-port serve, not a Service |
 | https://bandit-lab.tail7facc9.ts.net:8447 | ntfy | 127.0.0.1:2586 | `ntfy-https`, per-port serve, not a Service |
+| https://bandit-lab.tail7facc9.ts.net:8448 | Search page, owner devices only (address list in `services/bsearch-web`) | 127.0.0.1:8899 | `bsearch-web-https`, per-port serve, not a Service |
 
 ## Add a service
 
