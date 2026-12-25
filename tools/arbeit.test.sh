@@ -286,6 +286,18 @@ a _lauf HEAD
 mapfile -d '' args <"$LOG.claude-args"
 [[ "${args[*]}" == "--agent head --name HEAD --permission-mode auto" ]] || die "head args: ${args[*]}"
 grep -qx ARBEIT_NAME=HEAD "$LOG.claude-env"
+# head_continues: Claude closed (zustand zu) + idle shell → restarted once in the same pane, with --continue
+[[ $(claim HEAD zustand) == zu ]] || die "head zustand: $(claim HEAD zustand)"
+PANECMD=vim a head >/dev/null
+calls | grep -q '^respawn-pane' && die "respawn over a running program"
+PANECMD=zsh a head >/dev/null
+PANECMD=zsh a head >/dev/null
+[[ $(calls | grep -c '^respawn-pane .*_lauf HEAD') == 1 && $(claim HEAD zustand) == wartet ]] || die "head respawn: $(calls)"
+mkdir -p "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}"
+touch "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}/x.jsonl"
+a _lauf HEAD
+mapfile -d '' -t args <"$LOG.claude-args"
+[[ "${args[*]}" == "--agent head --name HEAD --permission-mode auto --continue" ]] || die "head continue args: ${args[*]}"
 
 # sag_wartet_types_once: literal keys into the exact pane, then Enter; the chat note too
 reset

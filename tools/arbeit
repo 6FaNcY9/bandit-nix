@@ -206,6 +206,8 @@ lauf() {
   done
   if [[ $art == head ]]; then
     set -- --agent head --name "$name" --permission-mode auto "${args[@]}"
+    # Only HEAD works in ~, so the newest conversation there is HEAD's: go on with it. None yet: start fresh.
+    compgen -G "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}/*.jsonl" >/dev/null && set -- "$@" --continue
   else
     set -- --name "$name" --permission-mode auto --model opus "${args[@]}"
   fi
@@ -367,6 +369,16 @@ kopf() {
   exec 9>"$state/lock"
   flock -w 10 9 || die "Sperre seit 10 s belegt – anderes arbeit läuft"
   if has HEAD; then
+    # Claude was closed and only an idle shell is left in its pane: start Claude there again
+    local f pane
+    f=$(datei HEAD)
+    if [[ -f $f.json && $(feld "$f" zustand) == zu ]]; then
+      pane=$(feld "$f" pane)
+      if [[ $pane =~ ^%[0-9]+$ && $(tmux display -p -t "$pane" '#{pane_current_command}' 2>/dev/null) =~ ^(zsh|bash)$ ]]; then
+        jq --argjson t "$(now)" '.zustand = "wartet" | .zustand_seit = $t' "$f.json" >"$f.json.tmp" && mv -- "$f.json.tmp" "$f.json"
+        tmux respawn-pane -k -c "$HOME" -t "$pane" -- "$self" _lauf HEAD 9>&-
+      fi
+    fi
     exec 9>&-
     zeigen HEAD
     return 0
