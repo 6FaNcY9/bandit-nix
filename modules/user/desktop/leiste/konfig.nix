@@ -3,9 +3,10 @@
 # rund: corner radius in px (config.look.rund).
 # farbe: base16 slot name -> "#rrggbb"; focus: the slot of the accent (lib/repository.nix lookRoles).
 # befehle: name -> argv; hin, zu, lichtSetzen, vpnAn and vpnAus get one more argument (session name, "55%", UUID).
-#   data (one JSON line on stdout): sitzungen, netz, warnungen; vpnListe prints nmcli lines (logik.js vpnLesen)
+#   data (one JSON line on stdout): sitzungen, netz, arbeit, warnungen; vpnListe prints nmcli lines (logik.js vpnLesen)
 #   run on, one line per change: netzWaechter vpnWaechter
 #   actions: hin zu head zielKopieren vpnKopieren streamAus fehlerZeigen ruheAn ruheAus fensterSuche tonMehr lichtSetzen
+#     anordnungVor anordnungZurueck gitZeigen (gets the folder) portsZeigen
 #     lanKopieren tailscaleKopieren bluetoothMehr wlanMehr kalenderMehr vpnAn vpnAus sperren schlafen neustart aus abmelden
 # meldungen: the shell is the notification service; false: mako is.
 # pfade: a leading ~ and $VAR are expanded by Konfig.qml.
@@ -33,6 +34,13 @@
     akzent = farbe focus;
     achtung = farbe "base0A";
     fehler = farbe "base08";
+    # what a word in the right half is about
+    bedeutung = {
+      netz = farbe "base0D";
+      ziel = farbe "base0E";
+      git = farbe "base0C";
+      gut = farbe "base0B";
+    };
     # one fixed colour per workspace, in turn; never red or yellow, those mean error and attention
     flaechen = map farbe ["base09" "base0B" "base0C" "base0D" "base0E"];
   };
@@ -43,6 +51,8 @@
       ziel = "~/src/sec/.pentest-session";
       sitzungen = "~/.local/state/arbeit/sitzungen";
       claude = "~/.claude/sessions";
+      kacheln = "$XDG_RUNTIME_DIR/kacheln.json"; # hyprland/kacheln.lua
+      eigene = "~/.config/desktop/einstellungen.json"; # tools/schreibtisch
       streamAuto = "$XDG_RUNTIME_DIR/bar-stream-auto";
       streamManuell = "$XDG_RUNTIME_DIR/bar-stream-manual";
       ruhe = "$XDG_RUNTIME_DIR/bar-ruhe";

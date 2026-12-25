@@ -61,13 +61,18 @@
     befehle =
       {
         vpnWaechter = ["bash" "${../../tools/leiste-vpn.sh}"];
+        anordnungVor = ["hyprctl" "eval" "kacheln.weiter(1)"];
+        anordnungZurueck = ["hyprctl" "eval" "kacheln.weiter(-1)"];
         ruheAn = ["bash" "${../../tools/leiste-ruhe.sh}" "an"];
         ruheAus = ["bash" "${../../tools/leiste-ruhe.sh}" "aus"];
       }
       // lib.genAttrs [
         "sitzungen"
         "netz"
+        "arbeit"
         "warnungen"
+        "gitZeigen"
+        "portsZeigen"
         "netzWaechter"
         "vpnListe"
         "vpnAn"
@@ -114,6 +119,7 @@ in
           PROBE_AKKU=${./akku.py}
           PROBE_FUNK=${./funk.py}
           PROBE_MAUS=${./maus.py}
+          PROBE_KACHELN=${../../modules/user/desktop/hyprland/kacheln.lua}
           PROBE_ARBEIT=${../../tools/arbeit}
           PROBE_TMUX=${../../modules/shared/tmux.conf}
         PROBE_DBUS=${dbus}/share/dbus-1/session.conf

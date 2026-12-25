@@ -20,6 +20,8 @@ Singleton {
     readonly property color achtung: daten.farben.achtung
     readonly property color fehler: daten.farben.fehler
     readonly property var flaechen: daten.farben.flaechen
+    // name -> colour: netz, ziel, git, gut (it runs)
+    readonly property var bedeutung: daten.farben.bedeutung
     readonly property int rund: daten.rund
     readonly property string schrift: daten.schrift
     readonly property real schriftPt: daten.schriftPt

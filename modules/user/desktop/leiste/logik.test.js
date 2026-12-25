@@ -6,7 +6,7 @@ const path = require("node:path");
 
 // ".pragma library" is QML, not JavaScript
 const quelle = fs.readFileSync(path.join(__dirname, "logik.js"), "utf8").replace(/^\.pragma library/, "");
-const L = new Function(quelle + "; return {kalenderTag, kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGezeigt, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsReihe, sitzungsZiel, menueBei, menueHinweis};")();
+const L = new Function(quelle + "; return {kalenderTag, kurz, breite, summe, fensterName, fensterListe, fensterZeile, zeilen, anordnung, ANORDNUNGEN, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGezeigt, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsReihe, sitzungsZiel, menueBei, menueHinweis};")();
 
 const CH = 16 * 4 / 3 * 0.62; // 0xProto at 16 pt
 const sitzung = (name, zustand, seit = 0, mehr = {}) => ({name, tmux: name, zustand, seit, art: name === "HEAD" ? "head" : "projekt", wild: false, sid: "s-" + name, ...mehr});
@@ -14,7 +14,7 @@ const fenster = (adr, name, flaeche, aktiv = false, zeichen = "") => ({adr, name
 const alltag = {
     sitzungen: [sitzung("aiia", "wartet")], stream: false, streamManuell: false, verborgen: false, ziel: "", vpn: "", netz: true, kopiert: "",
     mikro: false, bild: false, stumm: false, ton: 45, tonZeigen: false, dns: "ok", platte: 41, fehler: 0, hitze: 54, ki: 62, cpu: 12, ram: 41,
-    akku: 78, laedt: false, jetzt: new Date(2026, 11, 24, 14, 32)
+    akku: 78, laedt: false, lan: "", git: null, ports: [], bau: null, eigene: {}, jetzt: new Date(2026, 11, 24, 14, 32)
 };
 const einsatz = {...alltag, ziel: "192.0.2.42", vpn: "198.51.100.7"};
 const zeile = z => L.rechteZeile({...alltag, ...z});
@@ -106,6 +106,63 @@ test("width: a sign counts, short names need no cut, no room at all keeps the ac
     assert.deepEqual(k[2].mitte, ["zu", "b"]);
     assert.deepEqual(L.fensterZeile(l, 10, CH).map(x => x.id), ["n1", "fb", "plus"]);
     assert.deepEqual(L.fensterZeile([], 1000, CH), []);
+});
+
+const arbeit = {
+    lan: "lan-adresse", git: {ordner: "/home/x/laden", zweig: "kasse", geaendert: 3, vor: 1, nach: 0}, bau: 250,
+    ports: [{port: 4444, offen: true}, {port: 3000, offen: false}]
+};
+
+test("address, git, ports, build", () => {
+    const nur = (z, ...ids) => zeile({...arbeit, ...z}).filter(k => ids.includes(k.id)).map(text);
+    const neue = ["ziel", "vpn", "lan", "ports", "git", "bau"];
+    assert.deepEqual(nur({}, ...neue), ["LAN lan-adresse", "Ports 4444 (3000)", "git kasse ±3 ↑1", "● Bau 4 min"]);
+    // the address others reach: the VPN's when there is one
+    assert.deepEqual(nur({ziel: einsatz.ziel}, "ziel", "vpn", "lan"), ["Ziel " + einsatz.ziel, "LAN lan-adresse"]);
+    assert.deepEqual(nur({vpn: einsatz.vpn}, "vpn", "lan"), ["VPN " + einsatz.vpn]);
+    assert.deepEqual(nur({ports: [1, 2, 3, 4, 5].map(port => ({port, offen: true}))}, "ports"), ["Ports 1 2 3 +2"]);
+    assert.deepEqual(nur({git: {ordner: "", zweig: "ein-sehr-langer-zweig", geaendert: 0, vor: 0, nach: 2}}, "git"), ["git ein-sehr-langer… ↓2"]);
+    for (const [s, wort] of [[5, "5 s"], [60, "1 min"], [3700, "1 h 1 min"]])
+        assert.deepEqual(nur({bau: s}, "bau"), ["● Bau " + wort]);
+    assert.deepEqual(finde(arbeit, "git").klick, ["befehl", "gitZeigen", "/home/x/laden"]);
+});
+
+test("stream mode: no address, branch, folder or port", () => {
+    const k = zeile({...arbeit, verborgen: true});
+    assert.doesNotMatch(JSON.stringify(k), /lan-adresse|kasse|laden|4444|3000/);
+    assert.equal(text(k.find(x => x.id === "lan")), "LAN verborgen");
+});
+
+test("the owner's settings switch buttons off, warnings stay", () => {
+    const eigene = Object.fromEntries(["adresse", "ports", "git", "bau", "last", "ki"].map(n => ["leiste." + n, false]));
+    assert.deepEqual(texte({...arbeit, sitzungen: [], eigene}), ["Akku 78%", "Do 24.12. 14:32", "Menü"]);
+    assert.deepEqual(texte({...arbeit, sitzungen: [], eigene, cpu: 90, ki: 90}).slice(0, 2), ["▲ KI 90%", "▲ CPU 90%"]);
+});
+
+test("arrangement: the sign of the workspace in front, the same signs as kacheln.lua", () => {
+    const stand = {standard: "auto", flaechen: {"3": "haupt", "4": "quatsch"}};
+    assert.deepEqual([1, 3, 4].map(n => L.anordnung(stand, n)), ["auto", "haupt", ""]);
+    assert.equal(L.anordnung({}, 1), "");
+    const k = L.zeilen([], [], 1000, CH, "haupt").links;
+    assert.deepEqual([k.length, k[0].wert, k[0].klick, k[0].mitte], [1, "[]=", ["befehl", "anordnungVor"], ["befehl", "anordnungZurueck"]]);
+    assert.deepEqual(L.zeilen([], [], 1000, CH, "").links, []);
+    const lua = fs.readFileSync(path.join(__dirname, "../hyprland/kacheln.lua"), "utf8");
+    const dort = Object.fromEntries([...lua.matchAll(/name = "(\w+)".*zeichen = "([^"]*)"/g)].map(m => [m[1], m[2].replace("\\\\", "\\")]));
+    assert.deepEqual({...L.ANORDNUNGEN}, dort);
+});
+
+test("little room: what is only good to know leaves first, the windows stay readable", () => {
+    const l = n => Array.from({length: n}, (_, i) => fenster("w" + i, "ABCDEFGHIJKLMNOP", 1 + Math.floor(i / 2), i === 0));
+    const bei = (n, platz, z = {}) => L.zeilen(l(n), zeile({...arbeit, ...z}), platz, CH, "auto");
+    const ids = r => r.rechts.map(k => k.id).join(" ");
+    assert.equal(ids(bei(2, 2256)), "sitzung lan ports git bau ki cpu ram akku uhr menue");
+    assert.equal(ids(bei(12, 2256)), "sitzung bau ki akku uhr menue");
+    assert.ok(ids(bei(12, 1280, {ziel: einsatz.ziel})).includes("ziel lan")); // in an engagement the address stays
+    for (const [n, platz] of [[2, 2256], [6, 2256], [12, 2256], [8, 1920]]) {
+        const r = bei(n, platz);
+        assert.ok(L.RAND + L.summe(r.links, CH) + L.summe(r.rechts, CH) <= platz, n + " windows in " + platz);
+        assert.equal(r.links.filter(k => k.id.startsWith("f")).length, n);
+    }
 });
 
 test("session button", () => {

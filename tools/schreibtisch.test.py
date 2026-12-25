@@ -220,7 +220,7 @@ class Oberflaeche(Fall):
     def test_klick(self):
         o = e.Oberflaeche(e.Werte())
         self.text(o, 84, 26)
-        o.taste(("klick", 3, 2))
+        o.taste(("klick", 3, 3))
         self.assertEqual(o.bereiche[o.bereich], "maus")
         self.text(o, 84, 26)
         o.taste(("klick", 40, 1))

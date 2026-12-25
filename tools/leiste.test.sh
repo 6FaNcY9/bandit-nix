@@ -139,4 +139,72 @@ for x in 0 2 127; do # on, or nobody can tell
   ist "$(NEIN=1 STREAM=$x zu laden/kasse)" '-a|arbeit|--|Sitzung nicht geschlossen|Grund: im Terminal »arbeit zu« aufrufen|'
 done
 
+# work: hyprctl, tmux, ps, ss and pgrep are stand-ins, git is the real one in an invented folder
+mkdir -p "$t/arbeit"
+cp "$t/stub/"* "$t/arbeit/"
+astub() { cat >"$t/arbeit/$1"; chmod +x "$t/arbeit/$1"; }
+astub hyprctl <<'EOS'
+#!/usr/bin/env bash
+[[ $* == "activewindow -j" ]] && printf '{"class":"%s","pid":70,"title":"%s"}' "${KLASSE:-kitty}" "${TITEL:-zsh}"
+EOS
+astub tmux <<'EOS'
+#!/usr/bin/env bash
+case "$*" in
+has-session*"=laden/kasse") exit 0 ;;
+display-message*"=laden/kasse:"*) echo "$DORT" ;;
+*) exit 1 ;;
+esac
+EOS
+astub pgrep <<'EOS'
+#!/usr/bin/env bash
+[[ $* == "-o -P 70" ]] && echo "$HIER"
+EOS
+astub ps <<'EOS'
+#!/usr/bin/env bash
+if [[ $* == *tpgid* ]]; then echo " $HIER"; else printf '%s\n' "${PROZESSE:-1 ? 9 init init}"; fi
+EOS
+astub ss <<'EOS'
+#!/usr/bin/env bash
+printf '%s\n' "${LAUSCHER:-}"
+EOS
+arbeit() { HOME=$t/heim PATH=$t/arbeit:$PATH bash "$here/leiste-arbeit.sh"; }
+g() { git -c user.name=x -c user.email=x -c commit.gpgsign=false -C "$1" "${@:2}" >/dev/null 2>&1; }
+repo() { mkdir -p "$1" && g "$1" init -b "$2" && echo a >"$1/a" && g "$1" add a && g "$1" commit -m a; }
+(cd "$t" && exec sleep 60) & # a program whose folder is no repository
+HIER=$!
+export HIER DORT=$t/heim/src/laden
+repo "$DORT" kasse
+ist "$(TITEL=laden/kasse arbeit | jq -c .git)" "{\"ordner\":\"$DORT\",\"zweig\":\"kasse\",\"geaendert\":0,\"vor\":0,\"nach\":0}"
+echo b >"$DORT/b"; echo c >"$DORT/a"
+ist "$(TITEL=laden/kasse arbeit | jq -c .git.geaendert)" 2
+g "$DORT" clone -b kasse . "$t/heim/src/klon"
+echo d >"$t/heim/src/klon/d"; g "$t/heim/src/klon" add d; g "$t/heim/src/klon" commit -m d
+ist "$(DORT=$t/heim/src/klon TITEL=laden/kasse arbeit | jq -c '[.git.vor, .git.nach]')" "[1,0]"
+(cd "$DORT" && exec sleep 60) &
+vorn=$!
+sleep 0.2
+ist "$(HIER=$vorn arbeit | jq -r .git.zweig)" kasse # without tmux: the folder of the program in front
+ist "$(HIER=$vorn KLASSE=firefox arbeit | jq -c .git)" null
+ist "$(arbeit | jq -c .git)" null
+kill "$vorn" "$HIER"
+# an engagement stays unread
+for x in src/sec/live/a pentest pentest/b; do
+  repo "$t/heim/$x" geheim
+  ist "$(DORT=$t/heim/$x TITEL=laden/kasse arbeit | jq -c .git)" null
+done
+ln -s "$t/heim/pentest/b" "$t/heim/src/link"
+ist "$(DORT=$t/heim/src/link TITEL=laden/kasse arbeit | jq -c .git)" null
+mv "$t/heim/pentest" "$t/heim/anderswo"; ln -s "$t/heim/anderswo" "$t/heim/pentest"
+ist "$(DORT=$t/heim/anderswo/b TITEL=laden/kasse arbeit | jq -c .git)" null
+repo "$t/heim/pentestlab" frei
+ist "$(DORT=$t/heim/pentestlab TITEL=laden/kasse arbeit | jq -r .git.zweig)" frei
+ist "$(KLASSE=firefox arbeit)" '{"git":null,"ports":[],"bau":null}'
+P=$'10 pts/1 50 python3 python3 -m x\n11 pts/2 9 nc nc -l\n12 ? 900 kdeconnectd kdeconnectd\n13 pts/3 80 claude claude\n14 pts/4 7 node node dev'
+P+=$'\n15 pts/5 125 nix nix build .#x\n16 pts/5 600 nix nix-shell -p x\n17 ? 30 make make -j4'
+S=$'tcp LISTEN 0 5 127.0.0.1:3000 *:* users:(("node",pid=14,fd=3))\ntcp LISTEN 0 5 *:8000 *:* users:(("python3",pid=10,fd=3))'
+S+=$'\ntcp LISTEN 0 1 *:4444 *:* users:(("nc",pid=11,fd=3))\ntcp LISTEN 0 1 [::1]:4444 *:* users:(("nc",pid=11,fd=4))\ntcp LISTEN 0 1 *:1716 *:* users:(("kdeconnectd",pid=12,fd=4))'
+S+=$'\ntcp LISTEN 0 1 127.0.0.1:9 *:* users:(("claude",pid=13,fd=4))\ntcp LISTEN 0 128 *:22 *:*'
+ist "$(KLASSE=firefox PROZESSE=$P LAUSCHER=$S arbeit)" \
+  '{"git":null,"ports":[{"port":4444,"offen":true},{"port":8000,"offen":true},{"port":3000,"offen":false}],"bau":125}'
+
 echo ok

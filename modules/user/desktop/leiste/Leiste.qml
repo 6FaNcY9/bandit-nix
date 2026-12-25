@@ -30,6 +30,8 @@ PanelWindow { // qmllint disable uncreatable-type
         font.pointSize: Konfig.schriftPt
     }
 
+    readonly property var zeilen: Logik.zeilen(JSON.parse(Daten.fenster), JSON.parse(Daten.rechts), width, mass.advanceWidth, Daten.anordnung)
+
     MouseArea { // under the buttons: a click beside them closes the menu
         anchors.fill: parent
         onClicked: Daten.menueOffen = false
@@ -41,13 +43,13 @@ PanelWindow { // qmllint disable uncreatable-type
         height: parent.height
         clip: true
         zeichenBreite: rechts.zeichenBreite
-        json: JSON.stringify(Logik.fensterZeile(JSON.parse(Daten.fenster), width, zeichenBreite))
+        json: JSON.stringify(leiste.zeilen.links)
     }
     Reihe {
         id: rechts
         anchors.right: parent.right
         height: parent.height
         zeichenBreite: mass.advanceWidth
-        json: Daten.rechts
+        json: JSON.stringify(leiste.zeilen.rechts)
     }
 }

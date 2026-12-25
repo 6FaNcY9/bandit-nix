@@ -13,6 +13,7 @@ Item {
     readonly property color flaechenFarbe: Konfig.flaechenFarbe(knopfDaten.flaeche ?? 0)
     readonly property color farbe: art === "ruf" ? Konfig.grund : art === "flaeche" ? flaechenFarbe : art === "leise" ? Konfig.leise : Konfig.text
 
+    readonly property color bedeutung: Konfig.bedeutung[knopfDaten.farbe] ?? Konfig.leise
     readonly property bool tut: (knopfDaten.klick ?? []).length > 0
 
     width: Logik.breite(knopfDaten, zeichenBreite)
@@ -31,8 +32,8 @@ Item {
         width: knopf.width - knopf.knopfDaten.nach
         height: 32
         radius: Konfig.rund
-        visible: knopf.art !== "flaeche" && knopf.tut // without a click it is plain text
-        color: knopf.art === "ruf" ? Konfig.akzent : Konfig.flaeche
+        visible: knopf.art !== "flaeche" && knopf.tut && !knopf.knopfDaten.schlicht // without a click it is plain text
+        color: knopf.art === "ruf" ? Konfig.achtung : Konfig.flaeche
         border.width: 2
         border.color: ({aktiv: knopf.knopfDaten.flaeche ? knopf.flaechenFarbe : Konfig.text, achtung: Konfig.achtung, fehler: Konfig.fehler})[knopf.art] ?? color
     }
@@ -45,7 +46,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             visible: art !== ""
             art: knopf.knopfDaten.zeichen
-            farbe: ({achtung: Konfig.achtung, fehler: Konfig.fehler})[knopf.art] ?? knopf.farbe
+            farbe: ({achtung: Konfig.achtung, fehler: Konfig.fehler})[knopf.art] ?? (knopf.knopfDaten.farbe ? knopf.bedeutung : knopf.farbe)
         }
         Item {
             width: Logik.ZEICHEN_ABSTAND
@@ -55,7 +56,7 @@ Item {
         Wort {
             visible: text !== ""
             text: knopf.knopfDaten.wort
-            color: Konfig.leise
+            color: knopf.bedeutung
             rightPadding: Logik.WORT_ABSTAND
         }
         Wort {

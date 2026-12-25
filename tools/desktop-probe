@@ -6,7 +6,7 @@
 # (two silent outputs), a mocked UPower, BlueZ and NetworkManager and invented windows, sessions and IPs (documentation ranges).
 # Env from pkgs/desktop-probe: PROBE_LEISTE (QML folder), PROBE_KONFIG (its JSON), PROBE_FONTS (fontconfig file),
 # PROBE_ROFI (rofi themes, only for the scene starter), PROBE_FARBEN (hex: quiet, accent, border, ground), PROBE_TZDIR, PROBE_DBUS (session.conf), PROBE_FOOT (foot.ini), PROBE_AKKU (the UPower mock),
-# PROBE_FUNK (the BlueZ and NetworkManager mocks), PROBE_MAUS (the mouse), PROBE_ARBEIT and PROBE_TMUX (tools/arbeit and tmux.conf, for Alt+S).
+# PROBE_KACHELN (hyprland/kacheln.lua), PROBE_FUNK (the BlueZ and NetworkManager mocks), PROBE_MAUS (the mouse), PROBE_ARBEIT and PROBE_TMUX (tools/arbeit and tmux.conf, for Alt+S).
 set -euo pipefail
 
 hilfe() {
@@ -15,9 +15,9 @@ desktop-probe – zeigt die neue Leiste in einem Käfig, ohne deinen Desktop zu 
 
   desktop-probe foto SZENE [DATEI]  Foto (Standard: ./SZENE.png)
   desktop-probe last [SEKUNDEN]     misst CPU und RAM im Leerlauf (Standard: 60)
-  desktop-probe test [meldungen|sitzungen]  klickt und tippt sich durch und prüft das Ergebnis (oder nur diese)
+  desktop-probe test [meldungen|sitzungen|leiste]  klickt und tippt sich durch und prüft das Ergebnis (oder nur diese)
 
-Szenen: leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter
+Szenen: arbeit arbeit-haupt arbeit-reiter leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter
         menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus
         menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn
         meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen
@@ -48,7 +48,7 @@ attrappe() { # the commands of the shell: data commands print a file, everything
     [[ ! -e $F/haengt ]] || exec sleep infinity
     cat "$F/$name.json"
     ;;
-  netz | warnungen) cat "$F/$name.json" ;;
+  netz | arbeit | warnungen) cat "$F/$name.json" ;;
   hin) # one line per argument
     printf 'hin <%s>\n' "${@:2}" >>/probe/aufrufe.log
     [[ ! -e $F/weg ]] || exit 2 # like arbeit for a session that has ended
@@ -89,12 +89,13 @@ sechs() { # six invented sessions, one asks; the order is not the one of the men
 daten() { # invented data, SZENE changes it
   local szene=$1 jetzt
   jetzt=$(date +%s)
-  mkdir -p "$F/licht" ~/.cache/claude-hud ~/src/sec ~/.local/state/arbeit/sitzungen ~/.claude/sessions
+  mkdir -p "$F/licht" ~/.config/desktop ~/.cache/claude-hud ~/src/sec ~/.local/state/arbeit/sitzungen ~/.claude/sessions
   jq -n --argjson t "$jetzt" 'def s($n; $z; $m; $schritt): {name: $n, tmux: $n, zustand: $z, seit: ($t - $m * 60),
       auftrag: "", schritt: $schritt, frage: "", art: (if $n == "HEAD" then "head" else "projekt" end), post: false, wild: false, sid: $n};
     [s("laden"; "wartet"; 4; "Frage: Darf ich den Test starten?"), s("HEAD"; "arbeitet"; 1; "du redest hier"),
      s("wiki"; "arbeitet"; 12; "schreibt Abschnitt 3"), s("garten"; "fertig"; 60; "fertig")]' >"$F/sitzungen.json"
   echo '{"vpn":"","ziel":"","netz":true,"lan":"192.0.2.17","tailscale":"198.51.100.23"}' >"$F/netz.json"
+  echo '{"git":{"ordner":"/tmp/home/src/laden","zweig":"kasse","geaendert":3,"vor":1,"nach":0},"ports":[],"bau":null}' >"$F/arbeit.json"
   printf '%s\n' heim:802-11-wireless:activated:Heimnetz v-labor:vpn::Labor v-buero:wireguard::Büro 'v-defekt:vpn::Alt\: defekt' >"$F/vpn"
   echo '{"fehler":0,"platte":41,"dns":"ok"}' >"$F/warnungen.json"
   jq -n '{updated_at: (now | todateiso8601), seven_day: {used_percentage: 62}, five_hour: {used_percentage: 20}}' >~/.cache/claude-hud/usage.json
@@ -104,6 +105,8 @@ daten() { # invented data, SZENE changes it
   PROBE_CPU=12 PROBE_RAM=41
   case $szene in
   einsatz | stream | menue*) echo '{"vpn":"198.51.100.7","ziel":"192.0.2.42","netz":true,"lan":"192.0.2.17","tailscale":"198.51.100.23"}' >"$F/netz.json" ;;&
+  arbeit*) echo '{"git":{"ordner":"/tmp/home/src/laden","zweig":"kasse","geaendert":3,"vor":1,"nach":0},"ports":[{"port":8000,"offen":true},{"port":3000,"offen":false}],"bau":250}' >"$F/arbeit.json" ;;&
+  einsatz | stream) echo '{"git":{"ordner":"/tmp/home/src/laden","zweig":"kasse","geaendert":3,"vor":1,"nach":0},"ports":[{"port":4444,"offen":true}],"bau":null}' >"$F/arbeit.json" ;;&
   *sitzungen*) sechs ;;&
   menue-sitzungen-leer) echo '[]' >"$F/sitzungen.json" ;;
   menue*vpn | menue-stream) sed -i 's/^v-labor:vpn:/&activated/' "$F/vpn" ;;&
@@ -159,6 +162,13 @@ fenster() { # fenster FLÄCHE APP-ID TITEL
 szene_fenster() {
   case $1 in
   leer) return 0 ;;
+  arbeit*) # few windows: everything on the right has room
+    fenster 1 cockpit HEAD
+    fenster 1 cockpit laden
+    fenster 1 kitty lage
+    [[ $1 == arbeit ]] || hyprctl eval "kacheln.setze(\"${1#arbeit-}\")" >/dev/null
+    return 0
+    ;;
   esac
   fenster 1 cockpit HEAD
   fenster 1 cockpit laden
@@ -256,6 +266,8 @@ hl.config({
   input = { kb_layout = "at" }, -- as on the laptop: binds go by the real keys, see super()
   cursor = { invisible = true },
 })
+dofile("/kacheln.lua")
+kacheln.wieder()
 hl.bind("SUPER + i", hl.dsp.global("quickshell:menue"))
 hl.bind("SUPER + c", hl.dsp.exec_cmd("~/.local/bin/arbeit _taste sitzungen"))
 hl.bind("SUPER + n", hl.dsp.exec_cmd("~/.local/bin/arbeit _taste naechste"))
@@ -403,6 +415,61 @@ testen() {
   lua 'hl.dsp.global("quickshell:menue-zu")'
   sleep 0.3
   pruefe "und lässt es zu" menue_weg
+}
+
+# ── test: the bar itself: arrangement, git, ports, build, the owner's settings ──
+leiste_foto() { grim -g "0,0 2256x42" -t ppm "$1"; }
+wie_foto() { # wie_foto FILE: the bar looks as on the photo
+  leiste_foto /tmp/jetzt.ppm
+  bilder_gleich "$1" /tmp/jetzt.ppm
+}
+anders() { ! wie_foto "$1"; }
+anordnung_ist() { [[ $(jq -r '.flaechen["1"] // .standard' "$XDG_RUNTIME_DIR/kacheln.json") == "$1" ]]; }
+vorne_neu() { # the bar asks again when another window comes to the front
+  lua 'hl.dsp.focus({ window = "title:^HEAD$" })'
+  lua 'hl.dsp.focus({ window = "title:^lage$" })'
+}
+testen_leiste() {
+  local a voll='{"git":{"ordner":"/tmp/home/src/laden","zweig":"kasse","geaendert":3,"vor":1,"nach":0},"ports":[{"port":8000,"offen":true}],"bau":250}'
+  # few windows, so that there is room; no photo pair across a full minute (the clock)
+  for a in $(hyprctl clients -j | jq -r '.[] | select(.workspace.id != 1) | .address'); do lua "hl.dsp.window.close({ window = \"address:$a\" })"; done
+  bis eval '(($(hyprctl clients -j | jq length) <= 3))'
+  rm -f ~/.config/desktop/einstellungen.json
+  hyprctl eval 'kacheln.setze("auto")' >/dev/null
+  while ((10#$(date +%S) > 35)); do sleep 1; done
+
+  echo '{"git":null,"ports":[],"bau":null}' >"$F/arbeit.json"
+  vorne_neu
+  sleep 1.5
+  leiste_foto /tmp/leer.ppm
+  echo "$voll" >"$F/arbeit.json"
+  vorne_neu
+  pruefe "ein anderes Fenster vorn: git, Ports und Bau kommen" anders /tmp/leer.ppm
+  sleep 0.5
+  leiste_foto /tmp/voll.ppm
+
+  echo '{"leiste.git": false, "leiste.ports": false, "leiste.bau": false}' >~/.config/desktop/neu
+  mv ~/.config/desktop/neu ~/.config/desktop/einstellungen.json
+  pruefe "in den Einstellungen aus: sofort weg" wie_foto /tmp/leer.ppm
+  rm ~/.config/desktop/einstellungen.json
+  pruefe "ohne die Datei wieder an: sofort da" wie_foto /tmp/voll.ppm
+
+  : >"$XDG_RUNTIME_DIR/bar-stream-auto"
+  pruefe "Stream-Modus verändert die Leiste" anders /tmp/voll.ppm
+  sleep 0.5
+  leiste_foto /tmp/stream.ppm
+  jq -c '.git.zweig = "anderer" | .git.geaendert = 9 | .ports[0].port = 9999' <<<"$voll" >"$F/arbeit.json"
+  vorne_neu
+  sleep 1.5
+  pruefe "im Stream sieht man git und Ports nicht: andere Werte, gleiches Bild" wie_foto /tmp/stream.ppm
+  rm "$XDG_RUNTIME_DIR/bar-stream-auto"
+  pruefe "danach sind sie wieder da, mit den neuen Werten" eval 'anders /tmp/stream.ppm && anders /tmp/voll.ppm'
+
+  klick 25 20
+  pruefe "Klick auf das Zeichen: nächste Anordnung" anordnung_ist haupt
+  klick 25 20
+  pruefe "noch einmal: Mitte" anordnung_ist mitte
+  hyprctl eval 'kacheln.setze("auto")' >/dev/null
 }
 
 # ── test: Bluetooth, WLAN, VPN ──
@@ -558,19 +625,20 @@ umbenennen() { # umbenennen OLD NEW: another session name in the data
   sleep 1.5
 }
 testen_stream() { # the bar without names; needs the windows of the scene alltag and a closed menu
-  local rechts="1000,4 700x34" vorher
+  local rechts="840,4 1000x34" vorher
   sleep 2.5 # the sound is shown for a moment after the last test
   # the words of two terminals: "HEAD" and "nvim", in stream mode both "Terminal"
-  pruefe "Leiste zeigt Fensternamen" eval '! gleich "37,6 56x28|609,6 56x28"'
+  pruefe "Leiste zeigt Fensternamen" eval '! gleich "85,6 56x28|657,6 56x28"'
   vorher=$(bild "$rechts")
   umbenennen laden kasse
   pruefe "Leiste zeigt den Sitzungsnamen" eval '[[ $(bild "$rechts") != "$vorher" ]]'
   : >"$XDG_RUNTIME_DIR/bar-stream-manual"
   sleep 0.6
+  rechts="1040,4 900x34" # without the windows: the sign of the session's window comes and goes
   vorher=$(bild "$rechts")
   umbenennen kasse laden
   pruefe "Stream-Modus: kein Sitzungsname" eval '[[ $(bild "$rechts") == "$vorher" ]]'
-  pruefe "Stream-Modus: Terminals heißen gleich" gleich "37,6 110x28|752,6 110x28"
+  pruefe "Stream-Modus: Terminals heißen gleich" gleich "85,6 110x28|800,6 110x28"
   rm -f "$XDG_RUNTIME_DIR/bar-stream-manual"
 }
 
@@ -901,6 +969,8 @@ beispiele() { # beispiele [kurz]: invented notifications, all stay
 testen_meldungen() {
   local keine a b id
   sleep 2.5 # the sound is shown for a moment
+  # without these two there is free room for knopf_da to look at
+  echo '{"leiste.adresse": false, "leiste.git": false}' >~/.config/desktop/einstellungen.json
   pruefe "ohne Meldung kein Knopf in der Leiste" eval '! knopf_da'
   menue_auf
   # shellcheck disable=SC2034 # used in the eval strings below
@@ -1195,6 +1265,7 @@ innen() {
     testen_sitzungen
     testen_meldungen
     testen_funk
+    testen_leiste # last: it closes windows
     ;;
   esac
   sed 's/\x1b\[[0-9;]*m//g' /probe/leiste.log | grep -E "^ *(WARN|ERROR)" | grep -v "host portal" >&2 || true
@@ -1216,7 +1287,7 @@ esac
 
 # ── outside ──
 befehl=${1:-hilfe} arg="" ziel=""
-szenen=" leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter "
+szenen=" arbeit arbeit-haupt arbeit-reiter leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter "
 szenen+="menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus "
 szenen+="menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn "
 szenen+="menue-sitzungen-zu tmux-menue tmux-menue-schmal tmux-zu tmux-zu-schmal tmux-wahl tmux-wahl-schmal menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen menue-kalender "
@@ -1233,7 +1304,7 @@ last)
   ;;
 test)
   arg=${2:-}
-  [[ -z $arg || $arg == meldungen || $arg == sitzungen ]] || { echo "desktop-probe: test, test meldungen oder test sitzungen" >&2; exit 2; }
+  [[ -z $arg || $arg == meldungen || $arg == sitzungen || $arg == leiste ]] || { echo "desktop-probe: test, oder test mit meldungen, sitzungen, leiste" >&2; exit 2; }
   ;;
 hilfe | --hilfe | -h | --help) hilfe; exit 0 ;;
 *) hilfe >&2; exit 2 ;;
@@ -1254,6 +1325,7 @@ bwrap --unshare-all --die-with-parent --new-session --clearenv \
   --ro-bind "$(realpath -- "${BASH_SOURCE[0]}")" /desktop-probe --ro-bind "$PROBE_AKKU" /desktop-probe-akku \
   --ro-bind "$PROBE_MAUS" /desktop-probe-maus --ro-bind "$PROBE_FUNK" /desktop-probe-funk \
   --ro-bind "$(realpath -- "$PROBE_ROFI")" /rofi --ro-bind "$PROBE_ARBEIT" /arbeit --ro-bind "$PROBE_TMUX" /tmux.conf \
+  --ro-bind "$PROBE_KACHELN" /kacheln.lua \
   --ro-bind "$(realpath -- "$PROBE_KONFIG")" /konfig.json --setenv LEISTE_KONFIG /konfig.json \
   --setenv PATH "$PATH" --setenv HOME /tmp/home --setenv XDG_RUNTIME_DIR /tmp/rt \
   --setenv LANG C.UTF-8 --setenv TZ Europe/Vienna --setenv TZDIR "$PROBE_TZDIR" \

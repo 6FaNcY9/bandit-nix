@@ -23,6 +23,12 @@
     runtimeInputs = [pkgs.coreutils pkgs.iproute2 pkgs.jq pkgs.wl-clipboard];
     text = builtins.readFile ../../../../tools/leiste-netz.sh;
   };
+  arbeit = pkgs.writeShellApplication {
+    name = "leiste-arbeit";
+    # hyprctl comes from the system
+    runtimeInputs = with pkgs; [coreutils gawk git iproute2 jq procps tmux];
+    text = builtins.readFile ../../../../tools/leiste-arbeit.sh;
+  };
   vpnWaechter = pkgs.writeShellApplication {
     name = "leiste-vpn";
     runtimeInputs = [pkgs.glib pkgs.gnugrep pkgs.util-linux];
@@ -54,6 +60,11 @@
       # timeout ends the children of a hanging call too; the bar's own limit (Abfrage.qml) reaches only the first process
       sitzungen = ["${pkgs.coreutils}/bin/timeout" "-k" "1" "12" "${bin}/arbeit" "zeilen" "--json"];
       netz = [(lib.getExe netz)];
+      arbeit = [(lib.getExe arbeit)];
+      anordnungVor = ["hyprctl" "eval" "kacheln.weiter(1)"];
+      anordnungZurueck = ["hyprctl" "eval" "kacheln.weiter(-1)"];
+      gitZeigen = [(lib.getExe pkgs.kitty) (lib.getExe pkgs.lazygit) "-p"];
+      portsZeigen = [(lib.getExe pkgs.kitty) "${pkgs.procps}/bin/watch" "-t" "-n" "2" "${pkgs.iproute2}/bin/ss -tulnp"];
       warnungen = [(lib.getExe warnungen)];
       # setpriv: ends with the bar, as in leiste-vpn.sh
       netzWaechter = ["${pkgs.util-linux}/bin/setpriv" "--pdeathsig" "TERM" "${pkgs.iproute2}/bin/ip" "-o" "monitor" "link" "address" "route"];

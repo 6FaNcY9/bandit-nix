@@ -129,6 +129,14 @@ PUNKTE = [
       von=20, bis=100, schritt=5, einheit="%", lua="scrolling.column_width", teiler=100),
     P("fenster.bewegung", "Bewegung", "Fenster gleiten beim Öffnen und Wechseln, statt sofort da zu sein.", "schalter", lua="animations.enabled"),
 
+    P("leiste.anordnung", "Anordnung", "Das Zeichen ganz links, zum Beispiel []=. Ein Klick nimmt die nächste.", "schalter", ziel="leiste"),
+    P("leiste.adresse", "LAN-Adresse", "Deine Adresse im Netz. Mit VPN steht dort immer die vom VPN.", "schalter", ziel="leiste"),
+    P("leiste.ports", "Offene Ports", "Was du im Terminal gestartet hast und lauscht. In Klammern: nur lokal.", "schalter", ziel="leiste"),
+    P("leiste.git", "git-Stand", "Zweig und Änderungen vom Ordner im Terminal vor dir.", "schalter", ziel="leiste"),
+    P("leiste.bau", "Laufender Bau", "Wie lange nix, cargo oder make schon bauen.", "schalter", ziel="leiste"),
+    P("leiste.last", "CPU und RAM", "Ab 80 Prozent warnt die Leiste auch, wenn es aus ist.", "schalter", ziel="leiste"),
+    P("leiste.ki", "KI-Verbrauch", "Ab 85 Prozent warnt die Leiste auch, wenn es aus ist.", "schalter", ziel="leiste"),
+
     P("maus.folgt", "Fokus folgt der Maus", "Das Fenster unter der Maus bekommt den Fokus ohne Klick.", "schalter",
       lua="hl.config({ input = { follow_mouse = {} and 1 or 0 } })"),
     P("maus.tempo", "Tempo", "Wie schnell der Zeiger ist. 0 ist normal.", von=-100, bis=100, schritt=10, einheit="%", lua="input.sensitivity", teiler=100),
@@ -153,7 +161,7 @@ PUNKTE = [
     P("strom.schlafen", "Schlafen nach", "Nur im Akkubetrieb.", bis=120, schritt=5, einheit="min", null="nie", ziel="idle"),
 ]
 NAMEN = {p.name: p for p in PUNKTE}
-BEREICHE = {"fenster": "Fenster", "leiste": "Leiste", "maus": "Maus", "tasten": "Tastatur", "aussehen": "Aussehen", "strom": "Strom"}
+BEREICHE = {"fenster": "Fenster", "leiste": "Leiste", "maus": "Maus", "tasten": "Tasten", "aussehen": "Aussehen", "strom": "Strom"}
 FARBE_VON = {"fenster": "base0D", "leiste": "base0C", "maus": "base0B", "tasten": "base0E", "aussehen": "base09", "strom": "base0F"}
 
 

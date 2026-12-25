@@ -22,6 +22,10 @@ Singleton {
     property var sitzungen: []
     property bool sitzungenDa: false // read at least once
     property var netz: ({vpn: "", ziel: "", netz: true, lan: "", tailscale: ""})
+    property var arbeit: ({git: null, ports: [], bau: null})
+    property var kacheln: ({standard: "", flaechen: {}})
+    property var eigene: ({}) // the owner's settings
+    readonly property string anordnung: eigene["leiste.anordnung"] === false ? "" : Logik.anordnung(kacheln, Hyprland.focusedWorkspace?.id ?? 0)
     property var warnungen: ({fehler: 0, platte: 0, dns: ""})
     property var ki: ({})
     property var cpuZuletzt: null
@@ -52,6 +56,11 @@ Singleton {
         ziel: netz.ziel,
         vpn: netz.vpn,
         netz: netz.netz,
+        lan: netz.lan ?? "",
+        git: arbeit.git,
+        ports: arbeit.ports,
+        bau: arbeit.bau,
+        eigene: eigene,
         kopiert: kopiert,
         // a recording from an output (level meters) is no microphone; virtual sources have no type of their own
         // qmllint disable missing-property
@@ -427,6 +436,46 @@ Singleton {
     Merker {
         id: streamManuell
         path: Konfig.pfad("streamManuell")
+    }
+
+    // ── git, ports, builds, arrangement, the owner's settings ──
+    Abfrage {
+        id: arbeitHolen
+        command: Konfig.befehle.arbeit
+        onAntwort: text => daten.arbeit = Logik.jsonOder(text, daten.arbeit)
+    }
+    Timer {
+        interval: 15000
+        running: true
+        repeat: true
+        onTriggered: arbeitHolen.los()
+    }
+    Timer { // the window in front changed
+        id: arbeitBald
+        interval: 300
+        running: true
+        onTriggered: arbeitHolen.los()
+    }
+    Connections {
+        target: Hyprland
+        function onActiveToplevelChanged(): void {
+            arbeitBald.restart();
+        }
+    }
+    FileView {
+        path: Konfig.pfad("kacheln")
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: daten.kacheln = Logik.jsonOder(text(), daten.kacheln)
+    }
+    FileView {
+        path: Konfig.pfad("eigene")
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: daten.eigene = Logik.jsonOder(text(), daten.eigene)
+        onLoadFailed: daten.eigene = {}
     }
 
     // ── warnings, AI limit ──

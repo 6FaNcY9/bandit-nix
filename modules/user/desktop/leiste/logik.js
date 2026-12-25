@@ -131,6 +131,40 @@ function fensterKnoepfe(liste, n) {
     return knoepfe;
 }
 
+// the sign of each arrangement, as in kacheln.lua
+var ANORDNUNGEN = {
+    auto: "[\\]", haupt: "[]=", mitte: "|M|", oben: "TTT", raster: "###", spalten: "|||", einzeln: "[M]", reiter: "[T]", stapel: "[S]"
+};
+
+// stand: the content of kacheln.json; flaeche: the workspace in front
+function anordnung(stand, flaeche) {
+    const name = (stand.flaechen || {})[flaeche] || stand.standard;
+    return ANORDNUNGEN[name] ? name : "";
+}
+
+function anordnungsKnopf(name) {
+    return !name ? [] : [{
+        id: "anordnung", art: "leise", zeichen: "", wort: "", wert: ANORDNUNGEN[name], links: 2, rechts: 4, nach: 2,
+        klick: ["befehl", "anordnungVor"], mitte: ["befehl", "anordnungZurueck"], schlicht: true
+    }];
+}
+
+// Both halves for a bar of `platz` px. While the windows have less than GUT characters each, the buttons on the right that
+// are only good to know (weg, the highest first) make room.
+var GUT = 8;
+function zeilen(liste, rechts, platz, ch, name) {
+    const vorn = anordnungsKnopf(name);
+    const da = rechts.slice();
+    const frei = () => platz - RAND - summe(vorn, ch) - summe(da, ch);
+    while (summe(fensterKnoepfe(liste, GUT), ch) > frei()) {
+        const weg = da.reduce((a, k) => (k.weg || 0) > (a ? a.weg : 0) ? k : a, null);
+        if (!weg)
+            break;
+        da.splice(da.indexOf(weg), 1);
+    }
+    return {links: vorn.concat(fensterZeile(liste, frei(), ch)), rechts: da};
+}
+
 // the left half: all windows in `platz` px, names cut to 12..4 characters; what still does not fit becomes +N, never the
 // active window
 function fensterZeile(liste, platz, ch) {
@@ -163,6 +197,29 @@ function knopf(id, wort, wert, klick, art, zeichen) {
     };
 }
 
+// adds to a button: farbe = the meaning that colours its word and sign (Konfig.bedeutung), weg = see zeilen()
+function mit(k, farbe, weg) {
+    k.farbe = farbe;
+    if (weg)
+        k.weg = weg;
+    return k;
+}
+
+// "main ±3 ↑1 ↓2": changed files, commits to push and to pull
+function gitText(g) {
+    return kurz(g.zweig, 16) + (g.geaendert ? " ±" + g.geaendert : "") + (g.vor ? " ↑" + g.vor : "") + (g.nach ? " ↓" + g.nach : "");
+}
+
+// the ports others reach come first; one that only this laptop reaches is in brackets
+function portsText(ports) {
+    const da = ports.slice(0, 3).map(p => p.offen ? String(p.port) : "(" + p.port + ")");
+    return da.join(" ") + (ports.length > 3 ? " +" + (ports.length - 3) : "");
+}
+
+function dauerText(s) {
+    return s < 60 ? s + " s" : s < 3600 ? Math.floor(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min";
+}
+
 function sitzungsKnopf(sitzungen, verborgen) {
     const alle = rufer(sitzungen);
     if (alle.length > 0) {
@@ -171,7 +228,7 @@ function sitzungsKnopf(sitzungen, verborgen) {
         return knopf("sitzung", "", (verborgen ? "Sitzung" : kurz(letzterTeil(s.name), MAX_ZEICHEN)) + " " + rest, ["befehl", "hin", sitzungsZiel(s)], "ruf", rufZeichen(s));
     }
     const n = sitzungen.filter(s => s.zustand === "arbeitet" && s.art !== "head").length;
-    return n === 0 ? null : knopf("sitzung", "", anzahl(n, "arbeitet"), ["menue", "sitzungen"], "leise", "punkt");
+    return n === 0 ? null : mit(knopf("sitzung", "", anzahl(n, "arbeitet"), ["menue", "sitzungen"], "leise", "punkt"), "gut");
 }
 
 function uhrText(d, einsatz) {
@@ -187,16 +244,17 @@ function rechteZeile(z) {
     const nichts = []; // no section and no command for it: plain text
     const einsatz = z.ziel !== "" || z.vpn !== "";
     const reihe = [];
+    const an = name => (z.eigene || {})["leiste." + name] !== false; // the owner's settings (tools/schreibtisch)
     const warnung = (id, wort, wert, klick, art) => reihe.push(knopf(id, wort, wert, klick || nichts, art || "achtung", "dreieck"));
     const last = (id, wort, wert) => {
         if (wert >= 80)
             warnung(id, wort, wert + "%");
-        else if (wert !== null && !einsatz)
-            reihe.push(knopf(id, wort, wert + "%", nichts));
+        else if (wert !== null && !einsatz && an("last"))
+            reihe.push(mit(knopf(id, wort, wert + "%", nichts), "", id === "ram" ? 4 : 3));
     };
-    const adresse = (id, wort, wert) => {
+    const adresse = (id, wort, wert, farbe, weg) => {
         if (wert !== "")
-            reihe.push(knopf(id, wort, z.kopiert === id ? "kopiert" : z.verborgen ? "verborgen" : wert, ["kopieren", id]));
+            reihe.push(mit(knopf(id, wort, z.kopiert === id ? "kopiert" : z.verborgen ? "verborgen" : wert, ["kopieren", id]), farbe, weg));
     };
 
     const sitzung = sitzungsKnopf(z.sitzungen, z.verborgen);
@@ -204,8 +262,17 @@ function rechteZeile(z) {
         reihe.push(sitzung);
     if (z.stream)
         reihe.push(knopf("stream", "", "Stream", z.streamManuell ? ["befehl", "streamAus"] : []));
-    adresse("ziel", "Ziel", z.ziel);
-    adresse("vpn", "VPN", z.vpn);
+    adresse("ziel", "Ziel", z.ziel, "ziel");
+    // the address others reach this laptop at: the VPN's, else that of the LAN
+    adresse("vpn", "VPN", z.vpn, "netz");
+    if (z.vpn === "" && an("adresse"))
+        adresse("lan", "LAN", z.lan, "netz", einsatz ? 0 : 5);
+    if (z.ports.length > 0 && !z.verborgen && an("ports"))
+        reihe.push(mit(knopf("ports", "Ports", portsText(z.ports), ["befehl", "portsZeigen"]), "ziel", 1));
+    if (z.git && !z.verborgen && an("git"))
+        reihe.push(mit(knopf("git", "git", gitText(z.git), ["befehl", "gitZeigen", z.git.ordner]), "git", 2));
+    if (z.bau !== null && an("bau"))
+        reihe.push(mit(knopf("bau", "Bau", dauerText(z.bau), nichts, "", "punkt"), "gut"));
     if (z.mikro)
         reihe.push(knopf("mikro", "", "MIC an", nichts));
     if (z.bild)
@@ -228,7 +295,7 @@ function rechteZeile(z) {
         reihe.push(knopf("meldung", "Meldung", String(z.meldungen), ["menue", "meldungen"]));
     if (z.ruhe)
         reihe.push(knopf("ruhe", "", "Nicht stören", ["befehl", "ruheAus"]));
-    if (z.ki !== null)
+    if (z.ki !== null && (an("ki") || z.ki >= 85))
         reihe.push(z.ki >= 85 ? knopf("ki", "KI", z.ki + "%", nichts, "achtung", "dreieck") : knopf("ki", "KI", z.ki + "%", nichts));
     last("cpu", "CPU", z.cpu);
     last("ram", "RAM", z.ram);

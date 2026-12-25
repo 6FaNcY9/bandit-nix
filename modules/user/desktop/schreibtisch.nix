@@ -27,6 +27,13 @@
     "fenster.hauptbreite" = prozent hypr.master.mfact;
     "fenster.spaltenbreite" = 50; # Hyprland's own default, as the ones below without `hypr`
     "fenster.bewegung" = hypr.animations.enabled;
+    "leiste.anordnung" = true;
+    "leiste.adresse" = true;
+    "leiste.ports" = true;
+    "leiste.git" = true;
+    "leiste.bau" = true;
+    "leiste.last" = true;
+    "leiste.ki" = true;
     "maus.folgt" = true;
     "maus.tempo" = 0;
     "maus.natuerlich" = hypr.input.touchpad.natural_scroll;
