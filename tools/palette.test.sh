@@ -50,6 +50,11 @@ stub makoctl <<'EOF'
 if [[ ${1:-}:${2:-} == mode: ]]; then printf '%s\n' "${MODES:-default}"; exit 0; fi
 echo "makoctl $*" >>"$BAR_TEST_DIR/log"
 EOF
+stub leiste-ruhe <<'EOF'
+#!/usr/bin/env bash
+if [[ ${1:-} == status ]]; then [[ ${RUHE:-off} == on ]]; exit; fi
+echo "leiste-ruhe $*" >>"$BAR_TEST_DIR/log"
+EOF
 stub cliphist <<'EOF'
 #!/usr/bin/env bash
 echo "cliphist $*" >>"$BAR_TEST_DIR/log"
@@ -85,6 +90,8 @@ grep -q 'color="#fdb827">Claude wartet: 2<' "$t/rofi.1"; grep -q 'color="#848488
 PICK=Ruhe pal; grep -qx 'makoctl mode -t dnd' "$t/log"
 MODES=$'default\ndnd\nstream' PICK=x pal; rows | grep -q 'Ruhe: AN'
 grep -q 'Ruhe: <span color="#fdb827">AN</span>' "$t/rofi.1"
+MELDUNGEN=leiste PICK=Ruhe pal; grep -qx 'leiste-ruhe toggle' "$t/log"; no grep -q makoctl "$t/log"; rows | grep -q 'Ruhe: AUS'   # the bar instead of mako
+MELDUNGEN=leiste RUHE=on MODES=default PICK=x pal; rows | grep -q 'Ruhe: AN'
 PICK=hack pal; grep -qx 'waybar-target copy target' "$t/log"
 PICK='VPN-IP' pal; grep -qx 'waybar-target copy vpn' "$t/log"
 PICK='Ziel entfernen' pal; grep -qx 'pt target clear' "$t/log"

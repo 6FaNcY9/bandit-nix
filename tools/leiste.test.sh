@@ -82,6 +82,18 @@ if kopiere tailscale || kopiere ziel 2>/dev/null; then echo "FAIL: copied nothin
 # start, new, changed, gone: yes; the strength of a network: no
 ist "$(bash "$here/leiste-vpn.sh" | wc -l)" 5
 
+export XDG_RUNTIME_DIR=$t/rt
+mkdir "$XDG_RUNTIME_DIR"
+ruhe() { bash "$here/leiste-ruhe.sh" "$@"; }
+ruhe_ist() { local s=aus; if ruhe status; then s=an; fi; ist "$s" "$1"; }
+ruhe_ist aus
+ruhe an; ruhe an; ruhe_ist an
+ruhe aus; ruhe aus; ruhe_ist aus
+ruhe toggle; ruhe_ist an
+ruhe toggle; ruhe_ist aus
+rc=0; ruhe quatsch 2>/dev/null || rc=$?
+ist "$rc" 2
+
 ist "$(warn)" '{"fehler":0,"platte":41,"dns":"ok"}'
 ist "$(SYS="a.service b.service" USR=c.service PLATTE=92 DNS=off warn)" '{"fehler":3,"platte":92,"dns":"offen"}'
 ist "$(USR=kaputt DNS=none warn)" '{"fehler":null,"platte":41,"dns":""}'

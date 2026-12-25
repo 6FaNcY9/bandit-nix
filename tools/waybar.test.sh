@@ -127,6 +127,8 @@ chk '.text == "bandit"' <<<"$(st text bandit)"
 chk '.text == "a\"b\\c"' <<<"$(st text 'a"b\c')"                                   # JSON-escaped
 st toggle; chk '.text == "•••"' <<<"$(st text bandit)"
 fresh; MAKO=fail st toggle; st status; grep -q -- '-RTMIN+8' "$t/pkill"            # makoctl fails: still exit 0, signal still sent
+fresh; MELDUNGEN=leiste st toggle; st status; [[ ! -s $t/mako ]]; tabs false; grep -q -- '-RTMIN+8' "$t/pkill"  # the bar shows the notifications: flag file only, no makoctl
+MELDUNGEN=leiste st toggle; if st status; then false; fi; [[ ! -s $t/mako ]]; tabs true
 fresh; HYPR=fail st toggle; st status; grep -qx 'mode -a stream' "$t/mako"          # no Hyprland: the rest still happens
 fresh; rc=0; st bogus 2>/dev/null || rc=$?; [[ $rc == 2 ]]
 if nr status; then false; fi                                                       # no XDG_RUNTIME_DIR: off, text unmasked, changes are a no-op note

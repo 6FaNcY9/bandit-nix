@@ -190,9 +190,13 @@ if ((deploy)); then
   snd=/run/current-system/sw/share/sounds/freedesktop/stereo/bell.oga
   [[ -r $snd ]] && command -v pw-play >/dev/null && { pw-play "$snd" >/dev/null 2>&1 & }
   # The finger first (sudo -v), so the sticky notice goes once it is done; lab-apply's sudo then reuses the ticket.
-  # A critical notice never times out in mako, so it goes on every way out: also Ctrl-C or a closed pane during
+  # A critical notice never times out, so it goes on every way out: also Ctrl-C or a closed pane during
   # sudo (the EXIT trap; the worktree trap it replaces has nothing left to do, ok=1) and before exec, which skips it.
-  dismiss() { [[ -z $id ]] || makoctl dismiss -n "$id" 2>/dev/null || true; }
+  # CloseNotification is the standard call; it works with every notification service (mako, the desktop bar).
+  dismiss() {
+    [[ -z $id ]] || busctl --user --auto-start=no --timeout=5 call org.freedesktop.Notifications /org/freedesktop/Notifications \
+      org.freedesktop.Notifications CloseNotification u "$id" >/dev/null 2>&1 || true
+  }
   trap dismiss EXIT
   sudo -v || exit
   dismiss

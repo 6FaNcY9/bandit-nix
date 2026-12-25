@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # rofi command palette: Claude, hack and switch rows plus the other menus in one list; the picked action runs after rofi has returned.
 # Env: PAL_DIM / PAL_WARN (pango colours). Stream mode masks target and VPN IP with •••.
-# Commands: rofi hyprctl xdg-open liefern ssh lage waybar-target pt waybar-stream makoctl hypr-cockpit farbe keybinds-menu net-menu powermenu hypr-screenshot cliphist wl-copy kitty notify-send jq sed grep ls
+# Commands: rofi hyprctl xdg-open liefern ssh lage waybar-target pt waybar-stream makoctl leiste-ruhe hypr-cockpit farbe keybinds-menu net-menu powermenu hypr-screenshot cliphist wl-copy kitty notify-send jq sed grep ls
 set -euo pipefail
 PATH=$PATH:$HOME/.local/bin # Hyprland's PATH lacks it; appended so Nix inputs and test stubs win
 dim=${PAL_DIM:-#848488} warn=${PAL_WARN:-#fdb827}
@@ -51,7 +51,10 @@ clip() { # Esc must not reach wl-copy, which would empty the clipboard
 vpn='' target=''
 { IFS= read -r vpn || true; IFS= read -r target || true; } < <(waybar-target get 2>/dev/null)
 stream=0; if waybar-stream status >/dev/null 2>&1; then stream=1; fi
-dnd=0; if grep -qx dnd <<<"$(makoctl mode 2>/dev/null || true)"; then dnd=1; fi
+dnd=0 ruhe="makoctl mode -t dnd"
+if [[ ${MELDUNGEN:-mako} == leiste ]]; then # the desktop bar shows the notifications
+  ruhe="leiste-ruhe toggle"; if leiste-ruhe status 2>/dev/null; then dnd=1; fi
+elif grep -qx dnd <<<"$(makoctl mode 2>/dev/null || true)"; then dnd=1; fi
 n=$(lage bar 2>/dev/null | jq -r '.text | capture("▲ (?<n>[0-9]+)").n' 2>/dev/null || true)
 n=${n:-0}
 
@@ -69,7 +72,7 @@ if [[ -n $target ]]; then row "waybar-target copy target" Hacken "Ziel-IP kopier
 if [[ -n $vpn ]]; then row "waybar-target copy vpn" Hacken "VPN-IP kopieren" "$(shown "$vpn")"; fi
 if [[ -n $target ]]; then row "pt target clear" Hacken "Ziel entfernen"; fi
 sw "waybar-stream toggle" Stream "$stream"
-sw "makoctl mode -t dnd" Ruhe "$dnd"
+sw "$ruhe" Ruhe "$dnd"
 row farbe Schalter "Farbe wechseln" Super+T
 row launcher Menüs Programme Super+D
 row keybinds-menu Menüs Tasten Super+H
