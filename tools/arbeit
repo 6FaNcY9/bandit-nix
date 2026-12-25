@@ -8,6 +8,7 @@
 #   arbeit _haken                  (from the hook arbeit-zustand.sh, hook JSON on stdin) keeps the session's name right
 #   arbeit zeilen --json           every session as one JSON array, for the bar and the menu (steps come from lage)
 #   arbeit hin <name|sid>          jump to exactly this session; a sid that arbeit did not start: lage hin
+#   arbeit _menue <pid>            (tmux key Alt+S) opens the bar's list of sessions, or fails and tmux opens the picker
 #   arbeit _lauf <name>            (inside the tmux pane) runs Claude with the stored auftrag as one argument
 # State: $ARBEIT_STATE (default ~/.local/state/arbeit): sitzungen/<name>.json (claim), <name>.auftrag, lock.
 # The auftrag never passes through a shell command line: it goes into a file and Claude gets it as one argv.
@@ -390,15 +391,18 @@ dauer() {
     echo "$((s / 86400)) T"
   fi
 }
-# roh: rank, name, zustand, post (0/1), zustand_seit, sid, art, auftrag per session, split by \x1f (read collapses empty
+# roh: rank, name, zustand, post (0/1), zustand_seit, sid, art, frage, auftrag per session, split by \x1f (read collapses empty
 # tab fields); sorted by need, wild ones last (rank 6, cwd in place of the auftrag); moves stale claims to alt/
+# frage: the first question of the open dialog, in one line; empty for a permission prompt, the hook does not note its text
 roh() {
-  local live sids c f n z zs a sid o st art r post kopfpane frage
+  local live sids c f n z zs a sid o st art r post kopfpane frage text
   live=$(live_sessions)
   sids=$(cut -f2 <<<"$live")
   for c in "$sitz"/*.json; do
     [[ -f $c ]] || continue
-    IFS=$'\x1f' read -r n z zs sid o st art frage < <(jq -r '[.name, .zustand, .zustand_seit, .sid, .ordner, .start, .art // "projekt", .dialog.seit // 0] | map(tostring) | join("\u001f")' "$c" 2>/dev/null) || continue
+    IFS=$'\x1f' read -r n z zs sid o st art frage text < <(jq -r '[.name, .zustand, .zustand_seit, .sid, .ordner, .start, .art // "projekt", .dialog.seit // 0,
+      (if .dialog.sid != .sid then "" elif .dialog.tool == "ExitPlanMode" then "Plan fertig: freigeben oder ändern?" else (try .dialog.fragen[0].question catch null) // "" end
+        | tostring | .[:200] | gsub("[\u0000-\u001f\u007f]+"; " "))] | map(tostring) | join("\u001f")' "$c" 2>/dev/null) || continue
     f=${c%.json}
     if ! has "$(tname "$n")"; then
       f=$(verwaist "$f") || continue
@@ -422,7 +426,8 @@ roh() {
     a=$(jq -r '.auftrag' "$c")
     a=${a//$'\n'/ }
     ((${#a} > 60)) && a=${a:0:59}…
-    printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$r" "$n" "$z" "$post" "$zs" "$sid" "$art" "$a"
+    [[ $z == fragt ]] || text=""
+    printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$r" "$n" "$z" "$post" "$zs" "$sid" "$art" "$text" "$a"
   done | sort -t$'\x1f' -k1,1n -k2,2
   # wild: live interactive sessions that arbeit did not start
   local known pid cwd
@@ -434,13 +439,13 @@ roh() {
     [[ -n $kopfpane && $(tmux_of_pid "$pid" '#{pane_id}') == "$kopfpane" ]] && continue
     case $st in waiting) z=fragt ;; busy) z=arbeitet ;; *) z=zu ;; esac
     n=${cwd##*/}
-    printf '6\x1f%s\x1f%s\x1f0\x1f\x1f%s\x1fprojekt\x1f%s\n' "${n:-/}" "$z" "$sid" "$cwd"
+    printf '6\x1f%s\x1f%s\x1f0\x1f\x1f%s\x1fprojekt\x1f\x1f%s\n' "${n:-/}" "$z" "$sid" "$cwd"
   done <<<"$live"
 }
 # zeilen: rank<TAB>name<TAB>zustand<TAB>seit<TAB>auftrag<TAB>seit in seconds, for the text output and wache
 zeilen() {
   local r n z post zs a
-  while IFS=$'\x1f' read -r r n z post zs _ _ a; do
+  while IFS=$'\x1f' read -r r n z post zs _ _ _ a; do
     if ((r == 6)); then
       printf '6\twild\t-\t-\t%s\n' "$a"
       continue
@@ -457,7 +462,7 @@ zeilen_json() { # the same rows as one JSON array; the bar and the menu read it
   # the gsub is tname
   roh | jq -Rnc --argjson schritte "$schritte" '[inputs | split("\u001f") | (.[0] == "6") as $wild | {
     name: .[1], tmux: (if $wild then "" else .[1] | gsub("[^A-Za-z0-9_/-]"; "_") end), zustand: .[2],
-    seit: (.[4] | tonumber? // null), auftrag: (if $wild then "" else .[7:] | join("\u001f") end),
+    seit: (.[4] | tonumber? // null), auftrag: (if $wild then "" else .[8:] | join("\u001f") end), frage: .[7],
     schritt: (if .[5] == "" then "" else $schritte[.[5]] end | objects | .was | strings) // "", art: (if .[6] == "head" then "head" else "projekt" end),
     post: (.[3] == "1"), wild: $wild, sid: .[5]}]'
 }
@@ -1392,6 +1397,22 @@ hin() { # hin NAME|SID: the owner picked exactly this session (bar, menu)
     die "keine Sitzung »$1« (arbeit liste)"
   fi
 }
+menue() { # menue PID: the tmux client PID pressed the key. Fails unless it is a terminal on this desktop and the bar listens
+  local e ruf="quickshell:sitzungen"
+  [[ $1 =~ ^[1-9][0-9]*$ && -r /proc/$1/environ ]] || return 1
+  # the client's own environment: that of the tmux server is from its start, maybe from another desktop or over SSH
+  unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
+  while IFS= read -r -d '' e; do
+    case $e in
+    SSH_CONNECTION=?* | SSH_CLIENT=?* | SSH_TTY=?*) return 1 ;;
+    WAYLAND_DISPLAY=?* | HYPRLAND_INSTANCE_SIGNATURE=?* | XDG_RUNTIME_DIR=?*) export "${e?}" ;;
+    esac
+  done <"/proc/$1/environ"
+  [[ -n ${WAYLAND_DISPLAY:-} && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 1
+  # Hyprland forgets the name when the bar goes
+  [[ $(timeout 1 hyprctl globalshortcuts 2>/dev/null) == *"$ruf"* ]] || return 1
+  timeout 1 hyprctl dispatch "hl.dsp.global(\"$ruf\")" >/dev/null 2>&1
+}
 
 case ${1:-} in
 _lauf)
@@ -1457,6 +1478,7 @@ hin)
   ;;
 wahl) wahl ;;
 _vorschau) vorschau "${2:-}" ;;
+_menue) menue "${2:-}" ;;
 naechste) naechste ;;
 "")
   if [[ -n ${TMUX:-} || (-t 0 && -t 1) ]]; then

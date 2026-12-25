@@ -495,7 +495,7 @@ out=$(j)
 # order as in liste, HEAD in its place, the wild one last; every row has exactly the agreed keys
 [[ $(jq -c 'map(.name)' <<<"$out") == "[\"beta-repo\",\"HEAD\",\"$w\",\"plain\",\"alpha\",\"boxy\",\"my.proj\",\"sub dir\"]" ]] || die "json order: $out"
 [[ $(jq -r '.[] | select(.wild | not) | .name' <<<"$out") == "$(a liste --kurz | grep -v '^wild ' | sed 's/ · .*//')" ]] || die "json order differs from liste"
-jq -e 'all(.[]; keys == ["art","auftrag","name","post","schritt","seit","sid","tmux","wild","zustand"])' <<<"$out" >/dev/null || die "json keys: $out"
+jq -e 'all(.[]; keys == ["art","auftrag","frage","name","post","schritt","seit","sid","tmux","wild","zustand"])' <<<"$out" >/dev/null || die "json keys: $out"
 jq -e 'map(.zustand) == ["fragt","wartet","wartet","fertig","arbeitet","zu","zu","zu"]' <<<"$out" >/dev/null || die "json zustand: $out"
 jq -e --argjson s $((n - 600)) '.[4] | .seit == $s and .schritt == "Prüft \"x\"" and .sid == "sid-alpha" and .art == "projekt" and .post == false and .wild == false' <<<"$out" >/dev/null || die "json alpha: $out"
 jq -e '.[1] | .art == "head" and .tmux == "HEAD"' <<<"$out" >/dev/null || die "json head: $out"
@@ -503,12 +503,33 @@ jq -e '.[1] | .art == "head" and .tmux == "HEAD"' <<<"$out" >/dev/null || die "j
 jq -e --arg b "${bad//$'\n'/ }" --arg w "$w" '.[2] | .auftrag == $b and .schritt == "" and .sid == "" and .tmux == $w' <<<"$out" >/dev/null || die "json auftrag: $out"
 jq -e '.[0].schritt == "" and .[5].auftrag[:59] == ("x" * 59) and .[5].auftrag[59:] == "…"' <<<"$out" >/dev/null || die "json cut: $out"
 jq -e '.[6] | .tmux == "my_proj" and .post == true' <<<"$out" >/dev/null || die "json post: $out"
-jq -e '.[7] == {name: "sub dir", tmux: "", zustand: "zu", seit: null, auftrag: "", schritt: "wild Schritt", art: "projekt", post: false, wild: true, sid: "sid-wild1-0000"}' <<<"$out" >/dev/null || die "json wild: $out"
+jq -e '.[7] == {name: "sub dir", tmux: "", zustand: "zu", seit: null, auftrag: "", frage: "", schritt: "wild Schritt", art: "projekt", post: false, wild: true, sid: "sid-wild1-0000"}' <<<"$out" >/dev/null || die "json wild: $out"
 for z in waiting:fragt busy:arbeitet idle:zu; do
   st wild1 "${z%:*}"
   [[ $(j | jq -r '.[7].zustand') == "${z#*:}" ]] || die "wild $z: $(j)"
 done
 a liste | grep -E "^wild +- +- +$S/beta-repo/sub dir$" >/dev/null || die "wild in liste: $(a liste)"
+# the open question of a session that asks: in one line, cut, never one of an older conversation or an answered one
+dialog() { jq --argjson d "$2" '.dialog = $d' "$t/state/sitzungen/$1.json" >"$t/d" && mv "$t/d" "$t/state/sitzungen/$1.json"; }
+frage() { j | jq -r --arg n "$1" '.[] | select(.name == $n) | .frage'; }
+[[ -z $(frage beta-repo) ]] || die "question without a dialog: $(frage beta-repo)"
+dialog beta-repo '{"tool":"AskUserQuestion","sid":"sid-beta","seit":5,"fragen":[{"question":"Blau \"oder\"\n$(id)\u001f rot?"},{"question":"zwei"}]}'
+[[ $(frage beta-repo) == 'Blau "oder" $(id)  rot?' ]] || die "question: $(frage beta-repo)"
+jq -e --argjson o "$out" 'map(del(.frage)) == ($o | map(del(.frage)))' <<<"$(j)" >/dev/null || die "a question changes the rest: $(j)"
+a liste --kurz | grep '^beta-repo · fragt · ' >/dev/null || die "liste with a question: $(a liste --kurz)"
+dialog beta-repo "$(jq -n '{tool: "AskUserQuestion", sid: "sid-beta", seit: 5, fragen: [{question: ("ä" * 999)}]}')"
+[[ $(frage beta-repo | tr -d '\n' | wc -m) == 200 ]] || die "long question: $(frage beta-repo)"
+dialog beta-repo '{"tool":"ExitPlanMode","sid":"sid-beta","seit":5,"fragen":[],"plan":"geheim"}'
+[[ $(frage beta-repo) == "Plan fertig: freigeben oder ändern?" ]] || die "plan: $(frage beta-repo)"
+dialog beta-repo '{"tool":"AskUserQuestion","sid":"sid-alt","seit":5,"fragen":[{"question":"alt"}]}'
+[[ -z $(frage beta-repo) ]] || die "question of an older conversation"
+dialog alpha '{"tool":"AskUserQuestion","sid":"sid-alpha","seit":5,"fragen":[{"question":"beantwortet"}]}'
+[[ -z $(frage alpha) ]] || die "question of a session that works"
+for d in '["x"]' '"x"' 7 '{}' '[]'; do # a broken note costs only the question
+  dialog beta-repo "{\"tool\":\"AskUserQuestion\",\"sid\":\"sid-beta\",\"seit\":5,\"fragen\":$d}"
+  [[ $(j | jq -c 'length') == 8 && -z $(frage beta-repo) ]] || die "broken questions $d: $(j)"
+done
+for f in beta-repo alpha; do dialog "$f" null; done
 # the state in the JSON is the one of liste: Claude's own status wins over the claim, with its time
 live alpha "$S/alpha"
 setz alpha sid sid-alpha-0000
@@ -548,6 +569,38 @@ for bad in alph nichtda --focus ""; do # no prefix match, no unknown name
 done
 rc=0; a hin 2>/dev/null || rc=$?
 [[ $rc == 2 && ! -e $LOG.lage ]] || die "hin without a name"
+
+# _menue: Alt+S opens the bar's list only for a terminal on this desktop, and only while the bar listens
+cat >"$t/bin/hyprctl" <<'FAKE'
+#!/usr/bin/env bash
+case $1 in
+globalshortcuts) printf '%s\n' "${LISTE:-none}" ;;
+dispatch) printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE $2" >>"$LOG.hypr"; exit "${HYPR_RC:-0}" ;;
+esac
+FAKE
+klient() { env -i PATH="$PATH" "$@" sleep 300 & pids+=("$!"); pid=$!; until [[ $(tr '\0' ' ' <"/proc/$pid/cmdline") == "sleep 300 " ]]; do :; done; }
+menue_rc() { rc=0; LISTE=${1-quickshell:sitzungen -> Menü} WAYLAND_DISPLAY=alt HYPRLAND_INSTANCE_SIGNATURE=alt a _menue "$pid" || rc=$?; }
+klient WAYLAND_DISPLAY=wayland-1 HYPRLAND_INSTANCE_SIGNATURE=dieses
+menue_rc
+[[ $rc == 0 && $(<"$LOG.hypr") == 'dieses hl.dsp.global("quickshell:sitzungen")' ]] || die "_menue: $rc $(cat "$LOG.hypr")"
+HYPR_RC=1 menue_rc
+[[ $rc != 0 ]] || die "_menue: Hyprland refused"
+rm "$LOG.hypr"
+menue_rc none
+[[ $rc != 0 ]] || die "_menue without the bar"
+for e in SSH_CONNECTION SSH_TTY SSH_CLIENT; do
+  klient WAYLAND_DISPLAY=wayland-1 HYPRLAND_INSTANCE_SIGNATURE=dieses "$e=192.0.2.7 1 2 3"
+  menue_rc
+  [[ $rc != 0 ]] || die "_menue over $e"
+done
+klient TERM=linux # no desktop of its own: that of the tmux server does not count
+menue_rc
+[[ $rc != 0 ]] || die "_menue without a desktop"
+for pid in "" x 0 999999999 "1; id"; do
+  menue_rc
+  [[ $rc != 0 ]] || die "_menue '$pid'"
+done
+[[ ! -e $LOG.hypr ]] || die "_menue called Hyprland: $(<"$LOG.hypr")"
 
 echo "part 1 passed"
 exit 0
