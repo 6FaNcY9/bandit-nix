@@ -156,6 +156,21 @@ stand() { # CLAIM → its state as it is now
 feld() { jq -r ".$2 // \"\"" "$1.json"; }
 # another tmux server (a test with tmux -L) counts its panes from %0 too: nothing there belongs to our claims
 fremder_server() { [[ -n ${TMUX:-} && $(basename -- "${TMUX%%,*}") != "${ARBEIT_SOCKET:-default}" ]]; }
+server_pfad() { # the socket of the tmux server that `tmux` asks here, also when none runs
+  local s b=$TMUX_TMPDIR
+  s=${TMUX:-}
+  s=${s%%,*}
+  [[ -n $s ]] || s=$(tmux display -p '#{socket_path}' 2>/dev/null) || s=""
+  [[ $s == /* ]] || { [[ -d $b ]] || b=/tmp; s=$(realpath -m -- "$b")/tmux-$UID/${ARBEIT_SOCKET:-default}; }
+  printf '%s' "$s"
+}
+woanders() { # woanders CLAIM: its tmux server is not the one asked here. One from before the field is of the owner's usual server
+  local s b=/run/user/$UID
+  ! fremder_server || return 0
+  s=$(feld "$1" server)
+  [[ -d $b ]] || b=/tmp
+  [[ ${s:-$b/tmux-$UID/default} != "$(server_pfad)" ]]
+}
 pane_info() { tmux display -p -t "$1" "$2" 2>/dev/null; } # empty for a dead pane
 eintrag_von_pane() { # PANE → its claim (path without suffix)
   local t0 s hit
@@ -293,7 +308,7 @@ zeigen() {
 starten() {
   local name=$1 projekt=$2 dir=$3 auftrag=$4 art=${5:-projekt} f branch pane z
   f=$(datei "$name")
-  [[ ! -f $f.json ]] || ! fremder_server || die "$name gehört zu einem anderen tmux. Dort weiter, oder hier in einer Shell ohne tmux"
+  [[ ! -f $f.json ]] || ! woanders "$f" || die "$name gehört zu einem anderen tmux. Dort weiter, oder hier in einer Shell ohne tmux"
   branch=$(git -C "$dir" branch --show-current 2>/dev/null) || branch=""
   z=wartet
   if [[ -n $auftrag ]]; then
@@ -304,9 +319,9 @@ starten() {
     rm -f -- "$f.auftrag"
   fi
   jq -n --arg name "$name" --arg projekt "$projekt" --arg ordner "$dir" --arg branch "$branch" \
-    --arg auftrag "${auftrag:0:200}" --arg von "$(von)" --argjson start "$(now)" --arg z "$z" --arg art "$art" \
+    --arg auftrag "${auftrag:0:200}" --arg von "$(von)" --argjson start "$(now)" --arg z "$z" --arg art "$art" --arg server "$(server_pfad)" \
     '{name: $name, projekt: $projekt, ordner: $ordner, branch: $branch, auftrag: $auftrag, von: $von, start: $start,
-      zustand: $z, zustand_seit: $start, ergebnis: "", sid: "", pane: "", art: $art, hand: false}' >"$f.json.tmp"
+      zustand: $z, zustand_seit: $start, ergebnis: "", sid: "", pane: "", server: $server, art: $art, hand: false}' >"$f.json.tmp"
   mv -- "$f.json.tmp" "$f.json"
   # 9>&-: a tmux server started here must not inherit the lock (it would hold it forever).
   # argv form: tmux execs it without a shell, so no name or path is ever parsed as shell code
@@ -640,6 +655,7 @@ fertig() {
 bestaetigt() { # bestaetigt QUESTION: one key in a terminal, a line from a pipe
   local ans=""
   if [[ -t 0 ]]; then
+    while read -r -s -n 1 -t 0.05 _; do :; done # a key from before the question is no answer to it
     read -r -n 1 -p "$1 [j/N] " ans || ans=""
     while read -r -s -n 1 -t 0.2 _; do :; done # an Enter typed after it would pick a row in the picker
     echo
@@ -651,6 +667,11 @@ bestaetigt() { # bestaetigt QUESTION: one key in a terminal, a line from a pipe
 schliessen() { # schliessen TARGET: the owner closes this tmux session. Whoever looks at it goes to his last one, not out of tmux
   local k
   trap '' HUP TERM # it may be the session or the popup this runs in
+  if [[ $(pane_info "$1:" '#{session_name}') == sicht ]]; then # the window of zeig closes, the next zeig opens a new one
+    tmux set-option -t "$1:" detach-on-destroy on 2>/dev/null || true
+    tmux kill-session -t "$1" 2>/dev/null || true
+    return
+  fi
   tmux set-option -t "$1:" detach-on-destroy off 2>/dev/null || true # for a client without a last session
   while IFS= read -r k; do
     [[ -z $k ]] || tmux switch-client -c "$k" -l 2>/dev/null || true
@@ -664,6 +685,7 @@ zu_hier() { # the session this popup belongs to; one that arbeit did not start h
   if ! fremder_server; then
     zeilen >/dev/null # a claim follows a name changed in tmux
     f=$(eintrag_von_tmux "$(pane_info "$id:" '#{session_name}')") || f=""
+    [[ -z $f ]] || ! woanders "$f" || f="" # only the same name
   fi
   if [[ -n $f ]]; then
     zumachen "$(feld "$f" name)"
@@ -683,10 +705,10 @@ zu_hier() { # the session this popup belongs to; one that arbeit did not start h
   schliessen "$id"
 }
 zumachen() { # zumachen NAME [--ja]
-  local name=$1 f z ans=n frage="Sitzung $1 schließen?"
+  local name=$1 f z id p start ans=n frage="Sitzung $1 schließen?"
   f=$(datei "$name")
   [[ -f $f.json ]] || die "keine Sitzung »$name« (arbeit liste)"
-  ! fremder_server || die "$name gehört zu einem anderen tmux, hier lässt sie sich nicht schließen"
+  ! woanders "$f" || die "$name gehört zu einem anderen tmux, hier lässt sie sich nicht schließen"
   if [[ ${2:-} == --ja ]]; then
     f=$(eingriff "$name" "zu $name --ja")
   elif unter_claude; then # its stdin is no answer of vino's
@@ -694,6 +716,9 @@ zumachen() { # zumachen NAME [--ja]
     die "schließen bestätigt vino selbst (zeig \"arbeit zu $name\"), oder HEAD hat seine Vollmacht: arbeit zu $name --ja"
   fi
   z=$(stand "$f")
+  # while the question is open the session may get another name: its id stays, and so do pane and start of the claim
+  id=$(pane_info "=$(tname "$name"):" '#{session_id}') || id=""
+  p=$(feld "$f" pane) start=$(feld "$f" start)
   if [[ $z == arbeitet && ${2:-} != --ja ]]; then
     frage="$name arbeitet gerade. Trotzdem schließen?"
   elif [[ $z == arbeitet ]]; then
@@ -714,9 +739,12 @@ zumachen() { # zumachen NAME [--ja]
   if [[ ${2:-} == --ja ]]; then
     tmux kill-session -t "=$(tname "$name")" 2>/dev/null || true
   else
-    schliessen "=$(tname "$name")"
+    schliessen "${id:-=$(tname "$name")}"
   fi
-  ablegen "$f"
+  [[ -z $id ]] || ! tmux has-session -t "$id" 2>/dev/null || die "$name ließ sich nicht schließen"
+  # no hit: a listing was faster and has put it away
+  f=$(jq -r --arg p "$p" --arg s "$start" 'select(.pane == $p and (.start | tostring) == $s) | input_filename' "$sitz"/*.json 2>/dev/null | head -n1) || true
+  [[ -z $f ]] || ablegen "${f%.json}"
   echo "Geschlossen: $name"
 }
 neu() {
@@ -1229,8 +1257,8 @@ von_uns() { # von_uns CLAIM TMUX-NAME: arbeit gave this name, not the owner
 verwaist() { # verwaist CLAIM: no tmux session has its name. Renamed in tmux: the claim follows (prints it). Gone: to alt/
   (
     flock -w 5 9 || exit 1
-    ! fremder_server || exit 1 # there nobody can tell
     [[ -f $1.json ]] || exit 1 # another arbeit was faster
+    ! woanders "$1" || exit 1 # here nobody can tell
     has "$(tname "$(feld "$1" name)")" && exit 1
     p=$(feld "$1" pane)
     if [[ $(eintrag_von_pane "$p") != "$1" ]]; then # kept, never deleted
@@ -1285,9 +1313,9 @@ auf_diesem_schirm() { # PANE: a process above this one runs on the pane's termin
 aufnehmen() { # aufnehmen PANE NAME HAND: a claim for a Claude that arbeit did not start
   local f
   f=$(datei "$2")
-  jq -n --arg name "$2" --arg pane "$1" --argjson hand "$3" --argjson t "$(now)" \
+  jq -n --arg name "$2" --arg pane "$1" --arg server "$(server_pfad)" --argjson hand "$3" --argjson t "$(now)" \
     '{name: $name, projekt: "", ordner: "", branch: "", auftrag: "", von: "vino", start: $t, zustand: "wartet",
-      zustand_seit: $t, ergebnis: "", sid: "", pane: $pane, art: "projekt", hand: $hand, benennen: true}' >"$f.json.tmp"
+      zustand_seit: $t, ergebnis: "", sid: "", pane: $pane, server: $server, art: "projekt", hand: $hand, benennen: true}' >"$f.json.tmp"
   mv -- "$f.json.tmp" "$f.json"
   printf '%s' "$f"
 }
@@ -1323,7 +1351,7 @@ haken() { # hook JSON on stdin; prints at most the JSON that gives Claude its ti
     if g=$(eintrag_von_tmux "$s"); then
       if [[ $(feld "$g" art) != head && ($(feld "$g" zustand) == zu || -z $(pane_info "$(feld "$g" pane)" '#{pane_id}')) ]]; then
         f=$g # started again in the shell of a closed one; title and project are looked at below
-        aendern "$f" --arg p "$p" --argjson b "$([[ -n $titel ]] && echo false || echo true)" '.pane = $p | .benennen = $b'
+        aendern "$f" --arg p "$p" --argjson b "$([[ -n $titel ]] && echo false || echo true)" --arg s "$(server_pfad)" '.pane = $p | .server = $s | .benennen = $b'
         # its start may be from before this tmux server: then no pane number of it counts (eintrag_von_pane)
         eintrag_von_pane "$p" >/dev/null || aendern "$f" --argjson t "$(now)" '.start = $t'
       else

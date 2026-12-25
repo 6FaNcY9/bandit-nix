@@ -396,6 +396,31 @@ echo j | a zu alpha >/dev/null
 [[ $(sess) == alpha/zweites ]] && calls | gq -xF 'kill-session -t =alpha'
 [[ -f $t/state/sitzungen/alt/alpha.json && ! -e $t/state/sitzungen/alpha.json ]]
 
+# the claim stays while its tmux session is still there
+reset
+a alpha >/dev/null
+printf '#!%s\n[[ $1 != display ]] || { echo "\$7"; exit; }\n[[ $1 != kill-session ]] || exit 1\n[[ "$*" != *"-t \$7"* ]] || exit 0\nexec %q "$@"\n' "$BASH" "$t/bin/tmux" >"$t/tmux-bleibt"
+mkdir -p "$t/bleibt"; mv "$t/tmux-bleibt" "$t/bleibt/tmux"; chmod +x "$t/bleibt/tmux"
+rc=0; out=$(echo j | PATH="$t/bleibt:$PATH" a zu alpha 2>&1) || rc=$?
+[[ $rc != 0 && $out != *Geschlossen* && -f $t/state/sitzungen/alpha.json ]] || die "closed, but it lives: $rc $out"
+
+# a claim belongs to the tmux server it was made on, by its socket path: another one called "default" too puts nothing away
+reset
+a alpha >/dev/null; setz alpha start 5; : >"$TS"
+[[ $(jq -r .server "$t/state/sitzungen/alpha.json") == */tmux-$UID/default ]] || die "no server in the claim"
+mkdir -p "$t/anderswo"
+TMUX=$t/anderswo/tmux-$UID/default,1,0 a liste >/dev/null; [[ -f $t/state/sitzungen/alpha.json ]] || die "gone: TMUX of another default"
+TMUX_TMPDIR=$t/anderswo a liste >/dev/null; [[ -f $t/state/sitzungen/alpha.json ]] || die "gone: another TMUX_TMPDIR"
+rc=0; out=$(echo j | TMUX_TMPDIR=$t/anderswo a zu alpha 2>&1) || rc=$?
+[[ $rc == 2 && -f $t/state/sitzungen/alpha.json ]] || die "zu from another server: $rc $out"
+a liste >/dev/null; [[ -f $t/state/sitzungen/alt/alpha.json && ! -e $t/state/sitzungen/alpha.json ]] || die "not put away on its own server"
+# a claim from before has no path: it is one of the owner's usual server (the fake tmux answers, no real one is asked)
+a plain >/dev/null; setz plain start 5; : >"$TS"
+jq 'del(.server)' "$t/state/sitzungen/plain.json" >"$t/p.json"; mv "$t/p.json" "$t/state/sitzungen/plain.json"
+TMUX_TMPDIR=$t/anderswo a liste >/dev/null; [[ -f $t/state/sitzungen/plain.json ]] || die "an old claim is gone"
+ueblich=/run/user/$UID; [[ -d $ueblich ]] || ueblich=/tmp
+TMUX_TMPDIR=$ueblich a liste >/dev/null; [[ -f $t/state/sitzungen/alt/plain.json && ! -e $t/state/sitzungen/plain.json ]] || die "an old claim stays for ever"
+
 # neu_creates_git_repo_in_src, neu_refuses_existing, neu_rejects_bad_name
 reset
 a neu frisch >/dev/null
@@ -1115,6 +1140,32 @@ schaut drei HEAD alpha
 taste_zu n "Sitzung alpha schließen? [j/N]"; sleep 0.5
 gibt alpha && [[ -f $t/state/sitzungen/alpha.json && $(zeigt eins) == alpha ]] || die "No closed it"
 setz alpha zustand arbeitet
+# a key typed before the question shows is no answer
+tmux display-popup -E -c "$(klient)" -e CLAUDECODE=1 -e "ARBEIT_STATE=$ARBEIT_STATE" -w 100% -h 6 "sleep 0.6; $BASH $tool _zu" &
+sleep 0.3; aussen eins send-keys j
+warte 'aussen eins capture-pane -p | gq -F "Trotzdem schließen? [j/N]"' || die "no question after an early key"
+sleep 0.5; gibt alpha || die "an early key closed it"
+aussen eins send-keys n; sleep 0.3; gibt alpha || die "No closed it"
+# renamed while the question is open: the same session closes, and its claim goes along
+setz beta-repo start "$(($(date +%s) - 30))"
+schaut beta-repo; [[ $(zeigt eins) == beta-repo ]]
+tmux display-popup -E -c "$(klient)" -e CLAUDECODE=1 -e "ARBEIT_STATE=$ARBEIT_STATE" -w 100% -h 6 "$BASH $tool _zu" &
+warte 'aussen eins capture-pane -p | gq -F "Sitzung beta-repo schließen? [j/N]"'
+bp=$(jq -r .pane "$t/state/sitzungen/beta-repo.json")
+tmux rename-session -t =beta-repo umgetauft; a liste >/dev/null
+aussen eins send-keys j
+warte '! gibt umgetauft && ! gibt beta-repo' || die "renamed meanwhile: it lives on"
+warte '[[ -z $(jq -r --arg p "$bp" "select(.pane == \$p) | .name" "$t"/state/sitzungen/*.json) ]]' || die "its claim stays"
+jq -e --arg p "$bp" 'select(.pane == $p)' "$t"/state/sitzungen/alt/*.json >/dev/null || die "its claim is lost"
+# "sicht" is the window of zeig: its client leaves tmux instead of showing another session, the next zeig opens a new one
+aussen sichtfenster new-session -d -x 80 -y 24 "env -u TMUX -u TMUX_PANE $BASH -c 'tmux new-session -s sicht \"sleep 300\"'"
+warte 'gibt sicht'
+sk=$(tmux list-clients -t =sicht -F '#{client_name}')
+tmux display-popup -E -c "$sk" -e "ARBEIT_STATE=$ARBEIT_STATE" -w 100% -h 6 "$BASH $tool _zu" &
+warte 'aussen sichtfenster capture-pane -p | gq -F "Sitzung sicht schließen? [j/N]"'
+aussen sichtfenster send-keys j; warte '! gibt sicht'; sleep 0.3
+! tmux list-clients -F '#{client_name}' | gq -xF -- "$sk" || die "the window of zeig shows another session"
+a beta-repo >/dev/null; schaut HEAD alpha
 taste_zu j "alpha arbeitet gerade. Trotzdem schließen? [j/N]"
 warte '! gibt alpha && [[ -f $t/state/sitzungen/alt/alpha.json ]]'
 [[ $(zeigt eins) == HEAD ]] || die "not in its last session: $(zeigt eins)"
