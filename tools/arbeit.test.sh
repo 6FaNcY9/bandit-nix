@@ -463,6 +463,7 @@ fi
 rm "$t/bin/tmux"
 unset ARBEIT_NAME CLAUDE_CODE_ENTRYPOINT PANECMD CURSESSION
 export ARBEIT_SOCKET=arbeit-namen-test TMUX_TMPDIR=$t/tm ARBEIT_PROJECTS=$t/gespraeche FEED=$t/feed ARBEIT_TOOL=$tool SHELL=$BASH
+export HISTFILE= # else each bash in a window writes .bash_history when the server stops, while the folder is being removed
 mkdir -p "$TMUX_TMPDIR" "$FEED" "$ARBEIT_PROJECTS/p"
 trap 'tmux kill-server 2>/dev/null || true; kill "${pids[@]}" 2>/dev/null || true; rm -rf "$t"' EXIT
 real=$(command -v tmux)
