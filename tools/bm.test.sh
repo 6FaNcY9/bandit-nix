@@ -91,6 +91,116 @@ EOF
 want="projects/pi.md regeln/r.md sessions/a.md lagebild.md chat/x/b.md sessions/a.md lagebild.md chat/x/b.md"
 [[ $(grep -oP '^- \K\S+' <<<"$out" | xargs) == "$want" ]] || { echo "FAIL: search order: $out" >&2; exit 1; }
 
+# test_word_search: a stand-in for the notes front. Typo, one word or two, archive behind the current note,
+# no transcripts, no text in the cache, a changed note is read again, a sensitive note shows no line.
+python3 -I -B - <<'EOF'
+import contextlib
+import http.server
+import importlib.util
+import io
+import json
+import os
+import stat
+import tempfile
+import threading
+spec = importlib.util.spec_from_file_location("bm", "bm.py")
+bm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bm)
+notes = {
+    "projects/bandit-pi.md": "# pi\nRaspberry neben Kiste, Werbefilter fuer alle",
+    "projects/garten-haus.md": "# x\nDach ist dicht",
+    "projects/musik.md": "# musik\nSamples liegen auf /mnt/x\n",
+    "archiv/musik.md": "# musik\nSamples liegen auf /mnt/x\n",
+    "projects/router.md": "---\nsensitive: true\n---\nKennwortregel Geheimsatz",
+    "sessions/a.md": "Raspberry Raspberry Raspberry", "lagebild.md": "Raspberry"}
+read, gone = [], set()
+
+
+class Front(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        path = self.path[len("/notes/"):]
+        if path in gone:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path in notes:
+            read.append(path)
+            body = notes[path]
+        else:
+            here = sorted({n[len(path):].split("/")[0] + ("/" if "/" in n[len(path):] else "") for n in notes if n.startswith(path)})
+            body = json.dumps([{"name": n, "is_dir": n.endswith("/"), "mod_time": "t", "size": len(notes.get(path + n, ""))} for n in here])
+        body = body.encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Front)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+bm.URL = "http://127.0.0.1:%d/mcp" % srv.server_port
+bm.fetch = lambda tool, args: json.dumps({"results": [{"file_path": "projects/vom-server.md", "title": "t"}]})
+
+
+def search(*words):
+    out = io.StringIO()
+    bm.sys.argv = ["bm", "search", *words]
+    with contextlib.redirect_stdout(out):
+        bm.main()
+    out = out.getvalue()
+    return [x[2:].split(" | ")[0] for x in out.splitlines() if x.startswith("- ")], out
+
+
+with tempfile.TemporaryDirectory() as ram:
+    os.environ["XDG_RUNTIME_DIR"] = ram
+    assert search("wo is der raspbery")[0] == ["projects/bandit-pi.md"], search("wo is der raspbery")
+    assert "sessions/a.md" not in read and "lagebild.md" not in read, read
+    first = len(read)
+    assert search("gartenhaus")[0] == ["projects/garten-haus.md"]
+    # read again: the note shown, and the sensitive one, which is never cached
+    assert sorted(read[first:]) == ["projects/garten-haus.md", "projects/router.md"], read[first:]
+    assert search("samples")[0] == ["projects/musik.md", "archiv/musik.md"]
+    hits, out = search("kennwortregel")
+    assert hits == ["projects/router.md"] and "Geheimsatz" not in out, out
+    cache, = [os.path.join(ram, f) for f in os.listdir(ram)]
+    assert stat.S_IMODE(os.stat(cache).st_mode) == 0o600
+    kept = json.load(open(cache))
+    assert "projects/router.md" not in kept, "a sensitive note is in the cache"
+    assert all(list(c) == sorted(c) for _, counts in kept.values() for c in counts), "the cache keeps the order of the words"
+    notes["projects/musik.md"] += "Klavierstimmer kommt"
+    assert search("klavierstimmer")[0] == ["projects/musik.md"]
+    assert "Nothing found" in search("reisepass")[1]
+    for broken in ("{broken", "[]", '{"projects/musik.md": []}'):
+        open(cache, "w").write(broken)
+        assert search("klavierstimmer")[0] == ["projects/musik.md"], broken
+    gone.add("archiv/musik.md")  # deleted between listing and reading
+    assert search("samples")[0] == ["projects/musik.md"]
+    os.remove(cache)
+    assert search("samples")[0] == ["projects/musik.md"]
+    gone.clear()
+    assert "Unsure" not in search("werbefilter")[1] and "Unsure" in search("ist die kiste eigentlich noch da oben")[1]
+    assert "Unsure" in search("werbefilder")[1] and "Unsure" in search("werbefilter 59999")[1]  # a guess, a number not looked for
+    # the server's hits show no text of a sensitive note
+    bm.fetch = lambda tool, args: json.dumps({"results": [{"file_path": p, "title": "t", "matched_chunk": "Geheimsatz"} for p in ("projects/router.md", "projects/musik.md")]})
+    assert search("--server", "x")[1].count("Geheimsatz") == 1, search("--server", "x")[1]
+    bm.fetch = lambda tool, args: json.dumps({"results": [{"file_path": "projects/vom-server.md", "title": "t"}]})
+    bm.PROJECT = "other"
+    assert search("samples")[0] == ["projects/vom-server.md"]
+    bm.PROJECT = "main"
+    for q in (["--server", "samples"], ['"samples liegen"'], ["samples AND musik"], ["tag:musik"]):
+        assert search(*q)[0] == ["projects/vom-server.md"], q
+os.environ["XDG_RUNTIME_DIR"] = "/nonexistent"
+assert search("samples")[0][0] == "projects/musik.md"  # the cache cannot be written
+del os.environ["XDG_RUNTIME_DIR"]
+assert search("samples")[0][0] == "projects/musik.md"  # a device without a RAM folder
+EOF
+
 # test_store_only: "bm --store firma" is the overview, not a traceback. BM_URL wins over --store
 # (as the help says), so this test reaches the closed port and never the real store.
 out=$(python3 -I bm.py --store firma 2>&1 </dev/null) && { echo "FAIL: exit 0" >&2; exit 1; }
