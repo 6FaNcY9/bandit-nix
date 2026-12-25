@@ -44,8 +44,16 @@ attrappe() { # the commands of the shell: data commands print a file, everything
   local name=$1
   case $name in
   netzWaechter) exec sleep infinity ;;
-  sitzungen | netz | warnungen) cat "$F/$name.json" ;;
-  hin) printf 'hin <%s>\n' "${@:2}" >>/probe/aufrufe.log && return ;; # one line per argument
+  sitzungen)
+    [[ ! -e $F/haengt ]] || exec sleep infinity
+    cat "$F/$name.json"
+    ;;
+  netz | warnungen) cat "$F/$name.json" ;;
+  hin) # one line per argument
+    printf 'hin <%s>\n' "${@:2}" >>/probe/aufrufe.log
+    [[ ! -e $F/weg ]] || exit 2 # like arbeit for a session that has ended
+    return
+    ;;
   lichtSetzen) awk -v p="${2%\%}" 'BEGIN {printf "%d\n", p * 255 / 100}' >"$F/licht/brightness" ;;
   streamAus) rm -f "$XDG_RUNTIME_DIR/bar-stream-manual" ;;
   vpnListe) cat "$F/vpn" ;;
@@ -65,13 +73,14 @@ vpn_meldet() { # the signal of NetworkManager for a changed connection
     -m org.freedesktop.DBus.Mock.EmitSignal org.freedesktop.NetworkManager.Connection.Active StateChanged uu '[<uint32 2>, <uint32 1>]' >/dev/null
 }
 
-sechs() { # six invented sessions, one asks; the order is not the one of the menu
+sechs() { # six invented sessions, one asks; the order is not the one of the menu. A seventh is not from arbeit and has a name twice
   jq -n --argjson t "$(date +%s)" 'def s($n; $z; $m; $schritt): {name: $n, tmux: $n, zustand: $z, seit: ($t - $m * 60), auftrag: "", frage: "",
       schritt: $schritt, art: (if $n == "HEAD" then "head" else "projekt" end), post: false, wild: false, sid: ("s-" + $n)};
     [s("HEAD"; "wartet"; 25; "Zwei Aufträge verteilt"), s("garten"; "fertig"; 190; "Beete neu sortiert"),
      s("laden/kasse"; "wartet"; 4; "Alle Tests grün, 3 Dateien geändert"), s("wiki"; "arbeitet"; 12; "schreibt Abschnitt 3"),
      (s("rezepte"; "fragt"; 2; "liest die Liste") | .frage = "Soll ich die alten Rezepte zusammenlegen oder nur die doppelten löschen? Es sind 14 Stück."),
-     s("fotos"; "wartet"; 47; "Album „Sommer“ ist fertig")]' >"$F/sitzungen.json"
+     s("fotos"; "wartet"; 47; "Album „Sommer“ ist fertig"),
+     (s("wiki"; "zu"; 0; "") | .wild = true | .tmux = "" | .seit = null | .sid = "s-fremd" | .ordner = "/home/x/notizen/wiki")]' >"$F/sitzungen.json"
 }
 
 daten() { # invented data, SZENE changes it
@@ -245,6 +254,10 @@ hl.bind("SUPER + n", hl.dsp.exec_cmd("~/.local/bin/arbeit _taste naechste"))
 hl.bind("SUPER + grave", hl.dsp.global("quickshell:meldungen"))
 hl.bind("SUPER + SHIFT + period", hl.dsp.global("quickshell:meldungen-zu"))
 LUA
+  # the real arbeit behind the keys (Super+C, Super+N, Alt+S); only the picker itself is left out
+  mkdir -p ~/.local/bin
+  printf '%s\n' "#!$BASH" 'if [[ $1 == wahl ]]; then echo wahl >>/probe/aufrufe.log; else exec bash /arbeit "$@"; fi' >~/.local/bin/arbeit
+  chmod +x ~/.local/bin/arbeit
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 labwc >/probe/labwc.log 2>&1 &
   bis test -S "$XDG_RUNTIME_DIR/wayland-0"
   # the watchdog fd is what start-hyprland passes; without it Hyprland paints a warning over the photo
@@ -597,10 +610,10 @@ testen_sitzungen() {
   pruefe "noch einmal Super+C schließt es" menue_weg
   sitzungen_auf
   tasten 0
-  sprung "0 springt zu HEAD, genau einmal" "hin <HEAD>"
+  sprung "0 springt zu HEAD, genau einmal" "head"
   sitzungen_auf
   tasten Return
-  sprung "Super+C und Enter: auch HEAD" "hin <HEAD>"
+  sprung "Super+C und Enter: auch HEAD" "head"
   n=0
   for a in rezepte fotos laden/kasse wiki garten; do # asks, waits (the longest first), works, done
     sitzungen_auf
@@ -660,14 +673,59 @@ testen_sitzungen() {
   liste '[.[] | select(.name == "HEAD" or .name == "wiki")]'
   vorher=$(bild "900,4 500x34") # the bar without the clock
   super n
-  pruefe "Super+N, wenn keine wartet: eine kurze Meldung" popup_da
+  pruefe "Super+N, wenn keine wartet: ein kurzer Hinweis" hinweis_da
   sprung "und kein Sprung" ""
-  pruefe "sie geht von selbst" popup_weg
-  pruefe "und zählt nicht als neu" eval '[[ $(bild "900,4 500x34") == "$vorher" ]]'
+  pruefe "er geht von selbst" eval '! hinweis_da'
+  pruefe "und zählt nicht als Meldung" eval '[[ $(bild "900,4 500x34") == "$vorher" ]]'
+  : >"$XDG_RUNTIME_DIR/bar-ruhe"
+  : >"$XDG_RUNTIME_DIR/bar-stream-manual"
+  sleep 0.6
+  super n
+  pruefe "auch bei „Nicht stören“ und im Stream-Modus" hinweis_da
+  rm "$XDG_RUNTIME_DIR/bar-ruhe" "$XDG_RUNTIME_DIR/bar-stream-manual"
+  bis eval '! hinweis_da'
   liste '[]'
   sitzungen_auf
   tasten 0
   sprung "ohne HEAD startet 0 ihn" "head"
+
+  # the list changes while it is open
+  liste
+  sitzungen_auf
+  liste 'map(if .name == "garten" then .zustand = "fragt" | .seit -= 9000 else . end)'
+  tasten 1
+  sprung "offene Liste: eine neue Frage ordnet nichts um" "hin <rezepte>"
+  liste
+  sitzungen_auf
+  liste 'map(select(.name != "fotos"))'
+  tasten 2
+  klick 1800 421
+  sleep 0.3
+  pruefe "beendet, während die Liste offen ist: ihre Zahl und ihre Zeile tun nichts" menue_da
+  tasten 3
+  sprung "und keine rückt nach" "hin <laden/kasse>"
+  : >"$F/weg"
+  liste
+  sitzungen_auf
+  tasten 2
+  pruefe "ein Sprung, der nicht geht, sagt es" hinweis_da
+  sprung "nach genau einem Versuch" "hin <fotos>"
+  rm "$F/weg"
+  bis eval '! hinweis_da'
+
+  # arbeit hangs, from the start
+  : >"$F/haengt"
+  leiste_aus
+  leiste_an
+  sleep 1.5
+  sitzungen_auf
+  tasten Return
+  sprung "Liste nie gelesen: Enter führt trotzdem zu HEAD" "head"
+  rm "$F/haengt"
+  liste
+  sleep 15
+  super n
+  sprung "ein hängendes arbeit gibt nach 15 s auf, dann ist die Liste da" "hin <rezepte>"
 
   # stream mode: other names, steps and questions give the same picture; days, because minutes go by meanwhile
   local tage='.[4].seit -= 200000'
@@ -693,10 +751,7 @@ testen_sitzungen() {
   sprung "Stream-Modus: springen geht weiter" "hin <rezepte>"
   rm -f "$XDG_RUNTIME_DIR/bar-stream-manual"
 
-  # Alt+S in a real tmux with the real tmux.conf; only the picker itself is left out
-  mkdir -p ~/.local/bin
-  printf '%s\n' "#!$BASH" 'if [[ $1 == wahl ]]; then echo wahl >>/probe/aufrufe.log; else exec bash /arbeit "$@"; fi' >~/.local/bin/arbeit
-  chmod +x ~/.local/bin/arbeit
+  # Alt+S in a real tmux with the real tmux.conf
   terminal() { # terminal [ENV]: a window with a client of the cage's own tmux
     vorher=$(hyprctl clients -j | jq length)
     env SHELL="$BASH" "$@" foot -c "$PROBE_FOOT" --app-id kitty tmux -L probe -f /tmux.conf new-session -A -s test sleep infinity 2>>/probe/foot.log &
@@ -735,6 +790,7 @@ leisten() { hyprctl layers -j | jq '[.. | objects | select(.namespace? == "leist
 popup_auf() { hyprctl layers -j | jq -e --arg m "$1" '[.[$m] | .. | objects | select(.namespace? == "leiste-meldungen" and .h > 1)] | length == 1'; } # popup_auf MONITOR
 popup_da() { (($(popup_hoehe) > 0)); }
 popup_weg() { ! popup_da; }
+hinweis_da() { hyprctl layers -j | jq -e '[.. | objects | select(.namespace? == "leiste-hinweis")] | length == 1' >/dev/null; } # the bar's own short answer
 knopf_da() { ! gleich "1140,4 120x34|900,4 120x34"; } # the right half of the bar has grown by one button
 popup_foto() { grim -g "1728,50 520x$(popup_hoehe)" -t ppm "$1"; }
 popup_wie() { popup_foto /probe/jetzt.ppm && gleiche_worte /probe/jetzt.ppm "$1"; } # popup_wie FILE
@@ -867,6 +923,14 @@ testen_meldungen() {
   tasten 2
   sleep 0.3
   pruefe "sie steht im Verlauf" im_verlauf 1
+  tasten Escape
+  bis menue_weg
+  melde --transient -t 500 "Nur kurz"
+  sleep 1.2
+  menue_auf
+  tasten 2
+  sleep 0.3
+  pruefe "auch eine flüchtige, die niemand sah" im_verlauf 2
   tasten Escape
   bis menue_weg
   id=$(melde -p -t 500 -u critical "Finger auflegen" "Der Leser wartet.")
