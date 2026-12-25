@@ -9,6 +9,7 @@
 #   arbeit zeilen --json           every session as one JSON array, for the bar and the menu (steps come from lage)
 #   arbeit hin <name|sid>          jump to exactly this session; a sid that arbeit did not start: lage hin
 #   arbeit _menue <pid>            (tmux key Alt+S) opens the bar's list of sessions, or fails and tmux opens the picker
+#   arbeit _taste sitzungen|naechste   (Super+C, Super+N) the bar's list or its jump; without the bar: head, naechste
 #   arbeit _lauf <name>            (inside the tmux pane) runs Claude with the stored auftrag as one argument
 # State: $ARBEIT_STATE (default ~/.local/state/arbeit): sitzungen/<name>.json (claim), <name>.auftrag, lock.
 # The auftrag never passes through a shell command line: it goes into a file and Claude gets it as one argv.
@@ -1421,8 +1422,12 @@ hin() { # hin NAME|SID: the owner picked exactly this session (bar, menu)
     die "keine Sitzung »$1« (arbeit liste)"
   fi
 }
+leiste_ruft() { # leiste_ruft NAME: presses this shortcut of the bar; fails when nobody listens (Hyprland forgets the name when the bar goes)
+  [[ $(timeout 1 hyprctl globalshortcuts 2>/dev/null) == *"quickshell:$1 "* ]] || return 1
+  timeout 1 hyprctl dispatch "hl.dsp.global(\"quickshell:$1\")" >/dev/null 2>&1
+}
 menue() { # menue PID: the tmux client PID pressed the key. Fails unless it is a terminal on this desktop and the bar listens
-  local e ruf="quickshell:sitzungen"
+  local e
   [[ $1 =~ ^[1-9][0-9]*$ && -r /proc/$1/environ ]] || return 1
   # the client's own environment: that of the tmux server is from its start, maybe from another desktop or over SSH
   unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
@@ -1433,9 +1438,14 @@ menue() { # menue PID: the tmux client PID pressed the key. Fails unless it is a
     esac
   done <"/proc/$1/environ"
   [[ -n ${WAYLAND_DISPLAY:-} && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 1
-  # Hyprland forgets the name when the bar goes
-  [[ $(timeout 1 hyprctl globalshortcuts 2>/dev/null) == *"$ruf"* ]] || return 1
-  timeout 1 hyprctl dispatch "hl.dsp.global(\"$ruf\")" >/dev/null 2>&1
+  leiste_ruft sitzungen
+}
+taste() { # taste sitzungen|naechste: Super+C and Super+N; without the bar they still go to HEAD and to the next session
+  case $1 in
+  sitzungen) leiste_ruft sitzungen || kopf ;;
+  naechste) leiste_ruft naechste || naechste ;;
+  *) die "Aufruf: arbeit _taste sitzungen|naechste" ;;
+  esac
 }
 
 case ${1:-} in
@@ -1503,6 +1513,7 @@ hin)
 wahl) wahl ;;
 _vorschau) vorschau "${2:-}" ;;
 _menue) menue "${2:-}" ;;
+_taste) taste "${2:-}" ;;
 naechste) naechste ;;
 "")
   if [[ -n ${TMUX:-} || (-t 0 && -t 1) ]]; then

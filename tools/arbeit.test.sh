@@ -621,6 +621,21 @@ for pid in "" x 0 999999999 "1; id"; do
 done
 [[ ! -e $LOG.hypr ]] || die "_menue called Hyprland: $(<"$LOG.hypr")"
 
+# _taste: Super+C and Super+N ask the bar while it listens; else HEAD and the next session, as without the bar
+taste() { rm -f "$LOG.hypr"; : >"$LOG"; LISTE=$2 HYPRLAND_INSTANCE_SIGNATURE=dieses WAYLAND_DISPLAY=x a _taste "$1"; }
+for x in sitzungen naechste; do
+  taste "$x" $'quickshell:sitzungen -> Menü\nquickshell:naechste -> Weiter'
+  [[ $(<"$LOG.hypr") == "dieses hl.dsp.global(\"quickshell:$x\")" ]] || die "_taste $x: $(cat "$LOG.hypr")"
+  ! grep -q kitty "$LOG" || die "_taste $x: bar and arbeit"
+done
+setz HEAD zustand arbeitet; setz beta-repo zustand fragt
+kitty_zeigt() { local i; for ((i = 0; i < 100; i++)); do ! grep -qxF "kitty --class cockpit tmux attach -t =$1" "$LOG" || return 0; sleep 0.05; done; die "no terminal with $1: $(cat "$LOG")"; }
+taste sitzungen none; kitty_zeigt HEAD
+taste naechste none; kitty_zeigt beta-repo
+HYPR_RC=1 taste sitzungen 'quickshell:sitzungen -> Menü'; kitty_zeigt HEAD
+rc=0; taste menue-zu none 2>/dev/null || rc=$?
+[[ $rc == 2 ]] || die "_taste with another name: $rc"
+
 echo "part 1 passed"
 exit 0
 fi

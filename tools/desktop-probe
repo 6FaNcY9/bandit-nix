@@ -240,8 +240,8 @@ hl.config({
   cursor = { invisible = true },
 })
 hl.bind("SUPER + i", hl.dsp.global("quickshell:menue"))
-hl.bind("SUPER + c", hl.dsp.global("quickshell:sitzungen"))
-hl.bind("SUPER + n", hl.dsp.global("quickshell:naechste"))
+hl.bind("SUPER + c", hl.dsp.exec_cmd("~/.local/bin/arbeit _taste sitzungen"))
+hl.bind("SUPER + n", hl.dsp.exec_cmd("~/.local/bin/arbeit _taste naechste"))
 hl.bind("SUPER + grave", hl.dsp.global("quickshell:meldungen"))
 hl.bind("SUPER + SHIFT + period", hl.dsp.global("quickshell:meldungen-zu"))
 LUA

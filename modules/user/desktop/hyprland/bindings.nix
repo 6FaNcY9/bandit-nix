@@ -6,7 +6,6 @@
   ...
 }: let
   mod = "SUPER";
-  shellLeiste = config.desktop.leiste == "neu";
   shellMeldungen = config.desktop.meldungen == "leiste";
 
   # Home Manager's Lua renderer requires structured call arguments. Inline
@@ -136,16 +135,9 @@
   # ─── System ────────────────────────────────────────────
   systemBindings = [
     (execBinding "${mod} + SHIFT + c" "hyprctl reload" "reload Hyprland config")
-    (
-      if shellLeiste
-      then bind "${mod} + c" ''hl.dsp.global("quickshell:sitzungen")'' "Sitzungen (Menü; dann 0: HEAD, 1-9: hin)"
-      else execBinding "${mod} + c" "~/.local/bin/arbeit head" "arbeit: HEAD session (you talk, HEAD delegates)"
-    )
-    (
-      if shellLeiste
-      then bind "${mod} + n" ''hl.dsp.global("quickshell:naechste")'' "nächste Sitzung, die fragt oder wartet"
-      else execBinding "${mod} + n" "~/.local/bin/arbeit naechste" "nächste Sitzung, die fragt oder wartet"
-    )
+    # both ask the bar and do without it when it is down or not there
+    (execBinding "${mod} + c" "~/.local/bin/arbeit _taste sitzungen" "Sitzungen (Menü; dann 0: HEAD, 1-9: hin), ohne Leiste: HEAD")
+    (execBinding "${mod} + n" "~/.local/bin/arbeit _taste naechste" "nächste Sitzung, die fragt oder wartet")
     (execBinding "${mod} + CTRL + c" "~/.local/bin/arbeit" "arbeit: pick a session (Sitzungen)")
     (execBinding "${mod} + w" "~/.local/bin/werkbank" "werkbank: dev window for a project")
     (execBinding "${mod} + SHIFT + h" "~/.local/bin/hypr-pong" "phone (scrcpy) as right column, toggle")
