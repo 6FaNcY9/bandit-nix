@@ -3,45 +3,7 @@
   bandit,
   ...
 }: let
-  lage = pkgs.writers.writePython3Bin "lage" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/lage.py);
-  pult = pkgs.writers.writePython3Bin "pult" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/pult.py);
-  wie = pkgs.writers.writePython3Bin "wie" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/wie.py);
-  liefern = pkgs.writeShellApplication {
-    name = "liefern";
-    # The queued scripts inherit this PATH: no util-linux here, its mount and su would hide the system's setuid ones.
-    # flock, git, gpg and sudo come from the system.
-    runtimeInputs = [pkgs.coreutils pkgs.gnused pkgs.gnugrep];
-    text = builtins.readFile ../../../../tools/liefern;
-  };
-  wt = pkgs.writeShellApplication {
-    name = "wt";
-    runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnugrep];
-    text = builtins.readFile ../../../../tools/wt;
-  };
-  # Home sweep with manifest and undo (tools/aufraeumen, spec docs/specs/2026-12-18-werkbank-arbeit-design.md).
-  aufraeumen = pkgs.writeShellApplication {
-    name = "aufraeumen";
-    runtimeInputs = with pkgs; [coreutils findutils gnugrep gnused gawk git];
-    text = builtins.readFile ../../../../tools/aufraeumen;
-  };
-  # One named Claude session per folder in tmux, HEAD that delegates (tools/arbeit, same spec).
-  arbeit = pkgs.writeShellApplication {
-    name = "arbeit";
-    runtimeInputs = with pkgs; [coreutils findutils gnugrep gnused gawk git jq fzf tmux util-linux];
-    text = builtins.readFile ../../../../tools/arbeit;
-  };
-  mc = pkgs.writeShellApplication {
-    name = "mc";
-    runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnused pkgs.gawk pkgs.openssh];
-    text = builtins.readFile ../../../../tools/mc;
-  };
-  auslagern = pkgs.writeShellApplication {
-    name = "auslagern";
-    runtimeInputs = with pkgs; [openssh curl jq gnutar rsync coreutils gawk gnugrep];
-    # SC2029: the remote command lines are built client-side on purpose; hash and size are regex-checked first.
-    excludeShellChecks = ["SC2029"];
-    text = builtins.readFile ../../../../tools/auslagern/auslagern;
-  };
+  inherit (import ../../../../tools {inherit pkgs;}) lage pult wie liefern wt aufraeumen arbeit mc auslagern;
   # The Cockpit pane: lage on top, below it the shared tmux session "sicht" (also zeig's) for deploys, sudo,
   # the finger and code Claude shows (kitty splits).
   cockpitSession = pkgs.writeText "cockpit-session" ''

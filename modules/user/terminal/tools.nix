@@ -6,8 +6,7 @@
   ...
 }: let
   desktop = !(bandit.isPhone or false);
-  # Shared memory bridge (Basic Memory on bandit-lab): plain HTTPS MCP, so agents without an MCP client can read and write the notes.
-  bm = pkgs.writers.writePython3Bin "bm" {flakeIgnore = ["E501"];} (builtins.readFile ../../../tools/bm.py);
+  inherit (import ../../../tools {inherit pkgs;}) bm;
   serenaMcp = pkgs.writeShellApplication {
     name = "serena-mcp";
     text = ''
