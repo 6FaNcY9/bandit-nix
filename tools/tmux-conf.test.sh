@@ -16,7 +16,7 @@ chmod +x "$t/mit/.local/bin/arbeit"
 keys() { HOME=$1 tmux -L arbeit-test -f "$conf" start-server \; list-keys -T root; tmux -L arbeit-test kill-server 2>/dev/null || true; }
 
 with=$(keys "$t/mit")
-for k in M-m M-s M-0 M-z M-n; do
+for k in M-m M-s M-0 M-z M-n M-x; do
   grep -qE "bind-key +-T root +$k " <<<"$with" || { echo "FAIL: $k missing"; exit 1; }
 done
 grep -qE 'M-s +if-shell .*arbeit _menue .*display-popup .*arbeit wahl' <<<"$with"
@@ -34,9 +34,11 @@ without=$(keys "$t/ohne")
 grep -qE 'bind-key +-T root +M-t ' <<<"$without"
 grep -qE 'bind-key +-T root +M-s ' <<<"$without" && { echo "FAIL: M-s without arbeit"; exit 1; }
 # the menu: every letter in it is also bound with Alt (it teaches the keys), except r and b; Enter must stay free to pick a row
-grep -qE 'M-m +display-menu ' <<<"$without"
-grep -E 'M-m +display-menu ' <<<"$without" | grep -qE '" Enter ' && { echo "FAIL: Enter is a menu key"; exit 1; }
-for k in s 0 n z t w Left Right d o; do
+grep -qE 'M-m +source-file .*display-menu ' <<<"$without"
+grep -qE 'M-x +display-popup .*arbeit _zu' <<<"$with"
+grep -qE 'M-x +confirm-before ' <<<"$without" || { echo "FAIL: M-x without arbeit"; exit 1; }
+grep -E 'M-m .*display-menu ' <<<"$without" | grep -qE '" Enter ' && { echo "FAIL: Enter is a menu key"; exit 1; }
+for k in s 0 n z x t w Left Right d o; do
   grep -qE "bind-key +-T root +M-$k " <<<"$with" || { echo "FAIL: menu letter $k has no Alt key"; exit 1; }
 done
 # session rows only where arbeit is installed
@@ -77,4 +79,57 @@ for k in M-s "M-m s"; do
   done
 done
 [[ $(taste "$da" M-s TERM=xterm) == wahl ]] || { echo "FAIL: a client without a desktop got the menu"; exit 1; }
+
+# The menu itself, and closing with it, in a real client. HOME decides whether arbeit is there; the sessions are the test's own.
+printf '#!/bin/sh\nexec bash "%s" "$@"\n' "$here/arbeit" >"$t/mit/.local/bin/arbeit"
+innen() { tmux -L arbeit-test "$@"; }
+sieht() { for ((i = 0; i < 80; i++)); do ! tmux -L aussen capture-pane -p | grep -F -- "$1" >/dev/null || return 0; sleep 0.1; done; echo "FAIL: '$1' not on screen (line ${BASH_LINENO[0]}):"; tmux -L aussen capture-pane -p; exit 1; }
+druecke() { sleep 0.3; tmux -L aussen send-keys "$@"; }
+auf() { # auf HOME: sessions eins, zwei and drei; the client was in zwei and shows drei
+  for s in eins zwei drei; do
+    env -u WAYLAND_DISPLAY HOME="$1" PATH="$t/stub:$PATH" ARBEIT_STATE="$t/state" ARBEIT_SOCKET=arbeit-test ARBEIT_SESSIONS="$t/keine" CLAUDECODE=1 \
+      tmux -L arbeit-test -f "$conf" new-session -d -s "$s" 'sleep 60'
+  done
+  tmux -L aussen -f /dev/null new-session -d -x "${2:-100}" -y 40 env -u TMUX tmux -L arbeit-test attach -t zwei
+  for ((i = 0; i < 50; i++)); do [[ -z $(innen list-clients) ]] || break; sleep 0.1; done
+  innen switch-client -c "$(innen list-clients -F '#{client_name}')" -t drei
+}
+zu() { tmux -L aussen kill-server; innen kill-server; }
+weg() { for ((i = 0; i < 50; i++)); do innen has-session -t "=$1" 2>/dev/null || break; sleep 0.1; done; [[ $(innen list-sessions -F '#S' | paste -sd' ') == "$2" && $(innen list-clients -F '#{client_session}') == "$3" ]] || { echo "FAIL: after closing $1: $(innen list-sessions; innen list-clients)"; exit 1; }; }
+auf "$t/mit"
+druecke M-m
+for z in "│ SITZUNG " "Andere Sitzung wählen  *(s)" "Nächste, die auf dich wartet  *(n)" "Zurück zur letzten  *(z)" "HEAD  *(0)" "Diese Sitzung schließen  *(x)" \
+  "│ FENSTER " "Neues Fenster  *(t)" "Fenster schließen  *(w)" "Ein Fenster zurück" "Ein Fenster weiter" "│ TEILEN " "Rechts daneben (Alt+Enter)  *(r)" "Darunter  *(d)" \
+  "Zum nächsten Teil  *(o)" "Nach oben blättern (q beendet)  *(b)"; do
+  sieht "Nach oben"
+  tmux -L aussen capture-pane -p | grep -- "$z" >/dev/null || { echo "FAIL: menu row '$z'"; tmux -L aussen capture-pane -p; exit 1; }
+done
+[[ $(tmux -L aussen capture-pane -p | grep -c 'Diese Sitzung') == 1 ]]
+druecke x; sieht "Sitzung drei schließen? [j/N]"; druecke n; sleep 0.5
+innen has-session -t =drei
+druecke M-x; sieht "Sitzung drei schließen? [j/N]"; druecke j; weg drei "eins zwei" zwei
+druecke M-m; sieht "SITZUNG"; druecke x; sieht "Sitzung zwei schließen? [j/N]"; druecke j; weg zwei eins eins
+zu
+# without arbeit (a server), and on the narrow screen of a phone
+auf "$t/ohne" 44
+druecke M-m; sieht "Diese Sitzung"
+tmux -L aussen capture-pane -p | grep -E 'HEAD|Andere|wartet' && { echo "FAIL: arbeit rows on a server"; exit 1; }
+druecke x; sieht "schließen? (j/n)"; druecke n; sleep 0.3; innen has-session -t =drei
+druecke M-x; sieht "Sitzung drei schließen? (j/n)"; druecke j; weg drei "eins zwei" "$(innen list-clients -F '#{client_session}')"
+zu
+auf "$t/mit" 44; druecke M-x; sieht "Sitzung drei schließen?"; druecke j; weg drei "eins zwei" zwei; zu
+
+# eigen.conf wins, a change in it needs only Alt+m, and a mistake in it does not cost the menu
+mkdir -p "$t/mit/.config/tmux"
+eigen=$t/mit/.config/tmux/eigen.conf
+echo 'bind -n M-t display-message eigene' >"$eigen"
+keys "$t/mit" | grep -E 'M-t +display-message' >/dev/null || { echo "FAIL: eigen.conf does not win"; exit 1; }
+auf "$t/mit"
+echo 'bind -n M-g display-message neue' >"$eigen"
+druecke M-m; sieht "SITZUNG"
+innen list-keys -T root | grep -E 'M-g +display-message' >/dev/null || { echo "FAIL: eigen.conf not read again"; exit 1; }
+druecke Escape
+echo 'gibtsnicht' >"$eigen"
+druecke M-m; sleep 0.5; tmux -L aussen capture-pane -p | tee "$t/kaputt" | grep SITZUNG >/dev/null || { echo "FAIL: no menu with a mistake in eigen.conf"; cat "$t/kaputt"; exit 1; }
+zu
 echo "tmux-conf: all tests passed"
