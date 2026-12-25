@@ -94,12 +94,17 @@ auf() { # auf HOME: sessions eins, zwei and drei; the client was in zwei and sho
   for ((i = 0; i < 50; i++)); do [[ -z $(innen list-clients) ]] || break; sleep 0.1; done
   innen switch-client -c "$(innen list-clients -F '#{client_name}')" -t drei
 }
-zu() { tmux -L aussen kill-server; innen kill-server; }
+zu() { # returns when the server is gone: the next one on its socket would meet the dying one
+  local p i
+  p=$(innen display -p '#{pid}')
+  tmux -L aussen kill-server; innen kill-server
+  for ((i = 0; i < 100; i++)); do [[ -e /proc/$p ]] || return 0; sleep 0.05; done
+}
 weg() { for ((i = 0; i < 50; i++)); do innen has-session -t "=$1" 2>/dev/null || break; sleep 0.1; done; [[ $(innen list-sessions -F '#S' | paste -sd' ') == "$2" && $(innen list-clients -F '#{client_session}') == "$3" ]] || { echo "FAIL: after closing $1: $(innen list-sessions; innen list-clients)"; exit 1; }; }
 auf "$t/mit"
 druecke M-m
 for z in "│ SITZUNG " "Andere Sitzung wählen  *(s)" "Nächste, die auf dich wartet  *(n)" "Zurück zur letzten  *(z)" "HEAD  *(0)" "Diese Sitzung schließen  *(x)" \
-  "│ FENSTER " "Neues Fenster  *(t)" "Fenster schließen  *(w)" "Ein Fenster zurück" "Ein Fenster weiter" "│ TEILEN " "Rechts daneben (Alt+Enter)  *(r)" "Darunter  *(d)" \
+  "│ FENSTER " "Neues Fenster  *(t)" "Fenster schließen  *(w)" "Ein Fenster zurück ←  *(Left)" "Ein Fenster weiter →  *(Right)" "│ TEILEN " "Rechts daneben (Alt+Enter)  *(r)" "Darunter  *(d)" \
   "Zum nächsten Teil  *(o)" "Nach oben blättern (q beendet)  *(b)"; do
   sieht "Nach oben"
   tmux -L aussen capture-pane -p | grep -- "$z" >/dev/null || { echo "FAIL: menu row '$z'"; tmux -L aussen capture-pane -p; exit 1; }
