@@ -22,9 +22,9 @@ in {
   stylix =
     stylixTheme
     // {
-      # Laptop default "Vino" (owner picked it in the palette vote, 2026-12-18);
-      # Signature Dark and Grey Console (mkStylixTheme, still the phone's look) are boot entries.
-      base16Scheme = ../../themes/vino.yaml;
+      # Default Gruvbox Material (owner, 2026-12-25); the laptop switches to the other palettes with `farbe`
+      # (hosts/bandit/farben.nix). Signature Dark and Grey Console (mkStylixTheme, still the phone's look) are boot entries.
+      base16Scheme = ../../themes/gruvbox.yaml;
       targets = {
         gtk.enable = true;
         grub.enable = true;

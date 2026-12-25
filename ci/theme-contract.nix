@@ -20,6 +20,15 @@
     "success"
     "surface"
   ];
+  # A new palette joins this list, so none comes in unmeasured (ci/kontrast.py). Vino, older, misses it: base08 is 4.29:1.
+  measured = {
+    Gruvbox = ../themes/gruvbox.yaml;
+    Dracula = ../themes/dracula.yaml;
+    Catppuccin = ../themes/catppuccin.yaml;
+    Bernstein = ../themes/bernstein.yaml;
+    Nachtblau = ../themes/nachtblau.yaml;
+    Papier = ../themes/papier.yaml;
+  };
 in
   assert lib.assertMsg (theme.name == "Gruvbox") "workstationTheme.name must stay Gruvbox";
   assert lib.assertMsg (builtins.pathExists ../themes/gruvbox-light.yaml) "themes/gruvbox-light.yaml missing (light specialisation)";
@@ -32,6 +41,11 @@ in
   assert lib.assertMsg (theme.fonts.interface.name == "Noto Sans") "workstationTheme interface font changed";
   assert lib.assertMsg (theme.icons.name == "Papirus-Dark") "workstationTheme icon theme changed";
   assert lib.assertMsg (theme.cursor.name == "Bibata-Modern-Ice") "workstationTheme cursor theme changed";
-    pkgs.runCommand "bandit-nix-theme-contract" {} ''
+    pkgs.runCommand "bandit-nix-theme-contract" {nativeBuildInputs = [pkgs.python3];} ''
+      ${lib.concatStrings (lib.mapAttrsToList (name: file: ''
+          grep -qx 'name: "${name}"' ${file}
+          python3 ${./kontrast.py} ${file} ${repoConfig.lookRoles.${name}.focus}
+        '')
+        measured)}
       touch "$out"
     ''

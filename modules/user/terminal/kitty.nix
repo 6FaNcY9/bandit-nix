@@ -5,6 +5,26 @@
 }: let
   colors = config.lib.stylix.colors.withHashtag;
 in {
+  # Stylix always renders the base16 template: color8 = base02 (unreadable as text), 9-14 = 1-6 and a selection
+  # filled with base03. A base24 scheme brings its own bright colours, and its base03 is a text colour.
+  # mkAfter: behind Stylix's include, which sits after `settings` in kitty.conf (the last line wins).
+  imports = [
+    {
+      programs.kitty.extraConfig = lib.mkIf (colors.system == "base24") (lib.mkAfter ''
+        color0 ${colors.base01}
+        color8 ${colors.base03}
+        color9 ${colors.base12}
+        color10 ${colors.base14}
+        color11 ${colors.base13}
+        color12 ${colors.base16}
+        color13 ${colors.base17}
+        color14 ${colors.base15}
+        selection_background ${colors.base05}
+        selection_foreground ${colors.base00}
+      '');
+    }
+  ];
+
   programs.kitty = {
     enable = true;
 

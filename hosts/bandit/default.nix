@@ -6,6 +6,7 @@
 }: {
   imports = [
     ./hardware.nix
+    ./farben.nix
   ];
 
   networking.hostName = "bandit";
@@ -28,10 +29,10 @@
   };
 
   # Grey Console, the laptop look until 2026-12-03, and Signature Dark, the
-  # look until 2026-12-10 (Pipeline is the default now, modules/desktop/theme.nix).
+  # look until 2026-12-10 (Gruvbox is the default now, modules/desktop/theme.nix).
   # Pick "grey-console" or "signature" in GRUB, or switch live:
   # sudo /run/current-system/specialisation/signature/bin/switch-to-configuration switch
-  # Back to Pipeline: boot the default GRUB entry, or
+  # Back to Gruvbox: boot the default GRUB entry, or
   # sudo /nix/var/nix/profiles/system/bin/switch-to-configuration switch
   specialisation.grey-console.configuration = {
     stylix.base16Scheme = lib.mkForce ../../themes/material-sand-dark.yaml;

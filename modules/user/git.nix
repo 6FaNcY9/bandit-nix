@@ -18,7 +18,8 @@ in {
         navigate = true;
         side-by-side = true;
         line-numbers = true;
-        syntax-theme = "gruvbox-dark";
+        # The 16 terminal colours: follows every palette, also in open windows.
+        syntax-theme = "ansi";
       };
     };
 

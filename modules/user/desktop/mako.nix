@@ -17,7 +17,7 @@ in {
       margin = "8,8";
       padding = "12,14";
       border-size = 3;
-      border-radius = 2;
+      border-radius = config.look.rund;
       icons = true;
       max-icon-size = 48;
       markup = true;

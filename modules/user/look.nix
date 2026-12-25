@@ -17,12 +17,14 @@ in {
       text: the palette (with #) safe as text on base00/base01.
       textOnDark: the raw slot overrides behind `text` (for Stylix targets).
       focusText: the focus colour when it is used as text.
+      rund: corner radius in px, the same for windows, menus, notifications and controls.
       selected: fill and text of a selected row; marker = draw a focus edge.
     '';
   };
 
   config.look = rec {
     focus = colors.withHashtag.${roles.focus or "base0C"};
+    rund = 4;
     text = colors.withHashtag // lib.mapAttrs (_: c: "#${c}") textOnDark;
     inherit textOnDark;
     focusText = text.${roles.focus or "base0C"};

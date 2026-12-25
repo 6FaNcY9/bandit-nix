@@ -6,20 +6,20 @@
 }: let
   colors = config.lib.stylix.colors.withHashtag;
   bg = colors.base00;
-  bg1 = colors.base01;
   bg2 = colors.base02;
   fg = colors.base05;
   focus = config.look.focus;
-  inherit (config.look) text;
+  inherit (config.look) selected text;
   red = text.base08;
   green = text.base0B;
   # Same font as the keybinds menu, one size for every menu: Stylix popups (also notifications, tooltips).
   menuFont = "JetBrainsMono Nerd Font Mono";
   font = "${menuFont} ${toString config.stylix.fonts.sizes.popups}";
   boldFont = "${menuFont} Bold ${toString config.stylix.fonts.sizes.popups}";
-  # ── Shared menu look (same as the keybinds menu: modules/user/desktop/keybinds-menu.nix) ──
+  rund = "${toString config.look.rund}px";
+  # ── Shared menu look (owner 2026-12-25: like dwm's line at the bar, the list folds open below it) ──
   # Every menu (launcher, network, power, Minecraft keys) uses these rules; only
-  # width, lines and the accent colour change.
+  # width, lines and the accent colour change. Flat, dense, the selected row is filled.
   menuTheme = {
     accent,
     width,
@@ -33,14 +33,18 @@
     }
     window {
         background-color: ${bg};
-        border:           1px;
+        border:           2px;
         border-color:     ${accent};
-        border-radius:    0;
+        border-radius:    ${rund};
+        location:         northwest;
+        anchor:           northwest;
+        x-offset:         10px;
+        y-offset:         4px;
         width:            ${width};
     }
     mainbox { children: [ inputbar, message, listview ]; spacing: 0; }
     inputbar {
-        padding:      12px 16px;
+        padding:      6px 12px;
         spacing:      10px;
         border:       0 0 1px 0;
         border-color: ${bg2};
@@ -48,52 +52,44 @@
     }
     prompt { text-color: ${config.look.focusText}; font: "${boldFont}"; }
     entry  { placeholder: "${placeholder}"; placeholder-color: ${colors.base04}; cursor: text; }
-    message { padding: 6px 16px; border: 0 0 1px 0; border-color: ${bg2}; }
+    message { padding: 4px 12px; border: 0 0 1px 0; border-color: ${bg2}; }
     textbox { text-color: ${colors.base04}; }
-    listview { padding: 6px; lines: ${toString lines}; scrollbar: false; fixed-height: true; }
-    element { padding: 6px 12px; spacing: 10px; border: 0 0 0 4px; border-color: transparent; }
-    element.alternate.normal { background-color: ${bg1}; }
+    listview { padding: 4px; lines: ${toString lines}; scrollbar: false; fixed-height: false; dynamic: true; }
+    element { padding: 2px 8px; spacing: 10px; border-radius: ${rund}; }
     element.normal.urgent, element.alternate.urgent { text-color: ${red}; }
     element.normal.active, element.alternate.active { text-color: ${green}; }
     element.selected.normal, element.selected.urgent, element.selected.active {
-        background-color: ${bg2};
-        border-color:     ${focus};
+        background-color: ${selected.fill};
+        text-color:       ${selected.text};
     }
-    element.selected.urgent { text-color: ${red}; }
-    element.selected.active { text-color: ${green}; }
     element-icon { size: 1.4em; }
     /* inherit: otherwise the `*` text-color wins and selected rows lose contrast. */
-    element-text { text-color: inherit; highlight: bold ${text.base0A}; vertical-align: 0.5; }
+    element-text { text-color: inherit; highlight: bold underline; vertical-align: 0.5; }
   '';
 in {
   xdg.configFile."rofi/themes/retro-eighties.rasi".text = menuTheme {
     accent = colors.base0B;
     width = "62%";
-    lines = 14;
+    lines = 10;
     placeholder = "Wort tippen …";
   };
 
   # Super+D launcher (launcher.nix): terminal feel in the Stylix mono font, `>` prompt,
-  # uppercase tabs (Tab switches APPS / WERKZEUGE), rounded frame, compact rows, app icons (GTK icon theme).
+  # tabs at the right end (Tab switches apps / werkzeuge), compact rows, app icons (GTK icon theme).
   xdg.configFile."rofi/themes/retro-launcher.rasi".text =
     menuTheme {
       accent = focus;
       width = "36em";
-      lines = 12;
+      lines = 10;
       placeholder = "_";
     }
     + ''
       * { font: "${config.stylix.fonts.monospace.name} ${toString config.stylix.fonts.sizes.popups}"; }
-      window { border: 2px; border-radius: 10px; location: center; anchor: center; }
-      mainbox { children: [ mode-switcher, inputbar, listview ]; }
-      mode-switcher { padding: 6px 10px 0; spacing: 2px; background-color: ${bg1}; border: 0 0 1px 0; border-color: ${bg2}; }
-      button { padding: 3px 10px; text-color: ${colors.base04}; text-transform: uppercase; border: 0 0 2px 0; border-color: transparent; }
-      button selected { text-color: ${config.look.focusText}; border-color: ${focus}; }
-      inputbar { padding: 8px 14px; children: [ textbox-prompt-colon, entry ]; }
+      inputbar { children: [ textbox-prompt-colon, entry, mode-switcher ]; }
+      mode-switcher { expand: false; spacing: 4px; }
+      button { padding: 0 8px; text-color: ${colors.base04}; border-radius: ${rund}; }
+      button selected { background-color: ${bg2}; text-color: ${fg}; }
       textbox-prompt-colon { expand: false; str: ">"; text-color: ${config.look.focusText}; }
-      listview { padding: 4px; }
-      element { padding: 3px 10px; }
-      element-text { highlight: bold underline ${text.base0A}; }
     '';
 
   # Power menu: narrow, red frame as a warning, no search field.
@@ -105,7 +101,7 @@ in {
       placeholder = "";
     }
     + ''
-      window { location: center; anchor: center; }
+      window { location: center; anchor: center; x-offset: 0; y-offset: 0; }
       inputbar { children: [ prompt ]; border-color: ${red}; }
       prompt { text-color: ${red}; }
     '';

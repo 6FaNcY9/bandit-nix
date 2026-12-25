@@ -56,7 +56,7 @@ echo "cliphist $*" >>"$BAR_TEST_DIR/log"
 [[ ${1:-} == list ]] && echo '1 clip'
 exit 0
 EOF
-for c in xdg-open kitty keybinds-menu net-menu powermenu hypr-cockpit hypr-screenshot notify-send wl-copy pt; do
+for c in xdg-open kitty keybinds-menu net-menu powermenu farbe hypr-cockpit hypr-screenshot notify-send wl-copy pt; do
   stub "$c" <<'EOF'
 #!/usr/bin/env bash
 echo "$(basename "$0")${*:+ $*}" >>"$BAR_TEST_DIR/log" # no trailing space without args
@@ -76,7 +76,7 @@ no() { if "$@"; then echo "FAIL at line ${BASH_LINENO[0]}: unexpected: $*" >&2; 
 
 PICK=Stream pal; grep -qx 'waybar-stream toggle' "$t/log"
 grep -q -- '-mesg Claude wartet: 2 · Stream AUS · Ziel 10.10.11.5' "$t/rofi.1.args"
-[[ $(rows | wc -l) == 21 ]]; rows | head -1 | grep -q 'Claude wartet: 2'
+[[ $(rows | wc -l) == 22 ]]; rows | head -1 | grep -q 'Claude wartet: 2'
 flags() { local f; for f in "${@:2}"; do grep -q -- "$f" "$1" || { echo "FAIL at line ${BASH_LINENO[0]}: no $f in $1" >&2; exit 1; }; done; } # flags <args file> <flag>...
 flags "$t/rofi.1.args" -dmenu -i -markup-rows "-format i" "-p befehl" "-theme retro-eighties" -no-show-icons "-theme-str window { width: 480px; } listview { lines: 14; }"
 grep -qw -- -no-sort "$t/rofi.1.args"                                                     # table order must win over fuzzy sorting
@@ -91,14 +91,14 @@ PICK='Ziel entfernen' pal; grep -qx 'pt target clear' "$t/log"
 PICK=Netz pal; grep -qx 'net-menu' "$t/log"
 PAL_DIM=DIM PAL_WARN=WARN PICK=x pal; grep -q 'color="WARN">Claude wartet: 2<' "$t/rofi.1"; grep -q 'color="DIM">Hacken' "$t/rofi.1"
 STREAM=on PICK=x pal; no grep -q '10\.10\.' "$t/rofi.1" "$t/rofi.1.args"; grep -q '•••' "$t/rofi.1"; grep -q 'Stream AN · Ziel •••' "$t/rofi.1.args"
-TARGET='' VPN='' PICK=x pal; if rows | grep -q Hacken; then false; fi; [[ $(rows | wc -l) == 18 ]]
+TARGET='' VPN='' PICK=x pal; if rows | grep -q Hacken; then false; fi; [[ $(rows | wc -l) == 19 ]]
 TARGET='a&b<c>' PICK=x pal; grep -q 'a&amp;b&lt;c&gt;' "$t/rofi.1"; grep -q 'Ziel a&amp;b&lt;c&gt;' "$t/rofi.1.args"
-TARGET='' PICK=x pal; [[ $(rows | wc -l) == 19 ]]; no grep -q 'Ziel' "$t/rofi.1.args"      # VPN row only
+TARGET='' PICK=x pal; [[ $(rows | wc -l) == 20 ]]; no grep -q 'Ziel' "$t/rofi.1.args"      # VPN row only
 WAIT=0 PICK=x pal; rows | head -1 | grep -q 'Claude: nichts offen'; no grep -q 'Claude wartet' "$t/rofi.1.args"
 LAGE=fail PICK=x pal; rows | head -1 | grep -q 'Claude: nichts offen'
 pal; [[ ! -s $t/log ]]                                                                    # Esc: nothing runs
 PICK=@custom pal; [[ ! -s $t/log ]]                                                           # -1 must not pick the last row
-for p in 'wartet:lage bar --focus' 'Cockpit:hypr-cockpit' 'Tasten:keybinds-menu' 'Bildschirmfoto:hypr-screenshot' 'Aus /:powermenu'; do
+for p in 'wartet:lage bar --focus' 'Cockpit:hypr-cockpit' 'Tasten:keybinds-menu' 'Bildschirmfoto:hypr-screenshot' 'Aus /:powermenu' 'Farbe:farbe'; do
   PICK=${p%%:*} pal; grep -qx "${p#*:}" "$t/log"
 done
 PICK='Ablage|clip' pal; grep -qx 'cliphist decode' "$t/log"; grep -q '^wl-copy' "$t/log"

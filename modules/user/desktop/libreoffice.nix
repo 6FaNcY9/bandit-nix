@@ -27,6 +27,7 @@
     ${fuse "${toolbarMode}/Applications/org.openoffice.Office.UI.ToolbarMode:Application['${app}']" "Active" "notebookbar.ui"}
   '';
   c = config.lib.stylix.colors;
+  dark = config.stylix.polarity == "dark";
   # Colour scheme values are decimal ints of 0xRRGGBB.
   schemeColor = entry: hex:
     fuse "/org.openoffice.Office.UI/ColorScheme/ColorSchemes/org.openoffice.Office.UI:ColorScheme['Bandit']/${entry}" "Color"
@@ -94,12 +95,20 @@ in {
         ${ooxmlDefault "com.sun.star.sheet.SpreadsheetDocument" "Calc MS Excel 2007 XML"}
         ${ooxmlDefault "com.sun.star.presentation.PresentationDocument" "Impress MS PowerPoint 2007 XML"}
 
-        <!-- Calm UI (owner picked variant A, 2026-12-19): tabbed bar, dark, monochrome icons. -->
+        <!-- Calm UI (owner picked variant A, 2026-12-19): tabbed bar, dark (light with a light palette), monochrome icons. -->
         ${tabbed "Calc"}
         ${tabbed "Writer"}
-        ${fuse "/org.openoffice.Office.Common/Misc" "SymbolStyle" "sifr_dark"}
+        ${fuse "/org.openoffice.Office.Common/Misc" "SymbolStyle" (
+        if dark
+        then "sifr_dark"
+        else "sifr"
+      )}
         ${fuse "/org.openoffice.Office.Common/Misc" "ShowTipOfTheDay" "false"}
-        ${fuse "/org.openoffice.Office.Common/Appearance" "ApplicationAppearance" "2"}
+        ${fuse "/org.openoffice.Office.Common/Appearance" "ApplicationAppearance" (
+        if dark
+        then "2"
+        else "1"
+      )}
         ${fuse "/org.openoffice.Office.Common/Appearance" "UseOnlyWhiteDocBackground" "false"}
         ${fuse "/org.openoffice.Office.UI/ColorScheme" "CurrentColorScheme" "Bandit"}
         ${schemeColor "DocColor" c.base00}

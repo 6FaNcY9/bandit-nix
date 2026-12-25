@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # rofi command palette: Claude, hack and switch rows plus the other menus in one list; the picked action runs after rofi has returned.
 # Env: PAL_DIM / PAL_WARN (pango colours). Stream mode masks target and VPN IP with •••.
-# Commands: rofi hyprctl xdg-open liefern ssh lage waybar-target pt waybar-stream makoctl hypr-cockpit keybinds-menu net-menu powermenu hypr-screenshot cliphist wl-copy kitty notify-send jq sed grep ls
+# Commands: rofi hyprctl xdg-open liefern ssh lage waybar-target pt waybar-stream makoctl hypr-cockpit farbe keybinds-menu net-menu powermenu hypr-screenshot cliphist wl-copy kitty notify-send jq sed grep ls
 set -euo pipefail
 PATH=$PATH:$HOME/.local/bin # Hyprland's PATH lacks it; appended so Nix inputs and test stubs win
 dim=${PAL_DIM:-#848488} warn=${PAL_WARN:-#fdb827}
@@ -12,7 +12,7 @@ shown() { if ((stream)); then echo '•••'; else echo "$1"; fi; }
 # pick <rofi args>: -no-sort keeps list order (fuzzy sorting could rank Ruhe above Stream); rows on stdin, prints the picked index; fails on Esc, an empty answer or -1 (typed text that matches no row)
 pick() { rofi -dmenu -i -no-sort -format i -theme retro-eighties -no-show-icons "$@" | grep -xE '[0-9]+'; }
 
-# near_cursor: rofi theme that puts the compact window at the mouse, kept on the focused screen; no cursor or monitor = the theme's centre
+# near_cursor: rofi theme that puts the compact window at the mouse, kept on the focused screen; no cursor or monitor = the place the theme has
 near_cursor() {
   local w=480 h=560 cx cy mx my mw mh # h: estimated window height (14 rows), only used to keep it on screen
   read -r cx cy < <(hyprctl cursorpos 2>/dev/null | tr -d ,) || return 0
@@ -70,6 +70,7 @@ if [[ -n $vpn ]]; then row "waybar-target copy vpn" Hacken "VPN-IP kopieren" "$(
 if [[ -n $target ]]; then row "pt target clear" Hacken "Ziel entfernen"; fi
 sw "waybar-stream toggle" Stream "$stream"
 sw "makoctl mode -t dnd" Ruhe "$dnd"
+row farbe Schalter "Farbe wechseln" Super+T
 row launcher Menüs Programme Super+D
 row keybinds-menu Menüs Tasten Super+H
 row net-menu Menüs Netz

@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# farbe: switches the desktop palette without sudo and without a rebuild.
+# Every palette is a built Home Manager generation: the first of the list is the base one, the others its specialisation/<name>
+# (hosts/bandit/farben.nix); switching runs that generation's activate script as the user.
+# State in ~/.local/state/farbe: `basis` = link to the base generation (a switched one has no specialisation/),
+# `wahl` = the palette the owner picked, written only after a switch that worked.
+# Internal: `farbe --basis GENERATION` runs after every activation of the base generation (boot, rebuild): records it
+# and brings the picked palette back. It only warns: a broken palette must not cost the desktop.
+# Commands from PATH, so they match what runs: systemctl systemd-run hyprctl tmux notify-send.
+set -euo pipefail
+
+farben=(gruvbox dracula catppuccin bernstein nachtblau papier) # as in hosts/bandit/farben.nix
+standard=${farben[0]}
+stand=${XDG_STATE_HOME:-$HOME/.local/state}/farbe
+aktuell=${XDG_STATE_HOME:-$HOME/.local/state}/home-manager/gcroots/current-home
+frist=${FARBE_FRIST:-120} # seconds one activation may take
+
+if [[ $# == 1 && $1 =~ ^(--hilfe|hilfe|-h|--help)$ ]]; then
+  cat <<'HILFE'
+farbe – wechselt die Farben vom ganzen Desktop.
+
+  farbe              zeigt alle Farben (ohne Terminal: Auswahl)
+  farbe gruvbox      warm und dunkel (Standard)
+  farbe dracula      dunkel, Rosa und Violett
+  farbe catppuccin   dunkel, weiche Pastellfarben
+  farbe bernstein    warm und dunkel, Orange
+  farbe nachtblau    kühl und dunkel
+  farbe papier       hell
+  farbe weiter       nimmt die nächste Farbe
+
+Bleibt nach Neustart und Umbau. Ohne sudo.
+Beispiel: farbe papier
+HILFE
+  exit 0
+fi
+
+# The service at boot and a menu button have a thinner environment than a shell.
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$UID}
+if [[ -z ${DBUS_SESSION_BUS_ADDRESS:-} && -S $XDG_RUNTIME_DIR/bus ]]; then
+  export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+fi
+
+# melde: one line for the terminal; without one also as a notification
+melde() {
+  echo "$1"
+  if [[ ! -t 1 && -n ${WAYLAND_DISPLAY:-} ]]; then notify-send -a farbe Farbe "$1" >/dev/null 2>&1 || true; fi
+}
+fehler() {
+  melde "$1" >&2
+  exit 1
+}
+name() { echo "${1^}"; }
+gen() { if [[ $1 == "$standard" ]]; then readlink -f "$stand/basis"; else readlink -f "$stand/basis/specialisation/$1"; fi; }
+kennt() { # kennt NAME: is it a palette?
+  local f
+  for f in "${farben[@]}"; do [[ $f != "$1" ]] || return 0; done
+  return 1
+}
+da() { [[ -x $stand/basis/activate && -d $stand/basis/specialisation ]]; }
+# gewaehlt: the saved palette; missing, unknown or broken state means the default
+gewaehlt() {
+  local w=
+  if [[ -f $stand/wahl ]]; then IFS= read -r w 2>/dev/null <"$stand/wahl" || true; fi
+  if kennt "$w"; then echo "$w"; else echo "$standard"; fi
+}
+# aktiv: the palette whose generation is really active, else the saved one
+aktiv() {
+  local f g
+  if g=$(readlink -e "$aktuell"); then
+    for f in "${farben[@]}"; do
+      if [[ $g == "$(gen "$f")" ]]; then
+        echo "$f"
+        return
+      fi
+    done
+  fi
+  gewaehlt
+}
+
+# aktiviere NAME: driver version 1 as in home-manager-vino.service (0 would create a Nix profile). The lock is not
+# inherited, so nothing the activation leaves running can hold it.
+aktiviere() {
+  local g
+  g=$(gen "$1") && [[ -x $g/activate ]] || return 1
+  timeout "$frist" "$g/activate" --driver-version 1 >"$stand/protokoll" 2>&1 9>&- </dev/null
+}
+# Kitty, mako and waybar are reloaded by the activation itself. Hyprland and tmux read their files only when told to;
+# neither is restarted.
+nachladen() {
+  local i
+  for i in $(timeout 5 hyprctl instances -j 2>/dev/null | jq -r '.[].instance' 2>/dev/null || true); do
+    timeout 5 hyprctl -i "$i" reload config-only >/dev/null 2>&1 || true
+  done
+  local -x TMUX_TMPDIR=${TMUX_TMPDIR:-$XDG_RUNTIME_DIR}
+  if timeout 5 tmux has-session 2>/dev/null; then
+    timeout 5 tmux source-file "${XDG_CONFIG_HOME:-$HOME/.config}/tmux/tmux.conf" >/dev/null 2>&1 || true
+  fi
+}
+
+mkdir -p "$stand"
+
+if [[ ${1:-} == --basis ]]; then
+  exec 9>"$stand/lock"
+  flock -w 30 9 || echo "farbe: ein anderer Wechsel hängt, mache trotzdem weiter" >&2
+  ln -sfn "$2" "$stand/basis.neu" && mv -T "$stand/basis.neu" "$stand/basis"
+  w=$(gewaehlt)
+  if [[ $w != "$standard" ]] && da; then
+    if ! aktiviere "$w"; then
+      echo "farbe: $(name "$w") ging nicht, zurück zu $(name "$standard") (Protokoll: $stand/protokoll)" >&2
+      cp "$stand/protokoll" "$stand/protokoll.$w" || true
+      aktiviere "$standard" || echo "farbe: $(name "$standard") ging auch nicht" >&2
+    fi
+  fi
+  nachladen
+  exit 0
+fi
+
+(($# <= 1)) || fehler "Zu viele Wörter. Hilfe: farbe --hilfe"
+da || fehler "Hier gibt es keine Farben zum Wechseln (nur im normalen Boot-Eintrag vom Laptop)."
+
+ziel=${1:-}
+jetzt=$(aktiv)
+if [[ -z $ziel ]]; then
+  zeilen=$(for f in "${farben[@]}"; do
+    if [[ $f == "$jetzt" ]]; then echo "● $(name "$f") (aktiv)"; else echo "○ $(name "$f")"; fi
+  done)
+  if [[ -t 1 || -z ${WAYLAND_DISPLAY:-} ]]; then
+    echo "$zeilen"
+    exit 0
+  fi
+  i=$(rofi -dmenu -i -no-custom -format i -p farbe -theme retro-eighties -no-show-icons \
+    -theme-str "window { width: 20em; } listview { lines: ${#farben[@]}; }" <<<"$zeilen") || exit 0
+  [[ $i =~ ^[0-9]$ ]] && ((i < ${#farben[@]})) || exit 0
+  ziel=${farben[i]}
+fi
+if [[ $ziel == weiter ]]; then
+  for i in "${!farben[@]}"; do
+    if [[ ${farben[i]} == "$jetzt" ]]; then ziel=${farben[(i + 1) % ${#farben[@]}]}; fi
+  done
+elif ! kennt "$ziel"; then
+  liste=$(printf ', %s' "${farben[@]}")
+  fehler "$ziel kenne ich nicht. Es gibt: ${liste#, }."
+fi
+
+# Called from a button of a systemd service (the bar): move to an own scope, so a restart of that service cannot kill
+# the switch halfway.
+if [[ -z ${FARBE_SCOPE:-} && $(cat /proc/self/cgroup) == *.service ]]; then
+  FARBE_SCOPE=1 exec systemd-run --user --scope --quiet --collect -- "$0" "$ziel"
+fi
+
+exec 9>"$stand/lock"
+flock -n 9 || fehler "Die Farbe wechselt gerade schon. Kurz warten."
+if [[ $(systemctl show -P ActiveState "home-manager-${USER:-$(id -un)}.service" 2>/dev/null) == activating ]]; then
+  fehler "Gerade läuft ein Umbau. Danach nochmal."
+fi
+
+if ! aktiviere "$ziel"; then
+  cp "$stand/protokoll" "$stand/protokoll.$ziel" || true
+  if aktiviere "$jetzt"; then
+    nachladen
+    fehler "$(name "$ziel") ging nicht. Es bleibt $(name "$jetzt"). Protokoll: $stand/protokoll.$ziel"
+  fi
+  fehler "$(name "$ziel") ging nicht, und zurück zu $(name "$jetzt") auch nicht. Protokoll: $stand/protokoll.$ziel"
+fi
+echo "$ziel" >"$stand/wahl.neu" && mv -T "$stand/wahl.neu" "$stand/wahl"
+nachladen
+melde "Farbe ist jetzt $(name "$ziel").
+Neu starten für die neue Farbe: Firefox, LibreWolf, Thunderbird, nvim und andere offene Programme."

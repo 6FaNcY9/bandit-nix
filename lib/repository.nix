@@ -161,6 +161,14 @@ in {
   # accents as text unchanged (Grey Console's accents are tuned to 4.5:1).
   # Pipeline: focus is the green accent (base00 on it is 7.7:1, so rows fill with it).
   lookRoles."Pipeline".focus = "base0B";
+  # The new desktop's palettes (plans 2026-12-24 and 2026-12-25), measured by ci/kontrast.py against this focus slot:
+  # base00 on it is at least 6.3:1.
+  lookRoles."Gruvbox".focus = "base09";
+  lookRoles."Dracula".focus = "base0E";
+  lookRoles."Catppuccin".focus = "base0E";
+  lookRoles."Bernstein".focus = "base09";
+  lookRoles."Nachtblau".focus = "base0E";
+  lookRoles."Papier".focus = "base0C";
 
   lookRoles."Signature Dark" = {
     # Focus, selection, active border: the ochre accent.

@@ -75,7 +75,7 @@ in {
     btop.enable = true;
   };
 
-  # Flat chrome: no bevels or shadows, 2 px radius on controls,
+  # Flat chrome: no bevels or shadows, a small radius (look.rund) on controls,
   # one focus colour (config.look.focus) for focus, selection and active tabs;
   # a look with its own selection fill (look.selected) marks selected rows with a focus edge.
   # Windows stay square; Hyprland rounds their corners.
@@ -94,7 +94,7 @@ in {
 
     button, entry, spinbutton, textview, popover, popover.background,
     popover > contents, tooltip {
-      border-radius: 2px;
+      border-radius: ${toString config.look.rund}px;
       box-shadow: none;
       background-image: none;
     }
@@ -116,7 +116,7 @@ in {
 
     scrollbar { border-radius: 0; }
     scrollbar slider {
-      border-radius: 2px;
+      border-radius: ${toString config.look.rund}px;
       min-width: 12px;
       min-height: 12px;
       background-color: ${colors.base02};
