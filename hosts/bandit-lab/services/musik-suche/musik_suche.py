@@ -259,14 +259,20 @@ def load_inputs():
         if not key:
             raise OSError("empty")
     except OSError:
-        key, why = None, "Grist-Key fehlt"
+        key, why, code = None, "Grist-Key fehlt", 78  # EX_CONFIG
     if key:
         try:
             return grist_rows(key, "Likes"), grist_rows(key, "Empfehlungen"), key, None
         except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
-            key, why = None, "Grist-Fehler (%s)" % str(e)[:80]
+            key, why, code = None, "Grist-Fehler (%s)" % str(e)[:80], 78 if getattr(e, "code", 0) in (401, 403) else 75  # EX_TEMPFAIL
     if not os.environ.get("LIKES_TSV"):
-        raise SystemExit("%s und kein LIKES_TSV" % why)
+        why += " und kein LIKES_TSV"
+        print("musik-suche:", why, file=sys.stderr)
+        try:
+            ntfy("Musik-Suche fehlgeschlagen: %s" % why)
+        except OSError as e:  # the exit status has to survive
+            print("ntfy:", e, file=sys.stderr)
+        raise SystemExit(code)
     empf = read_tsv(os.environ["EMPF_TSV"]) if os.environ.get("EMPF_TSV") else []
     return read_tsv(os.environ["LIKES_TSV"]), empf, None, why
 
@@ -412,11 +418,7 @@ def main():
     load_cache()
     today = datetime.date.today()
     rng = random.Random(today.toordinal())
-    try:
-        likes, empf, key, why = load_inputs()
-    except SystemExit as e:
-        ntfy("Musik-Suche fehlgeschlagen: %s" % e)
-        raise
+    likes, empf, key, why = load_inputs()
     pool, likes = candidates(likes, empf, rng)
     save_cache()
     log("pool:", len(pool), "fallback:", why)

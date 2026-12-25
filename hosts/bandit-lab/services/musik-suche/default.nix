@@ -2,7 +2,8 @@
 # Likes + Empfehlungen from the Grist doc "Musik", scores ~200 candidates with
 # gemma4 through the bnet router (PC llama-server or lab Ollama) and appends up to 60 rows
 # to Empfehlungen. Grist API key: /var/lib/private/musik-suche/grist-key
-# (DynamicUser state dir); without it the rows go to neu-<date>.tsv there.
+# (DynamicUser state dir); without a valid one the run ends with status 78, with 75
+# when Grist does not answer (systemctl show musik-suche -p ExecMainStatus).
 # Manual run: systemctl start musik-suche.
 {pkgs, ...}: let
   hardening = (import ../haertung.nix).streng // {MemoryDenyWriteExecute = true;};
