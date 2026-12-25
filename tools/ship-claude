@@ -84,7 +84,7 @@ ok=0
 trap '((ok)) || git -C "$repo" worktree remove --force "$wt" 2>/dev/null' EXIT
 
 sign=(-S)
-((dry)) && sign=()
+((dry)) && sign=(--no-gpg-sign) # commit.gpgsign may be on
 if [[ -n $merge ]]; then
   git -C "$wt" merge -q --no-ff "${sign[@]}" -m "$merge" "${shas[0]}" >&2 || { echo "the merge failed, nothing pushed" >&2; exit 1; }
 else

@@ -5,6 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null
+unset SHIP_AGAIN # set when ship-claude itself runs this test in its second try
 git init -q --bare -b main "$t/origin.git"
 git clone -q "$t/origin.git" "$t/work" 2>/dev/null
 cd "$t/work"
@@ -119,7 +120,9 @@ h=$(new h); if s --check "bash $t/faster" "$h" >/dev/null 2>&1; then fail "refus
 i=$(new i); before=$(remote_main); touch "$t/no-key"
 if s "$i" >/dev/null 2>&1; then fail "unsigned pick pushed"; fi
 if s --merge "Merge i" "$i" >/dev/null 2>&1; then fail "unsigned merge pushed"; fi
-rm "$t/no-key"; s --dry-run "$i" >/dev/null
+git config commit.gpgsign true # as on the laptop: a dry run asks for no signature anyway
+s --dry-run "$i" >/dev/null; s --dry-run --merge "Merge i" "$i" >/dev/null
+git config --unset commit.gpgsign; rm "$t/no-key"
 [[ $(remote_main) == "$before" ]]; clean
 
 # a failing step in the middle of the check counts, a commit made by the check is not pushed
