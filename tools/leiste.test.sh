@@ -81,6 +81,21 @@ if kopiere tailscale || kopiere ziel 2>/dev/null; then echo "FAIL: copied nothin
 
 # start, new, changed, gone: yes; the strength of a network: no
 ist "$(bash "$here/leiste-vpn.sh" | wc -l)" 5
+# the bar is killed: its watcher goes too, all of it
+mkdir "$t/stumm"
+printf '#!/bin/sh\nexec sleep 9753\n' >"$t/stumm/gdbus"
+chmod +x "$t/stumm/gdbus"
+PATH=$t/stumm:$PATH bash -c 'bash "$1" >/dev/null & echo $! >"$2"; wait' leiste "$here/leiste-vpn.sh" "$t/waechter" &
+leiste=$!
+lebt() { [[ $(ps -o stat= -p "$1") == [!Z]* ]]; }
+for _ in {1..100}; do
+  w=$(cat "$t/waechter" 2>/dev/null) && g=$(pgrep -P "$w") && [[ $(ps -o comm= -p "$w,$g" | sort | tr '\n' ' ') == "grep sleep " ]] && break
+  sleep 0.05
+done
+lebt "$w" && lebt "$g"
+kill -9 "$leiste"
+for _ in {1..100}; do lebt "$w" || lebt "$g" || break; sleep 0.05; done
+if lebt "$w" || lebt "$g"; then kill "$w" "$g"; echo "FAIL: watcher left" >&2; exit 1; fi
 
 export XDG_RUNTIME_DIR=$t/rt
 mkdir "$XDG_RUNTIME_DIR"

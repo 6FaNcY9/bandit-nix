@@ -25,7 +25,7 @@
   };
   vpnWaechter = pkgs.writeShellApplication {
     name = "leiste-vpn";
-    runtimeInputs = [pkgs.glib pkgs.gnugrep];
+    runtimeInputs = [pkgs.glib pkgs.gnugrep pkgs.util-linux];
     text = builtins.readFile ../../../../tools/leiste-vpn.sh;
   };
   # C.UTF-8: the states stay English and the names whole. It never asks for a password (that needs --ask).
@@ -50,7 +50,8 @@
       sitzungen = ["${pkgs.coreutils}/bin/timeout" "-k" "1" "14" "${bin}/arbeit" "zeilen" "--json"];
       netz = [(lib.getExe netz)];
       warnungen = [(lib.getExe warnungen)];
-      netzWaechter = ["${pkgs.iproute2}/bin/ip" "-o" "monitor" "link" "address" "route"];
+      # setpriv: ends with the bar, as in leiste-vpn.sh
+      netzWaechter = ["${pkgs.util-linux}/bin/setpriv" "--pdeathsig" "TERM" "${pkgs.iproute2}/bin/ip" "-o" "monitor" "link" "address" "route"];
       vpnListe = nmcli ++ ["-t" "-f" "UUID,TYPE,STATE,NAME" "connection" "show"];
       vpnWaechter = [(lib.getExe vpnWaechter)];
       vpnAn = nmcli ++ ["connection" "up" "uuid"];
