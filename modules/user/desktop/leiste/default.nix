@@ -88,6 +88,9 @@
     # k10temp Tctl by PCI path; the numbers in both paths change between boots. No match: the bar shows no heat.
     for f in /sys/devices/pci0000:00/0000:00:18.3/hwmon/hwmon*/temp1_input; do export LEISTE_TEMPERATUR=$f; break; done
     for f in /sys/class/backlight/*; do export LEISTE_LICHT=$f; break; done
+    # Quickshell's own crash handler writes its whole log and a report to ~/.cache/quickshell/crashes, opens a window and starts
+    # itself again in the same process, which systemd never sees. Without it a crash is one, and Restart= below does the rest.
+    export QS_DISABLE_CRASH_HANDLER=1
     exec ${lib.getExe pkgs.quickshell} -p ${lib.fileset.toSource {
       root = ./.;
       fileset = lib.fileset.fileFilter (f: f.hasExt "qml" || f.name == "logik.js") ./.;
@@ -165,7 +168,7 @@ in {
           ExecStart = "${start}";
           Restart = "on-failure";
           RestartSec = 2;
-          # A core dump would put the text of the notifications on the disk.
+          # A core dump would put the text of the notifications on the disk (Quickshell's crash reports: see QS_DISABLE_CRASH_HANDLER).
           LimitCORE = 0;
           # Windows opened by a click are children of the bar: a restart must not close them.
           KillMode = "process";
