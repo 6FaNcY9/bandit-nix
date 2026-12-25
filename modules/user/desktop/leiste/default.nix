@@ -64,6 +64,8 @@
       bluetoothMehr = ["${pkgs.blueman}/bin/blueman-manager"];
       wlanMehr = ["${pkgs.networkmanagerapplet}/bin/nm-connection-editor"];
       streamAus = ["${bin}/waybar-stream" "toggle"];
+      # what the old bar had on its left and right click, in one window
+      fehlerZeigen = [(lib.getExe pkgs.kitty) "sh" "-c" "systemctl --failed --no-pager; systemctl --user --failed --no-pager; exec journalctl -p err -b -f"];
       ruheAn = [ruhe "an"];
       ruheAus = [ruhe "aus"];
       fensterSuche = [(lib.getExe config.programs.rofi.package) "-show" "window"];

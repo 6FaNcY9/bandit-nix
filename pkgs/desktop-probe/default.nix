@@ -79,6 +79,7 @@
         "zielKopieren"
         "vpnKopieren"
         "streamAus"
+        "fehlerZeigen"
         "fensterSuche"
         "tonMehr"
         "lichtSetzen"

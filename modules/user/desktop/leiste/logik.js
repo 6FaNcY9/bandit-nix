@@ -184,15 +184,15 @@ function uhrText(d, einsatz) {
 
 // z: what Daten.qml knows; null = not known (yet), such a button is left out
 function rechteZeile(z) {
-    const system = ["menue", "system"];
+    const nichts = []; // no section and no command for it: plain text
     const einsatz = z.ziel !== "" || z.vpn !== "";
     const reihe = [];
-    const warnung = (id, wort, wert, art) => reihe.push(knopf(id, wort, wert, system, art || "achtung", "dreieck"));
+    const warnung = (id, wort, wert, klick, art) => reihe.push(knopf(id, wort, wert, klick || nichts, art || "achtung", "dreieck"));
     const last = (id, wort, wert) => {
         if (wert >= 80)
             warnung(id, wort, wert + "%");
         else if (wert !== null && !einsatz)
-            reihe.push(knopf(id, wort, wert + "%", system));
+            reihe.push(knopf(id, wort, wert + "%", nichts));
     };
     const adresse = (id, wort, wert) => {
         if (wert !== "")
@@ -207,9 +207,9 @@ function rechteZeile(z) {
     adresse("ziel", "Ziel", z.ziel);
     adresse("vpn", "VPN", z.vpn);
     if (z.mikro)
-        reihe.push(knopf("mikro", "", "MIC an", system));
+        reihe.push(knopf("mikro", "", "MIC an", nichts));
     if (z.bild)
-        reihe.push(knopf("bild", "", "Bild geteilt", system));
+        reihe.push(knopf("bild", "", "Bild geteilt", nichts));
     if (z.stumm)
         reihe.push(knopf("ton", "", "Stumm", ["tonAn"]));
     else if (z.tonZeigen)
@@ -217,26 +217,26 @@ function rechteZeile(z) {
     if (!z.netz)
         reihe.push(knopf("netz", "", "Netz weg", ["menue", "wlan"]));
     if (z.dns === "offen")
-        reihe.push(knopf("dns", "", "DNS offen", system));
+        reihe.push(knopf("dns", "", "DNS offen", nichts));
     if (z.hitze >= 85)
         warnung("hitze", "Heiß", z.hitze + "°");
     if (z.platte >= 90)
         warnung("platte", "Platte", z.platte + "%");
     if (z.fehler === null || z.fehler > 0) // null: systemd did not answer
-        warnung("fehler", "Fehler", z.fehler === null ? "?" : String(z.fehler), "fehler");
+        warnung("fehler", "Fehler", z.fehler === null ? "?" : String(z.fehler), ["befehl", "fehlerZeigen"], "fehler");
     if (z.meldungen > 0)
         reihe.push(knopf("meldung", "Meldung", String(z.meldungen), ["menue", "meldungen"]));
     if (z.ruhe)
         reihe.push(knopf("ruhe", "", "Nicht stören", ["befehl", "ruheAus"]));
     if (z.ki !== null)
-        reihe.push(z.ki >= 85 ? knopf("ki", "KI", z.ki + "%", ["menue", "arbeit"], "achtung", "dreieck") : knopf("ki", "KI", z.ki + "%", ["menue", "arbeit"]));
+        reihe.push(z.ki >= 85 ? knopf("ki", "KI", z.ki + "%", nichts, "achtung", "dreieck") : knopf("ki", "KI", z.ki + "%", nichts));
     last("cpu", "CPU", z.cpu);
     last("ram", "RAM", z.ram);
     if (z.akku !== null) {
         if (z.akku < 20 && !z.laedt)
             warnung("akku", "Akku", z.akku + "%");
         else
-            reihe.push(knopf("akku", "Akku", z.akku + "%" + (z.laedt ? " lädt" : ""), system));
+            reihe.push(knopf("akku", "Akku", z.akku + "%" + (z.laedt ? " lädt" : ""), nichts));
     }
     reihe.push(knopf("uhr", "", uhrText(z.jetzt, einsatz), ["menue", "kalender"]));
     const menue = knopf("menue", "", "Menü", ["menue", ""], "aktiv");
@@ -349,7 +349,7 @@ function menueFokus(z, da) {
 // Opens a section (0: closes it). For Bluetooth the number key puts the focus in front of the first entry of its list, so "3, down,
 // Enter" connects the first device. Elsewhere it stays on the section's own line: "4, Enter" closes and never cuts the WLAN by accident.
 function menueBereich(z, nr, mitListe) {
-    return {zeile: nr && mitListe && BEREICHE[nr].aufSchalter ? "b" + nr + ":schalter" : "b" + (nr || z.offen), spalte: 0, frage: "", offen: nr, seite: 0};
+    return {zeile: nr && mitListe && BEREICHE[nr].auf ? "b" + nr + BEREICHE[nr].auf : "b" + (nr || z.offen), spalte: 0, frage: "", offen: nr, seite: 0};
 }
 
 // The focus is in the list of sessions, not only on the section's own line: the digits mean sessions and no sections.
@@ -364,11 +364,19 @@ function menueBei(nr, da) {
 }
 
 function menueHinweis(zeile) {
-    return inSitzungen(zeile) ? "0 HEAD · 1–9 Sitzung · Pfeile wählen · Enter springt · Esc zu" : "Pfeile wählen · Enter löst aus · Zahl öffnet · M stumm · Esc zu";
+    return inSitzungen(zeile) ? "0 HEAD · 1–9 Sitzung · Pfeile wählen · Enter springt · Esc zu"
+        : zeile === "b9:monat" ? "← → Monat · Pos1 heute · Zahl öffnet · Esc zu" : "Pfeile wählen · Enter löst aus · Zahl öffnet · M stumm · Esc zu";
+}
+
+// um: months, 0 = back to this one
+function kalenderSeite(z, zeile, um) {
+    const neu = menueGehe(z, zeile, 0);
+    neu.seite = um && z.seite + um;
+    return neu;
 }
 
 // one key: {z: the new state, tat: what to do or null}
-// taste: links rechts hoch runter enter stumm 0..9, and an/aus for a click on one half of a switch
+// taste: links rechts hoch runter enter stumm pos1 0..9, and an/aus for a click on one half of a switch
 // da: {ausgaben: number of outputs, licht: is there a brightness, bereiche: see bereiche(), bedenkzeit: the question has just
 // appeared: the second half of a double-click lands on "Ja", so the footer takes no answer yet}
 function menueTaste(z, taste, da) {
@@ -380,6 +388,9 @@ function menueTaste(z, taste, da) {
     const richtung = {links: -1, rechts: 1, hoch: -1, runter: 1}[taste];
     if (taste === "stumm")
         return {z: z, tat: ["stumm"]};
+    const imKalender = z.offen === 9 && /^b9/.test(zeile);
+    if (taste === "pos1" || (imKalender && /^(links|rechts)$/.test(taste)))
+        return {z: imKalender ? kalenderSeite(z, zeile, taste === "pos1" ? 0 : richtung) : z, tat: null};
     if (/^[0-9]$/.test(taste)) {
         if (inSitzungen(zeile)) { // here the digits are the sessions
             const ziel = da.bereiche.find(b => b.nr === 1).zeilen.find(s => s.nummer === taste);
@@ -405,6 +416,8 @@ function menueTaste(z, taste, da) {
         const tat = zeile === "ton" ? ["stumm"] : knoepfe.length ? knoepfe[spalte].tat : null;
         if (tat && tat[0] === "frage")
             return {z: menueFragen(z, tat[1]), tat: null};
+        if (tat && tat[0] === "monat")
+            return {z: kalenderSeite(z, zeile, tat[1]), tat: null};
         if (tat && tat[0] === "blaettern") {
             const weiter = menueGehe(z, zeile, 0);
             weiter.seite++;
@@ -431,14 +444,15 @@ function menueKlick(z, zeile, i, da) {
 }
 
 // ── the sections of the menu ──
-// The numbers are fixed (plan, section 3); the missing ones come in the next steps. aufSchalter: its number key goes to its switch.
+// The numbers are fixed (plan, section 3); the missing ones come in the next steps. auf: the line its number key goes to, "" = its own.
 
 var BEREICHE = {
-    1: {name: "sitzungen", titel: "Sitzungen", aufSchalter: false},
-    2: {name: "meldungen", titel: "Meldungen", aufSchalter: false},
-    3: {name: "bluetooth", titel: "Bluetooth", aufSchalter: true},
-    4: {name: "wlan", titel: "WLAN", aufSchalter: false},
-    5: {name: "vpn", titel: "VPN", aufSchalter: false}
+    1: {name: "sitzungen", titel: "Sitzungen", auf: ""},
+    2: {name: "meldungen", titel: "Meldungen", auf: ""},
+    3: {name: "bluetooth", titel: "Bluetooth", auf: ":schalter"},
+    4: {name: "wlan", titel: "WLAN", auf: ""},
+    5: {name: "vpn", titel: "VPN", auf: ""},
+    9: {name: "kalender", titel: "Kalender", auf: ":monat"}
 };
 var MAX_ZEILEN = 12; // lines in an open section
 
@@ -717,15 +731,34 @@ function meldungen(m, verborgen, seite) {
     };
 }
 
+// ── calendar ──
+
+var MONATE = ["Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+var WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+
+// wochen: rows of seven {tag: "" outside the month, heute}, Monday first; seite: months from now
+function kalender(jetzt, seite) {
+    const spalte = d => (d.getDay() + 6) % 7;
+    const erster = new Date(jetzt.getFullYear(), jetzt.getMonth() + seite, 1);
+    const tage = new Date(erster.getFullYear(), erster.getMonth() + 1, 0).getDate();
+    const wochen = [];
+    for (let tag = 1 - spalte(erster); tag <= tage; tag += 7)
+        wochen.push(WOCHENTAGE.map((_, i) => ({tag: tag + i >= 1 && tag + i <= tage ? String(tag + i) : "", heute: seite === 0 && tag + i === jetzt.getDate()})));
+    return {
+        zustand: WOCHENTAGE[spalte(jetzt)] + " " + jetzt.getDate() + ". " + MONATE[jetzt.getMonth()], wochen: wochen,
+        zeilen: [zeile("b9:monat", MONATE[erster.getMonth()] + " " + erster.getFullYear(), "", [{wort: "heute", tat: ["monat", 0]}, {wort: "‹", tat: ["monat", -1]}, {wort: "›", tat: ["monat", 1]}])]
+    };
+}
+
 // d: what Daten.qml knows (funk); offen/seite: from the menu's state. Every section has its head; only the open one has lines.
 // Without d.meldungen (mako shows them) there is no section 2, without d.sitzungen (null: not read yet) no section 1.
 // Stream mode replaces every name and address by "verborgen"; the ids keep the real ones, they are never shown.
 function bereiche(d, offen, seite) {
     const name = n => d.verborgen ? "verborgen" : einzeilig(n);
-    const inhalt = {1: () => sitzungen(d.sitzungen, d.jetzt, d.verborgen, seite, d.reihe), 2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite)};
-    return bereichNummern().filter(nr => nr === 1 ? d.sitzungen !== undefined : nr !== 2 || d.meldungen).map(nr => {
+    const inhalt = {1: () => sitzungen(d.sitzungen, d.jetzt, d.verborgen, seite, d.reihe), 2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite), 9: () => kalender(d.jetzt, seite)};
+    return bereichNummern().filter(nr => nr === 1 ? d.sitzungen !== undefined : nr === 9 ? d.jetzt !== undefined : nr !== 2 || d.meldungen).map(nr => {
         const b = inhalt[nr]();
-        return {nr: nr, titel: BEREICHE[nr].titel, zustand: b.zustand, zeilen: nr === offen ? b.zeilen : []};
+        return {nr: nr, titel: BEREICHE[nr].titel, zustand: b.zustand, zeilen: nr === offen ? b.zeilen : [], wochen: nr === offen ? b.wochen : undefined};
     });
 }
 

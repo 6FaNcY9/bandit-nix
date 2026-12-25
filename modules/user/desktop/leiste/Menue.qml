@@ -270,6 +270,35 @@ PanelWindow { // qmllint disable uncreatable-type
                     farbe: bereich.farbe
                 }
             }
+            Column { // the month
+                x: 64
+                Repeater {
+                    model: bereich.daten.wochen ? [Logik.WOCHENTAGE.map(t => ({tag: t, heute: false, kopf: true}))].concat(bereich.daten.wochen) : []
+                    Row {
+                        id: woche
+                        required property var modelData
+                        Repeater {
+                            model: woche.modelData
+                            Rectangle {
+                                id: tag
+                                required property var modelData
+                                width: 64
+                                height: 38
+                                radius: Konfig.rund
+                                color: "transparent"
+                                border.width: modelData.heute ? 2 : 0
+                                border.color: Konfig.akzent
+                                Schrift {
+                                    anchors.centerIn: parent
+                                    text: tag.modelData.tag
+                                    color: tag.modelData.kopf ? Konfig.leise : Konfig.text
+                                    font.bold: tag.modelData.heute
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -293,6 +322,7 @@ PanelWindow { // qmllint disable uncreatable-type
                 [Qt.Key_Right]: "rechts",
                 [Qt.Key_Up]: "hoch",
                 [Qt.Key_Down]: "runter",
+                [Qt.Key_Home]: "pos1",
                 [Qt.Key_Return]: "enter",
                 [Qt.Key_Enter]: "enter",
                 [Qt.Key_M]: "stumm"

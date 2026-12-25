@@ -157,6 +157,49 @@ test("right half: only when it counts", () => {
     assert.equal(zeile({}).at(-1).nach, L.RAND); // the corner belongs to the menu button
 });
 
+test("every button does something that exists, or is plain text", () => {
+    const voll = {sitzungen: [], stream: true, mikro: true, bild: true, netz: false, dns: "offen", hitze: 91, platte: 92, fehler: 2, meldungen: 3, ruhe: true};
+    const zustaende = [voll, {...voll, stumm: true, streamManuell: true, ki: 88, cpu: 93, ram: 91, akku: 9}, {...voll, tonZeigen: true, ziel: "x", vpn: "y", sitzungen: [sitzung("a", "arbeitet")]}, {}];
+    for (const k of zustaende.flatMap(zeile)) {
+        const [was, wohin] = k.klick;
+        assert.ok(["menue", "befehl", "kopieren", "tonAn", undefined].includes(was), k.id);
+        if (was === "menue" && wohin !== "")
+            assert.ok(L.bereichNummer(wohin) > 0, k.id + " opens " + wohin);
+    }
+    assert.deepEqual(finde({fehler: 1}, "fehler").klick, ["befehl", "fehlerZeigen"]);
+    assert.deepEqual(finde({}, "uhr").klick, ["menue", "kalender"]);
+    for (const id of ["ki", "cpu", "ram", "akku", "hitze", "platte", "mikro", "bild", "dns"]) // the old bar had no click there
+        assert.deepEqual(zeile({...voll, ki: 1, cpu: 1, ram: 1, akku: 50}).find(k => k.id === id).klick, [], id);
+});
+
+test("calendar: weeks from Monday, today marked, months back and forth", () => {
+    const k = (d, seite = 0) => L.bereiche({...funk, jetzt: d}, 9, seite).find(b => b.nr === 9);
+    const wochen = b => b.wochen.map(w => w.map(t => t.heute ? "[" + t.tag + "]" : t.tag).join(" "));
+    const xmas = new Date(2026, 11, 25, 9, 0);
+    assert.deepEqual([k(xmas).titel, k(xmas).zustand, k(xmas).zeilen[0].text], ["Kalender", "Fr 25. Dezember", "Dezember 2026"]);
+    assert.deepEqual(wochen(k(xmas)), [" 1 2 3 4 5 6", "7 8 9 10 11 12 13", "14 15 16 17 18 19 20", "21 22 23 24 [25] 26 27", "28 29 30 31   "]);
+    assert.deepEqual([k(xmas, 1).zeilen[0].text, k(xmas, -12).zeilen[0].text, k(xmas, 1).zustand], ["Jänner 2027", "Dezember 2025", "Fr 25. Dezember"]);
+    assert.doesNotMatch(wochen(k(xmas, 1)).join(), /\[/); // the 25th of another month is not today
+    assert.equal(k(new Date(2028, 0, 31), 1).wochen.flat().at(-6).tag, "29"); // from the 31st into a leap February
+    assert.equal(k(new Date(2026, 1, 1)).wochen[0][6].tag, "1"); // a Sunday
+    assert.equal(k(new Date(2027, 1, 1)).wochen.length, 4);
+    assert.equal(L.bereiche({...funk, jetzt: xmas}, 0, 0).find(b => b.nr === 9).wochen, undefined); // closed
+
+    const d = {...funk, jetzt: xmas};
+    assert.deepEqual(drueck("9", d), {zeile: "b9:monat", offen: 9, seite: 0, taten: []});
+    assert.equal(drueck("9 rechts rechts links", d).seite, 1);
+    assert.equal(drueck("9 links links links", d).seite, -3);
+    assert.equal(drueck("9 links pos1", d).seite, 0);
+    assert.equal(drueck("9 links enter", d).seite, 0); // "heute"
+    assert.equal(drueck("9 hoch rechts", d).seite, 1); // on its head too
+    assert.equal(drueck("9 enter 9", d).offen, 9);
+    assert.deepEqual(drueck("4 pos1 runter pos1", d), {zeile: "b4:schalter", offen: 4, seite: 0, taten: []});
+    const da = {...alles, bereiche: L.bereiche(d, 9, 2)};
+    const z = {...L.menueGehe(L.menueStart(), "b9:monat", 0), offen: 9, seite: 2};
+    assert.deepEqual([0, 1, 2].map(i => L.menueKlick(z, "b9:monat", i, da).z.seite), [0, 1, 3]); // heute ‹ ›
+    assert.match(L.menueHinweis("b9:monat"), /Pos1/);
+});
+
 test("clock is German without LANG", () => {
     assert.equal(L.uhrText(new Date(2027, 2, 7, 4, 5), false), "So 07.03. 04:05");
     assert.equal(L.uhrText(new Date(2027, 2, 7, 4, 5), true), "04:05");

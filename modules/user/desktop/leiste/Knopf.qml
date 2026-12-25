@@ -13,6 +13,8 @@ Item {
     readonly property color flaechenFarbe: Konfig.flaechenFarbe(knopfDaten.flaeche ?? 0)
     readonly property color farbe: art === "ruf" ? Konfig.grund : art === "flaeche" ? flaechenFarbe : art === "leise" ? Konfig.leise : Konfig.text
 
+    readonly property bool tut: (knopfDaten.klick ?? []).length > 0
+
     width: Logik.breite(knopfDaten, zeichenBreite)
 
     component Wort: Text {
@@ -29,7 +31,7 @@ Item {
         width: knopf.width - knopf.knopfDaten.nach
         height: 32
         radius: Konfig.rund
-        visible: knopf.art !== "flaeche"
+        visible: knopf.art !== "flaeche" && knopf.tut // without a click it is plain text
         color: knopf.art === "ruf" ? Konfig.akzent : Konfig.flaeche
         border.width: 2
         border.color: ({aktiv: knopf.knopfDaten.flaeche ? knopf.flaechenFarbe : Konfig.text, achtung: Konfig.achtung, fehler: Konfig.fehler})[knopf.art] ?? color
