@@ -514,6 +514,8 @@
         test-ship-claude
         test-memory-save
         test-bm
+        test-gedaechtnis
+        test-uebergangsplatte
         test-dns-guard
         test-lage
         test-liefern

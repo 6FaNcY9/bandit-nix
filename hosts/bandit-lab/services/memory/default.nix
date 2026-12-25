@@ -6,6 +6,8 @@
   ...
 }: let
   username = repoConfig.workstation.username;
+  # vino's units stay down while the laptop serves the store (memory-pause in services/tailnet-https.nix).
+  unlessPaused.ConditionPathExists = "!${import ./pause-flag.nix}";
   # One Basic Memory instance per store, each its own Tailscale Service
   # (services/tailnet-https.nix); the tailnet policy decides who reaches which.
   # vino is the original store and keeps its names, ports and paths.
@@ -121,6 +123,7 @@ in {
           BASIC_MEMORY_DEFAULT_PROJECT = "main";
         };
       };
+      unitConfig = lib.optionalAttrs (s.id == "vino") unlessPaused;
     });
 
   # Devices drop raw session transcripts into inbox/ through the MCP endpoint;
@@ -131,6 +134,7 @@ in {
       memory-summarise = {
         description = "Summarise session transcripts in the shared memory inbox";
         after = ["memory.service" "bnet-router.service"];
+        unitConfig = unlessPaused;
         path = [pkgs.coreutils pkgs.curl pkgs.jq pkgs.gawk pkgs.gnugrep];
         serviceConfig = {
           Type = "oneshot";
@@ -143,6 +147,7 @@ in {
       memory-mirror = {
         description = "Mirror listed vino memory notes read-only into the firma store";
         after = ["memory-firma.service"];
+        unitConfig = unlessPaused;
         path = [pkgs.coreutils pkgs.gawk pkgs.diffutils];
         environment.MEMORY_NOTES = lib.concatStringsSep " " mirroredNotes;
         serviceConfig = {
@@ -161,6 +166,7 @@ in {
       memory-index = {
         description = "Write the lagebild overview note into each memory store";
         after = map (s: "${s.name}.service") stores;
+        unitConfig = unlessPaused;
         path = [pkgs.coreutils pkgs.gawk pkgs.diffutils];
         serviceConfig = {
           Type = "oneshot";
@@ -193,6 +199,7 @@ in {
         description = "Shared memory web page and MCP front";
         wantedBy = ["multi-user.target"];
         after = ["${s.name}.service"];
+        unitConfig = lib.optionalAttrs (s.id == "vino") unlessPaused;
         serviceConfig =
           {
             User = username;

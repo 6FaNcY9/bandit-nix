@@ -78,6 +78,15 @@ in
   "aiia.at must reach the generator only: the Ghost shop has no public route";
   assert lib.assertMsg (rootContainers == [])
   "every lab quadlet container must set containerConfig.user and no userns (found: ${toString rootContainers})";
+  assert lib.assertMsg (let
+    flag = "!${import ../hosts/bandit-lab/services/memory/pause-flag.nix}";
+    cond = u: u.unitConfig.ConditionPathExists or null;
+    c = lab.virtualisation.quadlet.containers;
+    s = lab.systemd.services;
+  in
+    lib.all (u: cond u == flag) [c.memory s.memory-web s.memory-summarise s.memory-mirror s.memory-index]
+    && lib.all (u: cond u == null) [c.memory-firma c.memory-albert s.memory-firma-web s.memory-albert-web])
+  "exactly the units of vino's memory store must stay down while the pause flag exists (never two writable stores)";
   assert lib.assertMsg (podman.enable && !podman.dockerCompat && !podman.dockerSocket.enable)
   "Podman must run without taking over the docker CLI or /run/docker.sock";
   assert lib.assertMsg (!(lab.virtualisation.containers.containersConf.settings.network or {} ? firewall_driver) && lib.hasInfix "FORWARD -i podman+" lab.networking.firewall.extraCommands)

@@ -51,6 +51,19 @@
     excludeShellChecks = ["SC2029"];
     text = builtins.readFile ./auslagern/auslagern;
   };
+  # Albert's PC serves the shared memory while the lab is off (docs/runbooks/tailnet-services.md).
+  # No openssh and tailscale here: the system's ssh config and client are used.
+  gedaechtnis = pkgs.writeShellApplication {
+    name = "gedaechtnis";
+    runtimeInputs = with pkgs; [coreutils diffutils findutils gawk gnugrep gnutar jq util-linux];
+    runtimeEnv = {
+      GEDAECHTNIS_PLATTE = "${./uebergangsplatte}";
+      GEDAECHTNIS_REIN = "${./gedaechtnis-rein.py}";
+      # The PC fetches exactly these from the binary cache. Without context: the laptop does not need them itself.
+      GEDAECHTNIS_WERKZEUGE = pkgs.lib.concatMapStringsSep " " (p: builtins.unsafeDiscardStringContext "${pkgs.lib.getBin p}") (with pkgs; [podman cryptsetup e2fsprogs tailscale]);
+    };
+    text = builtins.readFile ./gedaechtnis;
+  };
   # Shared memory bridge (Basic Memory on bandit-lab): plain HTTPS MCP, so agents without an MCP client can read and write the notes.
   bm = pkgs.writers.writePython3Bin "bm" {flakeIgnore = ["E501"];} (builtins.readFile ./bm.py);
 }

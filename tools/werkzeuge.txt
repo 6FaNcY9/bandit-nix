@@ -13,6 +13,7 @@ wt | Branch-Ordner (Worktrees) anlegen, zeigen, aufräumen | git branch worktree
 mc | Minecraft auf dem Lab an- und ausschalten | minecraft spiel server welt backup an aus | mc status | hm | ok
 pult | dein Steuerpult: was wartet, welche Projekte laufen | übersicht steuerpult aufgaben projekte stand todo | pult projekt bandit-nix | hm | ok
 bm | liest und schreibt das gemeinsame Gedächtnis (Notizen) | memory gedächtnis notiz notizen lagebild speichern lesen | bm read lagebild | hm | ok
+gedaechtnis | Alberts PC übernimmt das Gedächtnis, wenn das Lab aus ist | memory gedächtnis notizen lab aus strom umzug ersatz albert pc platte | gedaechtnis stand | hm | ok
 idee | parkt eine Idee als Aufgabe in der Notiz ideen | idee merken notiz aufgabe später parken | idee "Handy als Fernbedienung" | hm | ok
 zeig | führt einen Befehl im sichtbaren Fenster aus und zeigt das Ergebnis | terminal fenster sudo passwort anzeigen tmux sicht | zeig "sudo nixos-rebuild switch" | hm | ok
 sieb | lokale KI sucht die wichtigen Zeilen in langem Text | log suchen filtern ki lab text datei groß | sieb "Fehler beim Start" /tmp/build.log | hm | ok

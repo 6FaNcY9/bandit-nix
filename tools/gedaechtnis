@@ -1,0 +1,831 @@
+#!/usr/bin/env bash
+# gedaechtnis: while bandit-lab is off, Albert's PC serves the shared memory (store `memory`, svc:memory) from an
+# encrypted store on our own partition there (tools/uebergangsplatte). The laptop only steers: notes stream through its
+# ssh and through RAM, never onto its disk.
+# Rule: never two writable stores. The flag $LABDIR/PAUSE keeps the lab's copy stopped, also over a restart
+# (hosts/bandit-lab/services/memory/pause.sh); only `zurueck` takes it away, after the data is back.
+# On the lab nothing is deleted. On the PC the container goes only in the phases `entfernen` and `probe`.
+# State file $BASIS/zustand = "<phase> <ts>"; no file = the lab serves:
+#   pausiert   the flag may be set, the PC never served                -> zurueck only releases the flag
+#   bedient    the PC serves; after a crash of the PC `oeffnen` starts it again
+#   zurueck    the PC is stopped, its data goes back to the lab        -> only zurueck
+#   freigabe   the lab has the right data, compared; the flag is left  -> only zurueck
+#   entfernen  the lab serves, our store on the PC's disk is left     -> only zurueck
+#   probe      a trial with invented notes was not finished            -> zurueck or probe
+# Held-back notes ($AUSNAHMEN) never reach the PC and come back from the lab's own old data.
+# Every command and path has a GEDAECHTNIS_* variable for the test (tools/gedaechtnis.test.sh).
+set -euo pipefail
+if [[ $# == 1 && $1 =~ ^(--hilfe|hilfe|-h|--help)$ ]]; then
+  cat <<'EOF'
+gedaechtnis – Alberts PC übernimmt das Gedächtnis, wenn das Lab aus ist.
+
+  gedaechtnis stand        zeigt, wer das Gedächtnis gerade bedient
+  gedaechtnis probe        übt alles am PC mit erfundenen Notizen
+  gedaechtnis hin          vom Lab auf Alberts PC, danach darf das Lab aus
+  gedaechtnis oeffnen      startet es am PC wieder, zum Beispiel nach einem Absturz
+  gedaechtnis zurueck      vom PC zurück auf das Lab, danach ist die Platte leer
+  gedaechtnis ausschalten  wie zurueck, danach darf der PC aus
+
+Lass den Laptop an, solange der PC zuständig ist: Er hat den Schlüssel.
+Web-Seite, firma und albert fehlen, solange das Lab aus ist.
+Beispiel: gedaechtnis stand
+EOF
+  exit 0
+fi
+
+BASIS=${GEDAECHTNIS_DIR:-$HOME/.local/share/gedaechtnis}
+AUSNAHMEN=${GEDAECHTNIS_AUSNAHMEN:-$HOME/.config/gedaechtnis/nicht-auf-den-pc}
+WERTE=${GEDAECHTNIS_WERTE:-$HOME/.config/gedaechtnis/platte} # which partition is ours, see platte_fuellen
+HIER=$(dirname "$(realpath "$0")")
+PLATTE_SKRIPT=${GEDAECHTNIS_PLATTE:-$HIER/uebergangsplatte}
+REIN=${GEDAECHTNIS_REIN:-$HIER/gedaechtnis-rein.py}
+WERKZEUGE=${GEDAECHTNIS_WERKZEUGE:-} # store paths from the flake's nixpkgs, set by modules/user/desktop/hyprland/scripts.nix
+read -ra SSH <<<"${GEDAECHTNIS_SSH:-ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=3}"
+read -ra PCSSH <<<"${GEDAECHTNIS_PCSSH:-${SSH[*]} -i $HOME/.ssh/homelabKey -o IdentitiesOnly=yes}"
+LAB=${GEDAECHTNIS_LAB:-bandit-lab}
+LABDIR=${GEDAECHTNIS_LABDIR:-/srv/containers/memory}
+LABPORT=${GEDAECHTNIS_LABPORT:-8765}
+READY=${GEDAECHTNIS_READY:-/run/memory-pause/ready}
+PC=${GEDAECHTNIS_PC:-root@192.168.0.226}
+PCDIR=${GEDAECHTNIS_PCDIR:-/tmp/gedaechtnis}               # in RAM
+INHALT=${GEDAECHTNIS_INHALT:-/run/uebergangsplatte/inhalt} # the open container, as in tools/uebergangsplatte
+PCPORT=${GEDAECHTNIS_PCPORT:-8765}
+PCMEMINFO=${GEDAECHTNIS_PCMEMINFO:-/proc/meminfo}
+PCSWAPS=${GEDAECHTNIS_PCSWAPS:-/proc/swaps}
+RAMFS=${GEDAECHTNIS_RAMFS:-tmpfs} # what stat calls a directory in RAM
+JOB=job-gedaechtnis
+PODMAN=${GEDAECHTNIS_PODMAN:-podman}
+BM=${GEDAECHTNIS_BM:-bm}
+MEMINFO=${GEDAECHTNIS_MEMINFO:-/proc/meminfo}
+TAKT=${GEDAECHTNIS_TAKT:-2} # seconds between two tries of warte
+KEY=${XDG_RUNTIME_DIR:?}/gedaechtnis/schluessel
+VIP=https://memory.tail7facc9.ts.net/mcp
+# The same image as the lab (hosts/bandit-lab/services/memory/default.nix); the test compares the two.
+IMAGE=ghcr.io/basicmachines-co/basic-memory@sha256:cad49f5433bcd8592fea547907a2b967435b3fa60d0f81ebc4d558e2b5cb55a8
+IMAGE_ID=''
+TAG=tag:mem-host
+PHASE='' TS='' SCHRITT='' TUNNEL='' TPORT='' PLATTE=''
+GEHALTEN=() # held-back notes, relative to the data directory
+
+sag() { printf '%s\n' "$*" || true; } # a closed terminal must not stop the way back in `ende`
+die() {
+  printf 'gedaechtnis: %s\n' "$*" >&2
+  exit 1
+}
+# warte N CMD...: tries CMD up to N times
+warte() {
+  local n=$1 i
+  shift
+  for ((i = 0; i < n; i++)); do
+    "$@" && return 0
+    sleep "$TAKT"
+  done
+  return 1
+}
+
+# ─── data: checksums and counts, never contents; also sent to the lab and the PC ───
+# notizen DIR: the .md files Basic Memory indexes (it skips hidden paths)
+notizen() { find "$1" -mindepth 1 -name '.*' -prune -o -type f -name '*.md' -printf x | wc -c; }
+manifest() {
+  local dir=$1 dateien md
+  dateien=$(find "$dir" -type f -printf x | wc -c) || return 1
+  md=$(notizen "$dir") || return 1
+  printf '# dateien %s\n# notizen %s\n' "$dateien" "$md"
+  (cd "$dir" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum) || return 1
+}
+
+# summen DIR [PATH...]: the checksum lines of manifest without these paths; fails when nothing is left to compare
+summen() {
+  local m
+  m=$(manifest "$1") || return 1
+  shift
+  awk 'BEGIN {for (i = 1; i < ARGC; i++) {weg["./" ARGV[i]]; ARGV[i] = ""}}
+    !/^# / && !(substr($0, 67) in weg) {print; n++}
+    END {exit !n}' "$@" <<<"$m"
+}
+
+# ─── functions that run on the lab ───
+lab_da() { :; }
+lab_bereit() { # prints the size of the store in KB
+  local kb frei
+  systemctl is-active --quiet memory-pause.path || { echo "Der Umschalter auf dem Lab läuft nicht (memory-pause.path)." >&2; return 1; }
+  [ ! -e "$LABDIR/PAUSE" ] && [ ! -e "$READY" ] || { echo "Auf dem Lab ist das Gedächtnis schon angehalten." >&2; return 1; }
+  # left over from a release by hand: the way back of a failed `hin` would compare with it
+  [ ! -e "$LABDIR/PAUSE.manifest" ] || { echo "Auf dem Lab liegt noch eine alte Prüfliste. Umbenennen: $LABDIR/PAUSE.manifest" >&2; return 1; }
+  systemctl is-active --quiet memory.service || { echo "Das Gedächtnis läuft auf dem Lab gerade nicht." >&2; return 1; }
+  kb=$(du -sk "$LABDIR/data" "$LABDIR/home" | awk '{s += $1} END {print s}') || return 1
+  frei=$(df -Pk "$LABDIR" | awk 'NR == 2 {print $4}') || return 1
+  ((frei > 3 * kb)) || { echo "Auf dem Lab ist zu wenig Platz." >&2; return 1; }
+  echo "$kb"
+}
+lab_notizen() { notizen "$LABDIR/data"; }
+lab_flagge() { # TS HOLDER
+  [ ! -e "$LABDIR/PAUSE" ] || return 1
+  printf 'holder=%s\nts=%s\n' "$2" "$1" >"$LABDIR/PAUSE.neu-$1" && mv -T "$LABDIR/PAUSE.neu-$1" "$LABDIR/PAUSE"
+}
+lab_flagge_von() { grep -qx "ts=$1" "$LABDIR/PAUSE"; } # TS
+lab_gestoppt() { # proof that nothing on the lab can write: flag, helper, units and port
+  local unit state
+  [ -e "$LABDIR/PAUSE" ] && [ -e "$READY" ] || return 1
+  for unit in memory memory-web memory-summarise memory-mirror memory-index; do
+    state=$(systemctl show -p ActiveState --value "$unit.service") || return 1
+    [[ $state == inactive || $state == failed ]] || return 1
+  done
+  ! (exec 3<>"/dev/tcp/127.0.0.1/$LABPORT") 2>/dev/null
+}
+lab_sichern() { # TS: tar, then the manifest next to the flag; prints the manifest
+  umask 077
+  cd "$LABDIR" && mkdir -p "backup/$1" &&
+    tar -cf "backup/$1/memory.tar.neu" data home && mv -T "backup/$1/memory.tar.neu" "backup/$1/memory.tar" &&
+    manifest data >PAUSE.manifest.neu && mv -T PAUSE.manifest.neu PAUSE.manifest && cat PAUSE.manifest
+}
+lab_unveraendert() {
+  local jetzt
+  jetzt=$(manifest "$LABDIR/data") && [ "$jetzt" = "$(cat "$LABDIR/PAUSE.manifest")" ]
+}
+# after a `hin` that never served: nothing was saved yet, or the data is still the same
+lab_nie_weg() { [ ! -e "$LABDIR/PAUSE.manifest" ] || lab_unveraendert; }
+# TS: before the swap the lab's data must still be what the PC took over
+lab_original() { [ -e "$LABDIR/data.pre-$1" ] || lab_unveraendert; }
+lab_getauscht() { [ -e "$LABDIR/$1.pre-$2" ] && [ ! -e "$LABDIR/$1.new-$2" ]; } # DIR TS
+lab_neu() { if [ -e "$LABDIR/$1.new-$2" ]; then echo "$LABDIR/$1.new-$2"; else echo "$LABDIR/$1"; fi; } # DIR TS
+lab_summen_neu() { # TS [PATH...]: the data that came from the PC, before or after the swap, as pc_summen data home
+  local ts=$1
+  shift
+  summen "$(lab_neu data "$ts")" "$@" && summen "$(lab_neu home "$ts")"
+}
+lab_summen() { summen "$LABDIR/data" "$@"; }
+lab_vorhanden() { # PATH...: every held-back note is there, as a plain file
+  local p
+  for p in "$@"; do [ -f "$LABDIR/data/$p" ] && [ ! -L "$LABDIR/data/$p" ] || return 1; done
+}
+lab_packen() { tar --hard-dereference -C "$LABDIR" -cf - data home; }
+lab_auspacken() { mkdir -p "$LABDIR/$1.new-$2" && tar -xpf - -C "$LABDIR/$1.new-$2"; } # DIR TS
+# TS [PATH...]: the held-back notes, unchanged, from the lab's old data into the new; safe to repeat, also as a check
+lab_gehalten() {
+  local ts=$1 alt neu p
+  shift
+  alt=$LABDIR/data neu=$(lab_neu data "$ts")
+  [ ! -e "$LABDIR/data.pre-$ts" ] || alt=$LABDIR/data.pre-$ts
+  [ "$alt" != "$neu" ] || return 1
+  for p in "$@"; do
+    [ -e "$neu/$p" ] || { mkdir -p "$(dirname "$neu/$p")" && cp -p "$alt/$p" "$neu/$p"; } || return 1
+    cmp -s "$alt/$p" "$neu/$p" || return 1
+  done
+}
+lab_tausch() { # TS: safe to repeat after an abort at any point
+  local d
+  cd "$LABDIR" || return 1
+  for d in data home; do
+    [ -e "$d.new-$1" ] || { [ -e "$d.pre-$1" ] && continue; return 1; }
+    [ -e "$d.pre-$1" ] || mv -T "$d" "$d.pre-$1" || return 1
+    # tmpfiles may have made an empty $d in between; mv replaces an empty directory and refuses a full one
+    mv -T "$d.new-$1" "$d" || return 1
+  done
+  sync -f . # the copy on the PC goes next, so this one must survive a power cut
+}
+lab_freigeben() { # TS
+  cd "$LABDIR" || return 1
+  [ ! -e PAUSE.manifest ] || mv -T PAUSE.manifest "PAUSE.manifest.done-$1" || return 1
+  [ ! -e PAUSE ] || { grep -qx "ts=$1" PAUSE && mv -T PAUSE "PAUSE.done-$1"; }
+}
+lab_bedient() {
+  [ ! -e "$LABDIR/PAUSE" ] && [ ! -e "$READY" ] &&
+    systemctl is-active --quiet memory.service && systemctl is-active --quiet memory-web.service
+}
+lab_stand() {
+  if [ -e "$LABDIR/PAUSE" ]; then echo "Lab: angehalten"; else echo "Lab: nicht angehalten"; fi
+  echo "Lab: Gedächtnis $(systemctl show -p ActiveState --value memory.service)"
+}
+
+# ─── functions that run on Albert's PC, as root ───
+PCPODMAN=(podman --root "$PCDIR/podman" --runroot "$PCDIR/run" --tmpdir "$PCDIR/tmp/libpod")
+PCTS=(tailscale --socket="$PCDIR/ts.sock")
+pc_da() { :; }
+pc_ordner() { # our directory in RAM, only for root
+  local oben
+  oben=$(dirname "$PCDIR")
+  [ "$(stat -f -c %T "$oben")" = "$RAMFS" ] || { echo "Auf dem PC liegt $oben nicht im Arbeitsspeicher." >&2; return 1; }
+  umask 077
+  [ -e "$PCDIR" ] || mkdir "$PCDIR" || return 1
+  [ -O "$PCDIR" ] && [ ! -L "$PCDIR" ] || { echo "$PCDIR auf dem PC gehört nicht uns." >&2; return 1; }
+  chmod 700 "$PCDIR" && mkdir -p "$PCDIR/tmp" "$PCDIR/werkzeug" "$PCDIR/heim/.config/containers" &&
+    echo '{"default": [{"type": "insecureAcceptAnything"}]}' >"$PCDIR/heim/.config/containers/policy.json"
+}
+pc_ablegen() { umask 077; cat >"$PCDIR/$1.neu" && chmod 700 "$PCDIR/$1.neu" && mv -T "$PCDIR/$1.neu" "$PCDIR/$1"; } # NAME
+pc_werkzeuge() { # STOREPATH...: only downloads from the binary cache, max-jobs 0 forbids every build
+  local p
+  for p in "$@"; do
+    nix-store --realise "$p" --add-root "$PCDIR/werkzeug/${p##*/}" --max-jobs 0 --option builders '' >/dev/null || return 1
+  done
+}
+pc_platte() { "$PCDIR/uebergangsplatte" "$@"; }
+pc_zustand() { systemctl show -p ActiveState --value "$JOB-$1.service"; } # NAME
+pc_aus() { # NAME...: these units are really gone
+  local n s
+  for n in "$@"; do
+    s=$(pc_zustand "$n") || return 1
+    [[ $s == inactive || $s == failed ]] || return 1
+  done
+}
+pc_laeuft() { [ "$(pc_zustand speicher)" = active ] && [ "$(pc_zustand netz)" = active ]; }
+pc_offen() { (exec 3<>"/dev/tcp/127.0.0.1/$PCPORT") 2>/dev/null; }
+pc_bereit() { # before a start: nothing of ours runs, everything is there
+  local c frei
+  for c in podman tailscale tailscaled cryptsetup losetup mkfs.ext4 systemd-run tar sha256sum awk; do
+    command -v "$c" >/dev/null || { echo "Auf dem PC fehlt das Programm $c." >&2; return 1; }
+  done
+  systemctl is-active --quiet bounty-guard.service || { echo "Der Wächter bounty-guard läuft auf dem PC nicht." >&2; return 1; }
+  [ "$(wc -l <"$PCSWAPS")" -le 1 ] || { echo "Der PC lagert Arbeitsspeicher aus (Swap). Das darf hier nicht sein." >&2; return 1; }
+  # the guard stops jobs below 8 GB free; image and store need about 4 GB on top
+  frei=$(awk '$1 == "MemAvailable:" {print $2}' "$PCMEMINFO")
+  ((frei >= 12582912)) || { echo "Auf dem PC sind keine 12 GB Arbeitsspeicher frei." >&2; return 1; }
+  pc_aus speicher netz platte || { echo "Auf dem PC läuft noch ein alter Lauf." >&2; return 1; }
+  ! pc_offen || { echo "Der Port $PCPORT ist auf dem PC belegt." >&2; return 1; }
+}
+# pc_job NAME [systemd-run option...] COMMAND: a unit that lives and dies with bounty-guard. No output is kept: it
+# could hold text of notes.
+pc_job() {
+  local n=$1
+  shift
+  systemd-run --quiet --collect --unit="$JOB-$n" --working-directory="$PCDIR" \
+    --setenv=PATH="$PATH" --setenv=HOME="$PCDIR/heim" --setenv=TMPDIR="$PCDIR/tmp" \
+    -p Requisite=bounty-guard.service -p BindsTo=bounty-guard.service -p After=bounty-guard.service \
+    -p RequiresMountsFor="$INHALT" -p UMask=0077 -p LimitCORE=0 -p StandardOutput=null -p StandardError=null "$@"
+}
+pc_wache() { # closes the container when the PC or the guard stops; it never removes anything
+  pc_job platte -p Type=oneshot -p RemainAfterExit=yes -p TimeoutStopSec=60 \
+    -p ExecStop="$PCDIR/uebergangsplatte schliessen" "$(type -P true)"
+}
+pc_image_da() { [ "$("${PCPODMAN[@]}" image inspect "$IMAGE_ID" --format '{{.Id}}' 2>/dev/null)" = "$IMAGE_ID" ]; }
+pc_image_laden() { "${PCPODMAN[@]}" load >/dev/null; }
+pc_platz() { # KB: size of the store; three times that must fit into the container
+  local frei
+  frei=$(df -Pk "$INHALT" | awk 'NR == 2 {print $4}') && ((frei > 3 * $1))
+}
+pc_auspacken() {
+  tar -xpf - --numeric-owner -C "$INHALT" && cd "$INHALT" && { [ ! -s summen ] || sha256sum --quiet -c summen; }
+}
+pc_summen() { # DIR...
+  local d
+  for d in "$@"; do summen "$INHALT/$d" || return 1; done
+}
+pc_notizen() { notizen "$INHALT/data"; }
+pc_packen() { tar --hard-dereference --numeric-owner -C "$INHALT/$1" -cf - .; } # DIR
+pc_ist_offen() { mountpoint -q "$INHALT" && [ -d "$INHALT/data" ]; }
+pc_ohne() { # PATH...: none of them is there
+  local p
+  for p in "$@"; do [ ! -e "$INHALT/data/$p" ] || return 1; done
+}
+pc_speicher() { # --cgroups=disabled keeps the container inside the unit, so it dies with it
+  pc_job speicher -p BindsTo="$JOB-platte.service" -p After="$JOB-platte.service" -p KillMode=mixed -p TimeoutStopSec=30 \
+    -p MemoryMax=3G "$(type -P podman)" "${PCPODMAN[@]:1}" run --name gedaechtnis --replace --rm --cgroups=disabled \
+    --log-driver=none --umask=0077 --user 1000:100 --read-only --cap-drop=all --security-opt no-new-privileges \
+    -p "127.0.0.1:$PCPORT:8000" -v "$INHALT/data:/app/data" -v "$INHALT/home:/home/appuser" \
+    -e HOME=/home/appuser -e BASIC_MEMORY_DEFAULT_PROJECT=main \
+    "$IMAGE_ID" basic-memory mcp --transport streamable-http --host 0.0.0.0 --port 8000
+}
+pc_abschiessen() { systemctl kill -s KILL "$JOB-speicher.service"; } # for `probe`: the store dies like in a crash
+# The store is stopped and proven to be: a read-only remount fails as long as any process can still write.
+pc_ruhig() {
+  systemctl stop "$JOB-speicher.service" 2>/dev/null
+  pc_aus speicher && ! pc_offen && mount -o remount,ro "$INHALT"
+}
+pc_netz() { # own Tailscale node, its state lies in the container
+  pc_aus netz || return 0
+  mkdir -p "$INHALT/ts" &&
+    pc_job netz -p BindsTo="$JOB-platte.service" -p After="$JOB-platte.service" -p TimeoutStopSec=10 \
+      "$(type -P tailscaled)" --tun=userspace-networking --statedir="$INHALT/ts" --socket="$PCDIR/ts.sock" --port=0
+}
+pc_ts_status() { timeout 60 "${PCTS[@]}" status --json; }
+pc_antwortet() { pc_ts_status >/dev/null 2>&1; }
+pc_anmelden() { "${PCTS[@]}" up --advertise-tags="$TAG" --hostname=bandit-memory-pc --accept-dns=false; }
+pc_bedienen() { # the marker: tailscaled remembers the service over a restart
+  : >"$INHALT/ts/serviert" &&
+    timeout 60 "${PCTS[@]}" serve --service=svc:memory --https=443 --set-path=/mcp "http://127.0.0.1:$PCPORT/mcp" </dev/null >/dev/null
+}
+pc_hat_bedient() { [ -e "$INHALT/ts/serviert" ]; }
+pc_netz_aus() { # before the lab serves again: take the service back, then stop the node
+  if [ -e "$INHALT/ts/serviert" ] && ! pc_aus netz; then
+    if timeout 60 "${PCTS[@]}" serve clear svc:memory >/dev/null 2>&1; then rm -f -- "$INHALT/ts/serviert"; fi
+  fi
+  systemctl stop "$JOB-netz.service" 2>/dev/null
+  pc_aus netz
+}
+pc_abmelden() { # removes the node from the tailnet; not while it would still advertise the service
+  local i rc=1
+  [ -s "$INHALT/ts/tailscaled.state" ] || return 0
+  [ ! -e "$INHALT/ts/serviert" ] && mount -o remount,rw "$INHALT" && pc_netz || return 1
+  for ((i = 0; i < 15; i++)); do
+    pc_antwortet && break
+    sleep 1
+  done
+  timeout 30 "${PCTS[@]}" logout >/dev/null 2>&1 && rc=0
+  systemctl stop "$JOB-netz.service" 2>/dev/null
+  return "$rc"
+}
+pc_schliessen() { # everything of ours stopped and closed, nothing removed
+  systemctl stop "$JOB-speicher.service" "$JOB-netz.service" 2>/dev/null
+  systemctl stop "$JOB-platte.service" 2>/dev/null
+  pc_aus speicher netz platte && pc_platte schliessen >/dev/null
+}
+pc_leeren() { # after the removal: image and key leave the RAM; the programs stay there until the PC is off
+  "${PCPODMAN[@]}" rmi -a -f >/dev/null 2>&1
+  rm -f -- "$PCDIR/schluessel"
+}
+pc_schluessel() { cat "$PCDIR/schluessel"; }
+pc_darf_aus() { # nothing of ours is open and nobody else's job runs
+  local fremd
+  { pc_aus speicher netz platte && ! mountpoint -q "$INHALT"; } || { echo "Auf dem PC ist noch etwas von uns offen." >&2; return 1; }
+  fremd=$(systemctl list-units --plain --no-legend --state=active,activating 'job-*' | awk '{printf " %s", $1}') || return 1
+  [ -z "$fremd" ] || { echo "Auf dem PC laufen noch andere Aufgaben:$fremd" >&2; return 1; }
+}
+pc_stand() {
+  if mountpoint -q "$INHALT"; then echo "PC: Speicher offen"; else echo "PC: Speicher zu"; fi
+  echo "PC: Gedächtnis $(pc_zustand speicher), Tailscale-Dienst $(pc_zustand netz)"
+}
+
+# fern lab|pc FUNCTION [ARG...]: runs one of the functions above there; stdin and stdout stay free for data.
+# The text goes as an argument: a connection that breaks early runs nothing. It never holds the key.
+fern() {
+  local wo=$1 text ziel
+  shift
+  text=$(
+    mapfile -t namen < <(compgen -A function "${wo}_")
+    echo 'set -uo pipefail'
+    if [[ $wo == lab ]]; then
+      declare -p LABDIR LABPORT READY
+    else
+      declare -p PCDIR INHALT PCPORT PCMEMINFO PCSWAPS RAMFS JOB PCPODMAN PCTS IMAGE_ID TAG
+      # shellcheck disable=SC2016 # expands on the PC
+      echo 'for d in "$PCDIR"/werkzeug/*/bin; do [ ! -d "$d" ] || PATH=$d:$PATH; done
+        export PATH; [ ! -d "$PCDIR/heim" ] || export HOME="$PCDIR/heim" TMPDIR="$PCDIR/tmp"'
+    fi
+    declare -f notizen manifest summen "${namen[@]}"
+    printf '%q ' "$@"
+  )
+  if [[ $wo == lab ]]; then ziel=("${SSH[@]}" "$LAB"); else ziel=("${PCSSH[@]}" "$PC"); fi
+  "${ziel[@]}" "bash -c $(printf %q "$text")"
+}
+
+# ─── state ───
+zustand_lesen() {
+  [ -e "$BASIS/zustand" ] || return 0
+  read -r PHASE TS <"$BASIS/zustand"
+  [[ $PHASE =~ ^(pausiert|bedient|zurueck|freigabe|entfernen|probe)$ && $TS =~ ^[0-9]{8}-[0-9]{6}$ ]] ||
+    die "Die Datei $BASIS/zustand ist kaputt. Es wurde nichts geändert."
+  [ -e "$BASIS/gehalten" ] || die "Die Datei $BASIS/gehalten fehlt. Es wurde nichts geändert."
+  mapfile -t GEHALTEN <"$BASIS/gehalten"
+}
+zustand() {
+  PHASE=$1
+  # On disk before anything goes on: a crash of the laptop must not bring back an older phase.
+  printf '%s %s\n' "$PHASE" "$TS" >"$BASIS/zustand.neu"
+  sync "$BASIS/zustand.neu" "$BASIS/gehalten"
+  mv -T "$BASIS/zustand.neu" "$BASIS/zustand"
+  sync "$BASIS"
+}
+sperre() {
+  umask 077
+  mkdir -p "$BASIS"
+  chmod 700 "$BASIS"
+  exec 9>"$BASIS/lock"
+  flock -n 9 || die "Es läuft schon ein anderer Aufruf von gedaechtnis."
+}
+
+fertig() { # the round is over
+  mv -T "$BASIS/zustand" "$BASIS/zustand.alt"
+  PHASE=''
+}
+# The list of held-back notes: one path in the store per line, with or without .md; # starts a comment.
+ausnahmen_lesen() {
+  local z
+  [ -e "$AUSNAHMEN" ] || die "Die Datei $AUSNAHMEN fehlt. Sie nennt die Notizen, die am Lab bleiben. Sie darf leer sein."
+  GEHALTEN=()
+  while IFS= read -r z || [ -n "$z" ]; do
+    [[ -n $z && $z != \#* ]] || continue
+    z=${z%.md}.md
+    [[ $z =~ ^[A-Za-z0-9._/-]+$ && /$z != *//* && /$z != */.* ]] || die "Falscher Name in $AUSNAHMEN. Beispiel: projects/name"
+    GEHALTEN+=("basic-memory/$z")
+  done <"$AUSNAHMEN"
+}
+gehalten_merken() { # the way back uses the list of the way there
+  : >"$BASIS/gehalten"
+  ((${#GEHALTEN[@]} == 0)) || printf '%s\n' "${GEHALTEN[@]}" >"$BASIS/gehalten"
+}
+
+# ─── the key: only in RAM, on the laptop and on the PC, so that one of them may restart ───
+schluessel_da() { [[ -s $KEY && $(<"$KEY") =~ ^[0-9a-f]{64}$ ]]; }
+schluessel_ordner() {
+  [ "$(stat -f -c %T "$XDG_RUNTIME_DIR")" = "$RAMFS" ] || die "$XDG_RUNTIME_DIR liegt nicht im Arbeitsspeicher."
+  mkdir -p "$(dirname "$KEY")"
+}
+schluessel_neu() { # an old key stays in use: it may belong to a container that is still there
+  schluessel_ordner
+  schluessel_da || head -c 32 /dev/urandom | od -An -vtx1 | tr -d ' \n' >"$KEY"
+  schluessel_da || die "Der Schlüssel lässt sich nicht anlegen."
+}
+schluessel_holen() { # after a restart of the laptop
+  schluessel_da && return 0
+  schluessel_ordner
+  fern pc pc_schluessel >"$KEY" 2>/dev/null || true
+  schluessel_da || die "Der Schlüssel fehlt auf dem Laptop und auf dem PC. Der Speicher lässt sich nicht öffnen."
+}
+
+# ─── the PC, seen from the laptop ───
+platte_fuellen() { # sets PLATTE: the disk script with the values from the local file, which is only read, never run
+  local LC_ALL=C n=$'\n' uuid='[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+  [ -e "$WERTE" ] || die "Die Datei $WERTE fehlt. Sie nennt unsere Partition im PC: SERIE, PARTUUID, START, SEKTOREN."
+  [[ $(<"$WERTE") =~ ^SERIE=([A-Za-z0-9]+)${n}PARTUUID=($uuid)${n}START=([0-9]+)${n}SEKTOREN=([0-9]+)$ ]] ||
+    die "Die Datei $WERTE stimmt nicht. Richtig sind vier Zeilen: SERIE=…, PARTUUID=…, START=…, SEKTOREN=…"
+  PLATTE=$(<"$PLATTE_SKRIPT")
+  PLATTE=${PLATTE//@SERIE@/${BASH_REMATCH[1]}}
+  PLATTE=${PLATTE//@PARTUUID@/${BASH_REMATCH[2]}}
+  PLATTE=${PLATTE//@START@/${BASH_REMATCH[4]}} # 3 is a part of the PARTUUID
+  PLATTE=${PLATTE//@SEKTOREN@/${BASH_REMATCH[5]}}
+}
+ausstatten() { # our script and the missing programs; safe to repeat, needed again after a restart of the PC
+  local w
+  read -ra w <<<"$WERKZEUGE"
+  platte_fuellen
+  fern pc pc_da || die "Alberts PC ist nicht erreichbar."
+  fern pc pc_ordner || die "Der PC lässt sich nicht vorbereiten."
+  fern pc pc_ablegen uebergangsplatte <<<"$PLATTE" || die "Das Platten-Skript kommt nicht auf den PC."
+  ((${#w[@]} == 0)) || fern pc pc_werkzeuge "${w[@]}" || die "Die Programme lassen sich nicht auf den PC holen."
+}
+image_id() { IMAGE_ID=$("$PODMAN" image inspect "$IMAGE" --format '{{.Id}}') || die "Das Image fehlt. Holen: podman pull $IMAGE"; }
+image_hin() {
+  if fern pc pc_image_da; then return 0; fi
+  sag "Das Programm geht auf den PC. Das dauert ein paar Minuten."
+  "$PODMAN" save "$IMAGE" | fern pc pc_image_laden || die "Das Programm kommt nicht auf den PC."
+  fern pc pc_image_da || die "Das Programm auf dem PC ist nicht dasselbe wie hier."
+}
+container_neu() { # the encrypted container on the PC's disk
+  sag "Der verschlüsselte Speicher auf der Platte wird angelegt."
+  schluessel_neu
+  fern pc pc_ablegen schluessel <"$KEY" || die "Der Schlüssel kommt nicht auf den PC."
+  fern pc pc_platte anlegen "$TS" <"$KEY" || die "Der Speicher auf dem PC lässt sich nicht anlegen."
+  fern pc pc_wache || die "Der Dienst für die Platte startet nicht."
+}
+# [start]: opens the container again, after a crash or a restart of the PC. Only a start of the store needs the free
+# RAM and the guard: on the way back the data must be reachable without them.
+container_auf() {
+  ausstatten
+  schluessel_holen
+  fern pc pc_schliessen || die "Der PC lässt sich nicht aufräumen."
+  fern pc pc_ablegen schluessel <"$KEY" || die "Der Schlüssel kommt nicht auf den PC."
+  [ -z "${1:-}" ] || fern pc pc_bereit || die "Alberts PC ist nicht bereit."
+  fern pc pc_platte oeffnen "$TS" <"$KEY" || die "Der Speicher auf dem PC lässt sich nicht öffnen."
+  fern pc pc_wache || [ -z "${1:-}" ] || die "Der Dienst für die Platte startet nicht."
+}
+rein() { # filter: takes the held-back notes out of the stream, in RAM only
+  "$PODMAN" run -i --rm --network none --log-driver=none --userns=keep-id:uid=1000,gid=100 --user 1000:100 \
+    --read-only --cap-drop=all --security-opt no-new-privileges --tmpfs /arbeit:rw,mode=1777 \
+    "$IMAGE" python3 -c "$(<"$REIN")" /arbeit "${GEHALTEN[@]#basic-memory/}" 9>&-
+}
+tunnel_zu() {
+  [ -n "$TUNNEL" ] || return 0
+  kill "$TUNNEL" 2>/dev/null || true
+  wait "$TUNNEL" 2>/dev/null || true
+  TUNNEL=''
+}
+tunnel_auf() { # the store on the PC, on a random port of the laptop's loopback
+  tunnel_zu
+  TPORT=$((20000 + RANDOM % 12000))
+  "${PCSSH[@]}" -o ExitOnForwardFailure=yes -N -L "127.0.0.1:$TPORT:127.0.0.1:$PCPORT" "$PC" </dev/null >/dev/null 2>&1 9>&- &
+  TUNNEL=$!
+}
+lesbar() { # NOTE: the store on the PC reads it out
+  { [ -n "$TUNNEL" ] && kill -0 "$TUNNEL" 2>/dev/null; } || tunnel_auf
+  BM_URL=http://127.0.0.1:$TPORT/mcp "$BM" read "$1" >/dev/null 2>&1
+}
+speicher_start() {
+  fern pc pc_speicher || die "Das Gedächtnis auf dem PC startet nicht."
+  warte 90 lesbar lagebild || die "Das Gedächtnis auf dem PC antwortet nicht."
+}
+angemeldet() {
+  fern pc pc_ts_status 2>/dev/null |
+    jq -e --arg t "$TAG" '.BackendState == "Running" and ((.Self.Tags // []) | index($t) != null)' >/dev/null
+}
+netz_start() {
+  fern pc pc_netz || die "Der Tailscale-Dienst auf dem PC startet nicht."
+  warte 15 fern pc pc_antwortet || die "Der Tailscale-Dienst auf dem PC antwortet nicht."
+}
+umschalten() {
+  fern pc pc_bedienen || die "Tailscale nimmt svc:memory auf dem PC nicht an."
+  sag "Prüfen über https://memory…"
+  warte 60 zaehlt fern pc pc_notizen || die "https://memory… antwortet nicht richtig."
+}
+# Only from the phases entfernen (the lab has the data, compared) and probe (invented notes).
+aufraeumen() {
+  [[ $PHASE == entfernen || $PHASE == probe ]] || die "Entfernt wird erst nach dem Vergleich."
+  SCHRITT=entfernen
+  ausstatten
+  if fern pc pc_ist_offen; then
+    fern pc pc_abmelden || sag "Hinweis: Das Gerät bandit-memory-pc bitte in der Tailscale-Konsole entfernen."
+  fi
+  fern pc pc_schliessen || die "Der Speicher auf dem PC lässt sich nicht schließen."
+  fern pc pc_platte entfernen "$TS" || die "Unser Speicher auf der Platte lässt sich nicht entfernen."
+  fern pc pc_leeren || die "Der Schlüssel auf dem PC lässt sich nicht entfernen."
+  rm -f -- "$KEY"
+  fertig
+}
+
+# The number of notes behind https://memory... equals the number CMD prints. Both are taken now, because
+# other sessions may write again as soon as the service is up; hence the retries.
+zaehlt() {
+  local dort hier
+  dort=$(BM_URL=$VIP "$BM" call bm_find '{"path":"/","name":"*.md","page_size":1,"output_format":"json","project":"main"}' 2>/dev/null |
+    jq -r .total 2>/dev/null) || return 1
+  hier=$("$@") || return 1
+  [[ $dort =~ ^[0-9]+$ && $dort == "$hier" ]]
+}
+
+# ─── what a failure leaves behind ───
+ende() {
+  local rc=$?
+  trap - EXIT
+  trap '' HUP # a closing terminal can send it again; the `zurueck` below inherits this
+  tunnel_zu
+  ((rc != 0)) || exit 0
+  case $SCHRITT in
+    vorpruefung) sag "Es wurde nichts geändert. Das Lab bedient weiter." ;;
+    hin)
+      sag "Abgebrochen. Das Lab übernimmt wieder."
+      exec 9>&-
+      bash "$0" zurueck || sag "Das hat nicht ganz geklappt. Alle Daten sind noch da. Mehr dazu: gedaechtnis stand"
+      ;;
+    pc)
+      sag "Der PC bleibt zuständig, das Lab bleibt angehalten. Alle Daten sind noch da."
+      sag "Starten: gedaechtnis oeffnen. Zurück auf das Lab: gedaechtnis zurueck"
+      ;;
+    zurueck)
+      sag "Abgebrochen. Gerade bedient niemand das Gedächtnis. Es wurde nichts entfernt, der PC bleibt an."
+      sag "Weitermachen: gedaechtnis zurueck"
+      ;;
+    freigabe)
+      sag "Die richtigen Daten liegen auf dem Lab. Auf dem PC wurde nichts entfernt."
+      sag "Weitermachen: gedaechtnis zurueck"
+      ;;
+    entfernen)
+      sag "Auf der Platte im PC liegt vielleicht noch unser Speicher. Der PC bleibt an."
+      sag "Weitermachen: gedaechtnis zurueck"
+      ;;
+    probe) sag "Die Probe hat nicht geklappt. Das Lab war nicht beteiligt. Aufräumen: gedaechtnis zurueck" ;;
+  esac
+  exit "$rc"
+}
+
+# ─── commands ───
+stand() {
+  zustand_lesen
+  case $PHASE in
+    '') sag "Zuständig: das Lab" ;;
+    bedient) sag "Zuständig: Alberts PC (seit $TS)" ;;
+    entfernen) sag "Zuständig: das Lab. Am PC ist noch nicht aufgeräumt: gedaechtnis zurueck" ;;
+    probe) sag "Zuständig: das Lab. Eine Probe ist nicht fertig: gedaechtnis zurueck" ;;
+    *) sag "Zuständig: niemand, ein Wechsel ist nicht fertig. Weiter mit: gedaechtnis zurueck" ;;
+  esac
+  fern lab lab_stand 2>/dev/null || sag "Lab: nicht erreichbar"
+  fern pc pc_stand 2>/dev/null || sag "PC: nicht erreichbar"
+  if [[ $PHASE == bedient ]]; then
+    schluessel_da || sag "ACHTUNG: Der Schlüssel fehlt auf dem Laptop. Holen: gedaechtnis oeffnen"
+    fern pc pc_laeuft 2>/dev/null || sag "Der PC bedient gerade nicht. Starten: gedaechtnis oeffnen"
+  fi
+}
+
+vorbereiten() { # KB: what must be right on laptop and PC before anything changes
+  local frei
+  image_id
+  # the filter keeps the whole store in RAM for a moment
+  frei=$(awk '$1 == "MemAvailable:" {print $2}' "$MEMINFO")
+  ((frei >= 2621440 && frei > 4 * $1)) || die "Zu wenig freier Arbeitsspeicher auf dem Laptop."
+  ausstatten
+  fern pc pc_bereit || die "Alberts PC ist nicht bereit."
+  fern pc pc_platte pruefen || die "Die Platte im PC ist nicht bereit."
+}
+
+hin() {
+  local kb soll ist
+  sperre
+  zustand_lesen
+  [[ -z $PHASE ]] || die "Der letzte Wechsel ist nicht fertig. Mehr dazu: gedaechtnis stand"
+
+  SCHRITT=vorpruefung
+  ausnahmen_lesen
+  fern lab lab_da || die "Das Lab ist nicht erreichbar."
+  kb=$(fern lab lab_bereit) || die "Das Lab ist nicht bereit."
+  fern lab lab_vorhanden "${GEHALTEN[@]}" || die "Eine Notiz aus $AUSNAHMEN gibt es auf dem Lab nicht."
+  # the same check as at the end: if it cannot pass, find out before anything changes
+  warte 10 zaehlt fern lab lab_notizen || die "Die Zahl der Notizen auf dem Lab stimmt nicht mit https://memory… überein."
+  vorbereiten "$kb"
+
+  TS=$(date +%Y%m%d-%H%M%S)
+  SCHRITT=hin
+  gehalten_merken
+  zustand pausiert
+  sag "1/5 Den PC vorbereiten. Das Lab bedient noch."
+  container_neu
+  fern pc pc_platz "$kb" || die "Der Speicher auf dem PC ist zu klein."
+  image_hin
+  netz_start
+  sag "Gleich kommt ein Link. Öffne ihn und melde den PC an."
+  fern pc pc_anmelden || die "Die Anmeldung hat nicht geklappt."
+  warte 15 angemeldet || die "Die Anmeldung hat nicht geklappt oder $TAG fehlt."
+
+  sag "2/5 Das Lab hält das Gedächtnis an."
+  fern lab lab_flagge "$TS" "$(uname -n)" || die "Die Pause lässt sich auf dem Lab nicht setzen."
+  warte 90 fern lab lab_gestoppt || die "Das Lab hält das Gedächtnis nicht sicher an."
+
+  sag "3/5 Sichern, kopieren, vergleichen."
+  fern lab lab_sichern "$TS" >/dev/null || die "Die Sicherung auf dem Lab hat nicht geklappt."
+  fern lab lab_packen | rein | fern pc pc_auspacken || die "Die Notizen kommen nicht auf den PC."
+  soll=$(fern lab lab_summen "${GEHALTEN[@]}") || die "Das Lab nennt keine Prüfsummen."
+  ist=$(fern pc pc_summen data) || die "Der PC nennt keine Prüfsummen."
+  [[ $ist == "$soll" ]] || die "Die Kopie stimmt nicht mit dem Lab überein."
+
+  sag "4/5 Der PC startet das Gedächtnis."
+  fern lab lab_gestoppt || die "Das Lab ist nicht mehr sicher angehalten."
+  speicher_start
+  zustand bedient # from here on clients may write to the PC
+  SCHRITT=pc
+  sag "5/5 Die Adresse umschalten."
+  umschalten
+  sag "Fertig. Alberts PC bedient das Gedächtnis mit $(fern pc pc_notizen) Notizen. Das Lab darf jetzt aus."
+  sag "Lass den Laptop an: Er hat den Schlüssel."
+}
+
+oeffnen() {
+  sperre
+  zustand_lesen
+  [[ $PHASE == bedient ]] || die "Der PC ist gerade nicht zuständig. Mehr dazu: gedaechtnis stand"
+  SCHRITT=pc
+  if fern lab lab_da 2>/dev/null; then
+    fern lab lab_flagge_von "$TS" || die "Auf dem Lab fehlt die Pause von diesem Laptop. Der PC startet nicht."
+    warte 90 fern lab lab_gestoppt || die "Das Lab ist nicht sicher angehalten. Der PC startet nicht."
+  fi
+  fern pc pc_da || die "Alberts PC ist nicht erreichbar."
+  if fern pc pc_laeuft; then
+    schluessel_holen
+  else
+    image_id
+    container_auf start
+    image_hin
+    speicher_start
+    netz_start
+    warte 15 angemeldet || die "Der Tailscale-Dienst auf dem PC ist nicht angemeldet."
+  fi
+  umschalten
+  sag "Alberts PC bedient das Gedächtnis. Das Lab darf aus sein."
+}
+
+lab_zurueck_bereit() {
+  fern lab lab_da || die "Das Lab ist nicht erreichbar. Schalte es zuerst ein."
+  fern lab lab_flagge_von "$TS" || die "Auf dem Lab fehlt die Pause von diesem Laptop."
+  warte 300 fern lab lab_gestoppt || die "Das Lab ist nicht sicher angehalten."
+  fern lab lab_original "$TS" || die "Die Daten auf dem Lab haben sich in der Pause geändert. Das muss sich jemand ansehen."
+}
+gleich() { # SUMS: the lab has what the PC has
+  local ist
+  ist=$(fern lab lab_summen_neu "$TS" "${GEHALTEN[@]}") && [[ $ist == "$1" ]]
+}
+
+zurueck() {
+  local d soll
+  sperre
+  zustand_lesen
+  case $PHASE in
+    '')
+      sag "Nichts zu tun. Von diesem Laptop aus ist das Lab nicht angehalten."
+      return
+      ;;
+    probe)
+      aufraeumen
+      sag "Fertig. Die Reste der Probe sind weg."
+      return
+      ;;
+  esac
+
+  if [[ $PHASE == bedient ]]; then
+    SCHRITT=pc
+    sag "1/5 Warten, bis das Lab bereit ist. Nach dem Einschalten dauert das ein paar Minuten."
+    lab_zurueck_bereit
+    fern pc pc_ist_offen || container_auf
+    # first nobody writes any more, then the look at the names; `oeffnen` starts it again
+    fern pc pc_netz_aus || die "Der Tailscale-Dienst auf dem PC lässt sich nicht stoppen."
+    fern pc pc_ohne "${GEHALTEN[@]}" ||
+      die "Auf dem PC gibt es eine neue Notiz mit dem Namen einer zurückgehaltenen. Nach gedaechtnis oeffnen umbenennen."
+    zustand zurueck
+  fi
+
+  if [[ $PHASE == zurueck ]]; then
+    SCHRITT=zurueck
+    lab_zurueck_bereit
+    fern pc pc_ist_offen || container_auf
+    sag "2/5 Der PC hält das Gedächtnis an."
+    fern pc pc_netz_aus || die "Der Tailscale-Dienst auf dem PC lässt sich nicht stoppen."
+    warte 15 fern pc pc_ruhig || die "Das Gedächtnis auf dem PC lässt sich nicht sicher anhalten."
+    sag "3/5 Auf das Lab kopieren und vergleichen."
+    soll=$(fern pc pc_summen data home) || die "Der PC nennt keine Prüfsummen."
+    for d in data home; do
+      ! fern lab lab_getauscht "$d" "$TS" || continue
+      fern pc pc_packen "$d" | fern lab lab_auspacken "$d" "$TS" || die "Die Notizen kommen nicht auf das Lab."
+    done
+    gleich "$soll" || die "Die Kopie auf dem Lab stimmt nicht."
+    fern lab lab_gehalten "$TS" "${GEHALTEN[@]}" || die "Die zurückgehaltenen Notizen lassen sich nicht zurücklegen."
+    fern lab lab_tausch "$TS" || die "Der Tausch der Ordner auf dem Lab hat nicht geklappt."
+    gleich "$soll" || die "Die Daten auf dem Lab stimmen nicht."
+    fern lab lab_gehalten "$TS" "${GEHALTEN[@]}" || die "Eine zurückgehaltene Notiz auf dem Lab stimmt nicht."
+    zustand freigabe
+  elif [[ $PHASE == pausiert ]]; then
+    # The PC never served: the lab's own data is the truth.
+    SCHRITT=zurueck
+    fern lab lab_da || die "Das Lab ist nicht erreichbar. Schalte es zuerst ein."
+    ! fern pc pc_hat_bedient 2>/dev/null || die "Der PC hat schon bedient, dort liegen neue Notizen. Das muss sich jemand ansehen."
+    fern lab lab_nie_weg || die "Die Daten auf dem Lab haben sich in der Pause geändert. Das muss sich jemand ansehen."
+    zustand freigabe
+  fi
+
+  if [[ $PHASE == freigabe ]]; then
+    SCHRITT=freigabe
+    sag "4/5 Das Lab übernimmt wieder."
+    fern lab lab_da || die "Das Lab ist nicht erreichbar. Schalte es zuerst ein."
+    fern lab lab_freigeben "$TS" || die "Die Pause auf dem Lab lässt sich nicht aufheben."
+    warte 300 fern lab lab_bedient || die "Das Lab startet das Gedächtnis nicht."
+    sag "Prüfen über https://memory…"
+    warte 60 zaehlt fern lab lab_notizen || die "https://memory… antwortet nicht richtig."
+    zustand entfernen
+  fi
+
+  sag "5/5 Das Lab bedient wieder. Jetzt wird am PC aufgeräumt."
+  aufraeumen
+  sag "Fertig. Das Lab bedient das Gedächtnis, auf der Platte im PC liegt nichts mehr von uns."
+}
+
+ausschalten() {
+  zurueck
+  fern pc pc_da || die "Alberts PC ist nicht erreichbar."
+  fern pc pc_darf_aus || die "Der PC muss noch an bleiben."
+  # OPEN: switching the PC off belongs here. The command guard wants the owner's approval for that step.
+  sag "Der PC darf jetzt aus. Bitte schalte ihn selbst über das Menü aus."
+}
+
+# The whole round on the PC with invented notes: no lab, no Tailscale.
+probe() {
+  local w soll ist d
+  sperre
+  zustand_lesen
+  [[ -z $PHASE || $PHASE == probe ]] || die "Gerade läuft ein echter Wechsel. Mehr dazu: gedaechtnis stand"
+  [[ -z $PHASE ]] || aufraeumen
+  SCHRITT=vorpruefung
+  GEHALTEN=(basic-memory/projects/bleibt-hier.md)
+  vorbereiten 1000
+  TS=$(date +%Y%m%d-%H%M%S)
+  SCHRITT=probe
+  gehalten_merken
+  zustand probe
+  container_neu
+  image_hin
+
+  sag "Erfundene Notizen gehen auf den PC."
+  w=$(dirname "$KEY")/probe-$TS
+  mkdir -p "$w/data/basic-memory/projects" "$w/home/.basic-memory" "$w/zurueck"
+  for d in lagebild ideen projects/eins projects/bleibt-hier; do
+    printf '# %s\n\nErfundene Notiz, Zeile mit genug Text darin: %s\n' "$d" "$d" >"$w/data/basic-memory/$d.md"
+  done
+  tar -C "$w" --owner=1000 --group=100 --numeric-owner -cf - data home | rein | fern pc pc_auspacken ||
+    die "Die Notizen kommen nicht auf den PC."
+  soll=$(summen "$w/data" "${GEHALTEN[@]}")
+  ist=$(fern pc pc_summen data) || die "Der PC nennt keine Prüfsummen."
+  [[ $ist == "$soll" ]] || die "Die Kopie stimmt nicht."
+
+  sag "Schreiben, dann ein harter Abbruch, dann wieder öffnen."
+  speicher_start
+  echo "# Probe $TS" | BM_URL=http://127.0.0.1:$TPORT/mcp "$BM" write projects/probe >/dev/null ||
+    die "Der PC nimmt keine Notiz an."
+  fern pc pc_abschiessen || die "Der Abbruch hat nicht geklappt."
+  warte 15 fern pc pc_aus speicher || die "Nach dem Abbruch läuft noch etwas."
+  ! fern pc pc_offen || die "Nach dem Abbruch antwortet das Gedächtnis noch."
+  container_auf start
+  speicher_start
+  warte 15 lesbar projects/probe || die "Die Notiz ist nach dem Abbruch weg."
+
+  sag "Zurückholen, vergleichen, entfernen."
+  warte 15 fern pc pc_ruhig || die "Das Gedächtnis auf dem PC lässt sich nicht sicher anhalten."
+  soll=$(fern pc pc_summen data) || die "Der PC nennt keine Prüfsummen."
+  fern pc pc_packen data | tar -xf - -C "$w/zurueck" || die "Die Notizen kommen nicht zurück."
+  ist=$(summen "$w/zurueck") || die "Es kam nichts zurück."
+  [[ $ist == "$soll" && $ist == *projects/probe.md* && $ist != *bleibt-hier* ]] || die "Die Notizen vom PC stimmen nicht."
+  aufraeumen
+  sag "Fertig. Die Probe hat geklappt, auf der Platte im PC liegt nichts mehr von uns."
+}
+
+trap ende EXIT
+trap 'exit 130' INT TERM HUP
+case ${1:-} in
+  stand | probe | hin | oeffnen | zurueck | ausschalten)
+    (($# == 1)) || die "Zu viele Angaben. Hilfe: gedaechtnis --hilfe"
+    "$1"
+    ;;
+  *) die "Unbekannter Befehl. Hilfe: gedaechtnis --hilfe" ;;
+esac

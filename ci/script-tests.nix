@@ -38,6 +38,13 @@ in {
   test-ship-claude = scriptTest "ship-claude" ../tools "CI_WORKFLOW=${../.github/workflows/test-nixos-config.yml} FLAKE_NIX=${../flake.nix} bash ship-claude.test.sh" [];
   test-memory-save = scriptTest "memory-save" ../tools "bash memory-save.test.sh" [];
   test-bm = scriptTest "bm" ../tools "bash bm.test.sh" [];
+  # The lab side of the hand-over (pause.sh) and the image digest come from services/memory.
+  test-gedaechtnis = scriptTest "gedaechtnis" ../tools ''
+    cp ${services + "/memory"}/{pause.sh,default.nix} .
+    bash gedaechtnis.test.sh "$PWD"
+  '' [pkgs.gnutar];
+  # Only the stubs; the root test on image files (uebergangsplatte.pc-test.sh) is run by hand on the PC.
+  test-uebergangsplatte = scriptTest "uebergangsplatte" ../tools "bash uebergangsplatte.test.sh" [];
   test-dns-guard = scriptTest "dns-guard" ../tools "bash dns-guard.test.sh" [];
   # The build log may be a terminal; lage colours a terminal, and the test expects plain stdout.
   test-lage = scriptTest "lage" ../tools "bash lage.test.sh >../lage.out; cat ../lage.out" [pkgs.tmux];

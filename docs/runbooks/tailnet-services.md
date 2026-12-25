@@ -91,6 +91,65 @@ tag `tag:lab-mem` (tagOwners `autogroup:admin`, autoApprovers
 Clients: `claude mcp add -s user -t http basic-memory https://memory.tail7facc9.ts.net/mcp`.
 Notes live in `/srv/containers/memory/data` (in the restic backup).
 
+### Albert's PC as stand-in (`gedaechtnis`)
+
+While bandit-lab is off, Albert's PC (live system in RAM) can serve
+`svc:memory`. Its data lies encrypted (LUKS2) on our own 20 GiB partition
+`bandit-uebergang` on the 512 GB disk (`tools/uebergangsplatte` is bound to its
+serial number, PARTUUID, start and size); the laptop only steers
+(`tools/gedaechtnis`) and holds the key in RAM. Those four values are not in this
+public repo but in `~/.config/gedaechtnis/platte` on the laptop; `gedaechtnis`
+fills them in when it copies the script to the PC. Never two writable stores: the
+flag `/srv/containers/memory/PAUSE` keeps the lab's units down, also over a
+reboot (`memory-pause.path`, `services/memory/pause.sh`); only
+`gedaechtnis zurueck` takes it away, after the data is back. Only this store
+moves, only `/mcp`: the web page, firma and albert are down with the lab.
+
+Owner, once, in the policy file (merge, do not replace):
+
+```json
+"tagOwners": { "tag:mem-host": ["autogroup:admin"] },
+"autoApprovers": { "services": { "tag:lab-mem": ["tag:lab", "tag:mem-host"] } }
+```
+
+No grant names `tag:mem-host` as `src`: the node only answers, it reaches
+nothing. Then deploy lab and laptop, `podman pull` the image named in
+`tools/gedaechtnis`, and list the notes that stay at the lab in
+`~/.config/gedaechtnis/nicht-auf-den-pc` (may be empty).
+
+| Command | What it does |
+| --- | --- |
+| `gedaechtnis probe` | the whole round on the PC with invented notes, without the lab |
+| `gedaechtnis hin` | opens a login link, pauses the lab, copies and compares, serves from the PC; the lab may be switched off only after "Das Lab darf jetzt aus." Leave the laptop on: with laptop and PC both off the key is gone, and with it everything written since. |
+| `gedaechtnis oeffnen` | after a crash of the PC: opens the partition and serves again |
+| `gedaechtnis zurueck` | lab on first; copies back, compares, swaps, releases the flag, then wipes key slots and header on our partition; the partition itself stays. Also the way out of every aborted `hin`, and safe to repeat. |
+| `gedaechtnis ausschalten` | `zurueck`, then says whether the PC may be switched off |
+| `gedaechtnis stand` | who serves right now |
+
+Each round leaves `backup/<ts>`, `data.pre-<ts>`, `home.pre-<ts>` and
+`PAUSE.done-<ts>` in `/srv/containers/memory`; remove old ones by hand. If
+`zurueck` says the lab's data changed during the pause, the PC keeps serving:
+compare the lab's `data` with `backup/<ts>/memory.tar` first.
+
+The lab stays paused and `zurueck` cannot help (laptop state lost, flag file
+empty, PC gone for good): first make sure that the store on the PC is stopped
+and that its notes are saved or given up. Then, in this order:
+
+1. Laptop: move the state aside, else a later `gedaechtnis oeffnen` starts the
+   old store on the PC next to the lab:
+   `mv ~/.local/share/gedaechtnis/zustand ~/.local/share/gedaechtnis/zustand.von-hand`
+   (nothing to do if the file is missing).
+2. Lab, as vino, in `/srv/containers/memory`: `mv PAUSE.manifest PAUSE.manifest.von-hand`
+   (nothing to do if the file is missing). While it is there, `hin` refuses.
+3. Lab, same directory: `mv PAUSE PAUSE.von-hand`. The store starts within
+   seconds with the lab's old data.
+
+Our store on the PC's partition stays; its key may be gone. A later `hin`
+refuses until it is removed, on the PC as root:
+`PATH=$(echo /tmp/gedaechtnis/werkzeug/*/bin | tr ' ' :):$PATH /tmp/gedaechtnis/uebergangsplatte entfernen <ts>`.
+After a restart of the PC the script is gone; a refused `gedaechtnis hin` puts
+it back. The `<ts>` is in `zustand.von-hand` and in the lab's `PAUSE.von-hand`.
+
 ### Three stores (`svc:memory`, `svc:memory-albert`, `svc:memory-firma`)
 
 Design: `docs/archiv/2026-11-14-memory-stores-design.md`. Three

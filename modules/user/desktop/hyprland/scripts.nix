@@ -20,6 +20,7 @@
     arbeit-messen
     mc
     auslagern
+    gedaechtnis
     ;
   # The Cockpit pane: lage on top, below it the shared tmux session "sicht" (also zeig's) for deploys, sudo,
   # the finger and code Claude shows (kitty splits).
@@ -147,6 +148,8 @@ in {
       ".config/wie/werkzeuge.ausnahmen".source = ../../../../tools/werkzeuge.ausnahmen;
       # Headless-Chrome jobs on the first free cluster node (tools/auslagern).
       ".local/bin/auslagern".source = "${auslagern}/bin/auslagern";
+      # The shared memory on Albert's PC while the lab is off (tools/gedaechtnis).
+      ".local/bin/gedaechtnis".source = "${gedaechtnis}/bin/gedaechtnis";
       # Former loose scripts, kept as plain files (not writeShellApplication: its strict mode would change them).
       # force: the hand-placed copy from before the rebuild is replaced.
       ".local/bin/idee" = {

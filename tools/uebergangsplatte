@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# uebergangsplatte: one encrypted store on our own partition, for the time a live system needs a disk.
+# Runs as root on the PC. It knows nothing about what lies in the store.
+# Limits: only the partition below, made for us on 2026-12-25; it must have this PARTUUID, start and size and lie on the
+# disk with this serial number. Only `anlegen` formats, only `entfernen` wipes, both only our own partition.
+# ZEICHEN: a word of the caller, kept as the LUKS label; `oeffnen` and `entfernen` refuse another run's store.
+set -euo pipefail
+export LC_ALL=C
+
+# ─── config ───
+# The limits stay out of this public repo: tools/gedaechtnis fills them in from a file on the laptop. Unfilled, no disk
+# fits and the script refuses.
+SERIE=@SERIE@
+PARTUUID=@PARTUUID@
+START=@START@ SEKTOREN=@SEKTOREN@
+KENNUNG=bandit-uebergang
+BASIS=/run/uebergangsplatte
+MAPPER=uebergang
+PROBEN=/tmp/gedaechtnis/probe # the only place for image files, see UEBERGANG_BILD
+DM=/dev/mapper
+SYS=/sys/class/block
+# ─── end of config ───
+
+die() {
+  printf 'uebergangsplatte: %s\n' "$*" >&2
+  exit 1
+}
+# Test switch: once UEBERGANG_BILD is set, even to nothing, no code path reaches a real disk.
+BILD=
+if [ -n "${UEBERGANG_BILD+x}" ]; then
+  BILD=$(realpath -e -- "$UEBERGANG_BILD") || die "Das Test-Bild gibt es nicht."
+  [[ -f $BILD && $BILD == "$PROBEN"/*.img ]] || die "Ein Test-Bild muss eine Datei $PROBEN/….img sein."
+  BASIS=$BASIS-probe MAPPER=$MAPPER-probe
+fi
+INHALT=$BASIS/inhalt
+DEV='' KEY=''
+
+nochmal() { # a device lets go a moment after its last user
+  local i
+  for ((i = 0; i < 10; i++)); do
+    "$@" 2>/dev/null && return 0
+    sleep 0.3
+  done
+  "$@"
+}
+schluessel_lesen() { # stdin
+  IFS= read -r KEY || true
+  [[ $KEY =~ ^[0-9a-f]{64}$ ]] || die "Der Schlüssel fehlt oder ist kaputt."
+}
+
+# ─── find and check, read-only ───
+finden() { # sets DEV: exactly our partition, used by nobody
+  local s
+  if [ -n "$BILD" ]; then
+    DEV=$BILD
+    [ -z "$(losetup -j "$DEV")" ] || die "Das Test-Bild wird schon benutzt."
+    return
+  fi
+  DEV=$(realpath -e "/dev/disk/by-partuuid/$PARTUUID") || die "Unsere Partition ist nicht da."
+  [[ $DEV =~ ^/dev/nvme[0-9]+n[0-9]+p[0-9]+$ ]] || die "Falsche Platte: das ist keine NVMe-Partition."
+  s=$SYS/${DEV##*/}
+  [[ $(tr -d ' ' <"$s/../device/serial") == "$SERIE" ]] || die "Falsche Platte: Die Seriennummer stimmt nicht."
+  [[ $(<"$s/start") == "$START" && $(<"$s/size") == "$SEKTOREN" ]] || die "Falsche Partition: Anfang oder Größe stimmt nicht."
+  # exactly one line "part": a partition without a mount, without swap and with nothing on top of it
+  [[ $(lsblk -nro TYPE,MOUNTPOINTS "$DEV") =~ ^part\ *$ ]] || die "Unsere Partition wird schon benutzt."
+}
+was_ist_da() { # prints the type of what is there, nothing for an empty partition
+  local rc=0 typ
+  # blkid says "nothing found" for an unreadable device too, and it does not see a store whose first header is gone
+  head -c 16M "$DEV" >/dev/null || die "Was auf der Partition liegt, ist nicht lesbar."
+  typ=$(blkid -p -s TYPE -s PTTYPE -o value "$DEV") || rc=$?
+  [[ $rc == 0 || $rc == 2 ]] || die "Was auf der Partition liegt, ist nicht lesbar." # 2 = nothing found
+  if [ -z "$typ" ] && cryptsetup luksDump "$DEV" >/dev/null 2>&1; then typ=crypto_LUKS; fi
+  printf %s "$typ"
+}
+kennzeichen() { # prints the LUKS label; blkid still reads it from a header that is only half written
+  local label
+  label=$(cryptsetup luksDump "$DEV" 2>/dev/null | sed -n 's/^Label:[[:space:]]*//p') || label=
+  [ -n "$label" ] || label=$(blkid -p -s LABEL -o value "$DEV") || label=
+  printf %s "$label"
+}
+unser() { # ZEICHEN: a LUKS header with our label of this run
+  [[ $(kennzeichen) == "$KENNUNG-$1" ]] ||
+    die "Das Kennzeichen passt nicht: Der Speicher gehört zu einem anderen Lauf. Es wird nichts angefasst."
+}
+
+# ─── open and close ───
+schloss_auf() {
+  printf %s "$KEY" | cryptsetup open --type luks2 --key-file - "$DEV" "$MAPPER" ||
+    die "Der Schlüssel passt nicht zum Speicher."
+}
+inhalt_einhaengen() {
+  mount -t ext4 -o rw,nosuid,nodev,noexec "$DM/$MAPPER" "$INHALT" || die "Der Speicher lässt sich nicht einhängen."
+}
+zu() { # everything of ours closed, from any state; removes nothing
+  if mountpoint -q "$INHALT"; then nochmal umount "$INHALT" || die "Der Speicher wird noch benutzt."; fi
+  if [ -e "$DM/$MAPPER" ]; then nochmal cryptsetup close "$MAPPER" || die "Der Speicher lässt sich nicht schließen."; fi
+}
+# Proves right before the format step that the device is the mapper over our own partition.
+formatieren() {
+  local dm unten leer=0
+  dm=$(realpath -e "$DM/$MAPPER") || die "Der Speicher ist nicht offen."
+  dm=${dm##*/}
+  [[ $dm =~ ^dm-[0-9]+$ ]] || die "Falsches Gerät, nichts formatiert."
+  unten=("$SYS/$dm/slaves/"*)
+  [ "${#unten[@]}" = 1 ] || die "Falsches Gerät, nichts formatiert."
+  unten=("${unten[0]##*/}")
+  if [ -n "$BILD" ]; then
+    [[ ${unten[0]} =~ ^loop[0-9]+$ && $(<"$SYS/${unten[0]}/loop/backing_file") == "$BILD" ]] || die "Falsches Gerät, nichts formatiert."
+  else
+    [[ ${unten[0]} == "${DEV##*/}" ]] || die "Falsches Gerät, nichts formatiert."
+  fi
+  blkid -p "$DM/$MAPPER" >/dev/null 2>&1 || leer=$?
+  [[ $leer == 2 ]] || die "Der Speicher ist nicht leer, nichts formatiert." # 2 = nothing found, not a read error
+  # The only file system this script makes: inside our own encrypted store.
+  mkfs.ext4 -q "$DM/$MAPPER"
+}
+
+# ─── commands ───
+pruefen() {
+  local typ
+  zu
+  finden
+  typ=$(was_ist_da)
+  [ -z "$typ" ] || die "Auf unserer Partition liegt schon etwas ($typ)."
+  echo "Unsere Partition ist da und leer."
+}
+anlegen() { # ZEICHEN, key on stdin
+  local typ
+  schluessel_lesen
+  zu
+  finden
+  typ=$(was_ist_da)
+  [ -z "$typ" ] || die "Auf unserer Partition liegt schon etwas ($typ). Es bleibt unberührt."
+  finden
+  # The key is random, so a slow key derivation adds nothing.
+  printf %s "$KEY" | cryptsetup luksFormat -q --type luks2 --label "$KENNUNG-$1" --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file - "$DEV" ||
+    die "Der Speicher lässt sich nicht anlegen."
+  schloss_auf
+  formatieren
+  inhalt_einhaengen
+  echo "Der Speicher ist angelegt und offen."
+}
+oeffnen() { # ZEICHEN, key on stdin
+  schluessel_lesen
+  zu
+  finden
+  unser "$1"
+  schloss_auf
+  inhalt_einhaengen
+  echo "Der Speicher ist offen."
+}
+schliessen() {
+  zu
+  echo "Der Speicher ist zu. Entfernt wurde nichts."
+}
+entfernen() { # ZEICHEN: the caller vouches that the data has arrived elsewhere
+  local typ
+  zu
+  finden
+  typ=$(was_ist_da)
+  if [ -z "$typ" ]; then
+    echo "Auf unserer Partition liegt nichts von uns."
+    return
+  fi
+  unser "$1"
+  # First the key slots, then both headers. The label stays readable until the end, so an abort in between can go on.
+  # A half written header has no key slots to erase.
+  finden
+  if cryptsetup luksDump "$DEV" >/dev/null 2>&1; then
+    cryptsetup luksErase -q "$DEV" || die "Der Speicher lässt sich nicht entfernen."
+  fi
+  dd if=/dev/zero of="$DEV" bs=1M count=16 conv=notrunc,nocreat,fsync status=none || die "Der Speicher lässt sich nicht entfernen."
+  typ=$(was_ist_da)
+  [ -z "$typ" ] || die "Auf unserer Partition liegt immer noch etwas ($typ)."
+  echo "Unser Speicher ist entfernt."
+}
+stand() {
+  if mountpoint -q "$INHALT"; then echo "offen"; else echo "zu"; fi
+}
+
+befehl=${1:-}
+case $befehl in
+  pruefen | schliessen | stand) (($# == 1)) || die "Zu viele Angaben." ;;
+  anlegen | oeffnen | entfernen)
+    # a LUKS label holds 47 characters
+    [[ $# == 2 && $2 =~ ^[A-Za-z0-9-]{1,30}$ ]] || die "So geht es: uebergangsplatte $befehl ZEICHEN"
+    ;;
+  *) die "Befehle: pruefen, anlegen ZEICHEN, oeffnen ZEICHEN, schliessen, entfernen ZEICHEN, stand" ;;
+esac
+[ "$(id -u)" = 0 ] || die "Das geht nur als root."
+umask 077
+mkdir -p "$BASIS" "$INHALT" # 700 by the umask; a mounted directory stays as it is
+if [ "$befehl" != stand ]; then
+  exec 9>"$BASIS/lock"
+  flock -w 60 9 || die "Es läuft schon ein anderer Aufruf."
+  # a failure leaves nothing open
+  trap 'rc=$?; trap - EXIT; ((rc == 0)) || (zu) || true; exit "$rc"' EXIT
+  trap 'exit 130' INT TERM HUP
+fi
+"$@"
