@@ -127,6 +127,13 @@ Singleton {
     // The screen the owner looks at when the first popup comes; it stays there until all are gone.
     property ShellScreen schirm: null
     readonly property bool sichtbar: fenster.zeilen.length > 0
+    onFensterChanged: Qt.callLater(gezeigt)
+    onZeigenChanged: Qt.callLater(gezeigt)
+    function gezeigt(): void {
+        const neu = zeigen && !Daten.verborgen ? Logik.meldungenGezeigt(liste, fenster.zeilen.map(m => m.id)) : liste;
+        if (neu !== liste)
+            liste = neu;
+    }
     onSichtbarChanged: if (sichtbar) schirm = Daten.schirmJetzt() ?? null
     readonly property bool zeigen: sichtbar && bereit && schirm !== null
     property bool bereit: true

@@ -6,7 +6,7 @@ const path = require("node:path");
 
 // ".pragma library" is QML, not JavaScript
 const quelle = fs.readFileSync(path.join(__dirname, "logik.js"), "utf8").replace(/^\.pragma library/, "");
-const L = new Function(quelle + "; return {kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsReihe, sitzungsZiel, menueBei, menueHinweis};")();
+const L = new Function(quelle + "; return {kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGezeigt, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsReihe, sitzungsZiel, menueBei, menueHinweis};")();
 
 const CH = 16 * 4 / 3 * 0.62; // 0xProto at 16 pt
 const sitzung = (name, zustand, seit = 0, mehr = {}) => ({name, tmux: name, zustand, seit, art: name === "HEAD" ? "head" : "projekt", wild: false, sid: "s-" + name, ...mehr});
@@ -718,10 +718,22 @@ test("sessions: Super+N goes to the one that asks or waits longest, then to the 
     assert.equal(n("", []), null);
 });
 
-test("notifications: a transient one is no news and leaves no trace", () => {
-    const l = verlauf(post(1), post(2, {fluechtig: true}));
+test("notifications: a transient one is no news and leaves no trace once its popup was there", () => {
+    const l = L.meldungenGezeigt(verlauf(post(1), post(2, {fluechtig: true})), [1, 2]);
     assert.equal(L.meldungenNeu(l), 1);
     assert.deepEqual(ids(L.meldungsFenster(l, false, false)), [2, 1]);
     assert.deepEqual(L.meldungZu(l, 2, false).map(m => m.id), [1]);
     assert.deepEqual(L.meldungZu(l, 1, false).map(m => m.id), [2, 1]);
+    assert.equal(L.meldungenGezeigt(l, [1, 2]), l); // nothing new to note: the same list
+});
+
+test("notifications: a transient one that nobody could see stays in the history, as news", () => {
+    const l = verlauf(post(1, {fluechtig: true}));
+    const zu = L.meldungZu(l, 1, false); // do not disturb, or more than three popups
+    assert.deepEqual([zu.length, zu[0].neu, zu[0].offen, L.meldungenNeu(zu)], [1, true, false, 1]);
+    assert.equal(L.meldungenNeu(L.meldungZu(l, 1, true)), 0); // closed by the owner
+    assert.equal(L.meldungZu(L.meldungenGezeigt(l, [7]), 1, false).length, 1);
+    // replaced after it was shown: the new text counts by itself
+    const ersetzt = L.meldungRein(L.meldungenGezeigt(l, [1]), post(1, {fluechtig: true, titel: "neu"}));
+    assert.equal(L.meldungZu(ersetzt, 1, false).length, 1);
 });

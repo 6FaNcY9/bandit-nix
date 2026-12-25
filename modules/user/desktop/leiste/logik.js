@@ -613,7 +613,7 @@ function sitzungen(liste, jetzt, verborgen, seite, reihe) {
 // Everything in them comes from other programs: it is cut and cleaned here, shown as plain text and never run.
 // The history is a list, newest first, of {id, programm, titel, text, dringend, leise, aktionen: [{id, wort}], zeit (ms),
 // neu: unread, offen: the sender's notification still lives, so its popup may show, fluechtig: "transient", only a popup: it is
-// never news and leaves the history when it closes}.
+// no news and leaves the history when it closes, but only when it was gezeigt: its popup was there, with its words}.
 
 var MAX_VERLAUF = 50;
 var MAX_FENSTER = 3; // popups at once
@@ -637,7 +637,7 @@ function meldung(n, zeit) {
         leise: n.dringlichkeit === 0,
         // "default" often has no word of its own
         aktionen: n.aktionen.slice(0, MAX_AKTIONEN).map(a => ({id: a.id, wort: fremdText(a.wort, 20) || "Öffnen"})),
-        zeit: zeit, neu: !n.fluechtig, offen: true, fluechtig: n.fluechtig === true
+        zeit: zeit, neu: !n.fluechtig, offen: true, fluechtig: n.fluechtig === true, gezeigt: false
     };
 }
 
@@ -661,7 +661,14 @@ function meldungRein(liste, m) {
 
 // closed; `gesehen`: by the owner, so it is no news any more
 function meldungZu(liste, id, gesehen) {
-    return liste.filter(m => m.id !== id || !m.fluechtig).map(m => m.id === id ? Object.assign({}, m, {offen: false, neu: m.neu && !gesehen, aktionen: []}) : m);
+    return liste.filter(m => m.id !== id || !m.fluechtig || !m.gezeigt)
+        .map(m => m.id === id ? Object.assign({}, m, {offen: false, neu: (m.neu || m.fluechtig) && !gesehen, aktionen: []}) : m);
+}
+
+// notes that the popups `ids` are on the screen; the same list when that is known already
+function meldungenGezeigt(liste, ids) {
+    const da = m => !m.gezeigt && ids.includes(m.id);
+    return liste.some(da) ? liste.map(m => da(m) ? Object.assign({}, m, {gezeigt: true}) : m) : liste;
 }
 
 function meldungenGelesen(liste) {
