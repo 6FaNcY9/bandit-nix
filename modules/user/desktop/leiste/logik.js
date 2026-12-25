@@ -551,7 +551,7 @@ function meldungRein(liste, m) {
 
 // closed; `gesehen`: by the owner, so it is no news any more
 function meldungZu(liste, id, gesehen) {
-    return liste.map(m => m.id === id ? Object.assign({}, m, {offen: false, neu: m.neu && !gesehen}) : m);
+    return liste.map(m => m.id === id ? Object.assign({}, m, {offen: false, neu: m.neu && !gesehen, aktionen: []}) : m);
 }
 
 function meldungenGelesen(liste) {

@@ -426,6 +426,9 @@ test("notifications: newest first, unread count, reading", () => {
     assert.equal(L.meldungenNeu(l), 3);
     l = L.meldungZu(l, 3, true); // clicked away
     assert.equal(L.meldungenNeu(l), 2);
+    const mitKnopf = verlauf(post(1, {aktionen: [{id: "i".repeat(1e6), wort: "Ja"}]}));
+    assert.equal(mitKnopf[0].aktionen[0].id.length, 1e6); // the id goes back to the sender as it came
+    assert.deepEqual(L.meldungZu(mitKnopf, 1, false)[0].aktionen, []); // closed: nobody can press it, so nothing stays
     assert.deepEqual(ids(L.meldungsFenster(l, false, false)), [1]);
     assert.equal(l.length, 3);
     l = L.meldungenGelesen(l);
