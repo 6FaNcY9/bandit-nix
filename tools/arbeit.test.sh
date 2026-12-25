@@ -1124,6 +1124,23 @@ for x in liste zeile "zeile --tmux" "zeilen --json" naechste _auswahl _zu head a
   [[ $(cd "$t/state/sitzungen" && cat ./*.json | cksum; ls "$t/state/sitzungen") == "$stand_vorher" ]] || die "'$x' on another server changed the claims: $out"
 done
 [[ $(a liste) == *alpha*  ]] || die "gone on the own server"
+# made on a server that lives: its claim stays, and a pane number from there means nothing here. Once that server has ended it is put away
+look() { ARBEIT_SOCKET=look PATH="$t/fremd:$PATH" bash "$tool" "$@"; }
+weg() { [[ -f $t/state/sitzungen/alt/$1.json && ! -e $t/state/sitzungen/$1.json ]]; }
+look plain >/dev/null; look my.proj >/dev/null; look beta-repo >/dev/null
+ep=$(tmux display -p -t =eins: '#{pane_id}')
+for x in plain my.proj beta-repo; do setz "$x" start "$(($(date +%s) - 30))"; done
+setz plain pane "$ep"
+a liste >/dev/null; lebend=$(cd "$t/state/sitzungen" && echo plain.json my.proj.json beta-repo.json && ls plain.json my.proj.json beta-repo.json 2>&1 | wc -l)
+rc=0; a my.proj >/dev/null 2>&1 || rc=$?; rc2=0; TMUX_PANE=$ep a fertig x >/dev/null 2>&1 || rc2=$?
+"$t/fremd/tmux" kill-server
+[[ $lebend == *3 && $rc != 0 && $rc2 == 2 ]] || die "while the other server lives: $lebend, start $rc, pane $rc2"
+rc=0; out=$(a zu beta-repo 2>&1 </dev/null) || rc=$?
+[[ $rc == 2 && $out == *"keine Sitzung"* ]] && weg beta-repo || die "zu, other server ended: $rc $out"
+a my.proj >/dev/null || die "arbeit NAME, other server ended"
+tmux has-session -t "=my_proj" && [[ -f $t/state/sitzungen/alt/my.proj.json ]] || die "not started here"
+a liste >/dev/null; weg plain || die "liste, other server ended"
+echo j | a zu my.proj >/dev/null; rm "$t/state/sitzungen/alt/"{plain,my.proj,beta-repo}.json
 
 # zu from a key: the popup as Alt+X opens it, in the window "eins", with a CLAUDECODE left over in tmux's environment
 klient() { tmux list-clients -F '#{client_name} #{session_name}' | awk -v t="$(aussen eins display -p '#{pane_tty}')" '$1 == t {print $1}'; }

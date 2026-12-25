@@ -164,12 +164,23 @@ server_pfad() { # the socket of the tmux server that `tmux` asks here, also when
   [[ $s == /* ]] || { [[ -d $b ]] || b=/tmp; s=$(realpath -m -- "$b")/tmux-$UID/${ARBEIT_SOCKET:-default}; }
   printf '%s' "$s"
 }
+ueblich() { # the socket of the owner's usual tmux server; a test names its own
+  local b=/run/user/$UID
+  [[ -z ${ARBEIT_SOCKET:-} ]] || b=$(realpath -m -- "$TMUX_TMPDIR")
+  [[ -d $b ]] || b=/tmp
+  printf '%s' "$b/tmux-$UID/${ARBEIT_SOCKET:-default}"
+}
 woanders() { # woanders CLAIM: its tmux server is not the one asked here. One from before the field is of the owner's usual server
-  local s b=/run/user/$UID
+  local s
   ! fremder_server || return 0
   s=$(feld "$1" server)
-  [[ -d $b ]] || b=/tmp
-  [[ ${s:-$b/tmux-$UID/default} != "$(server_pfad)" ]]
+  [[ ${s:-$(ueblich)} != "$(server_pfad)" ]]
+}
+beendet() { # beendet CLAIM, one that is woanders: its server has ended. Only the usual server says so; a fresh claim comes before its server
+  local s
+  s=$(feld "$1" server)
+  [[ -n $s ]] && ! fremder_server && [[ $(server_pfad) == "$(ueblich)" ]] && (($(now) - $(feld "$1" start) >= 10)) &&
+    ! tmux -S "$s" list-sessions >/dev/null 2>&1
 }
 pane_info() { tmux display -p -t "$1" "$2" 2>/dev/null; } # empty for a dead pane
 eintrag_von_pane() { # PANE → its claim (path without suffix)
@@ -178,7 +189,8 @@ eintrag_von_pane() { # PANE → its claim (path without suffix)
   IFS=$'\t' read -r t0 s < <(pane_info "$1" '#{start_time}	#{session_name}') || return 1
   [[ $t0 =~ ^[0-9]+$ && -n $s ]] || return 1 # a dead pane still answers with the server's start time
   # a new tmux server counts panes from %0 again: older claims do not count (60 s: the claim comes before its server)
-  hit=$(jq -r --arg p "$1" --arg s "$s" --argjson t "$((t0 - 60))" 'select(.pane == $p and .start >= $t)
+  hit=$(jq -r --arg p "$1" --arg s "$s" --argjson t "$((t0 - 60))" --arg u "$(ueblich)" --arg v "$(server_pfad)" 'select(.pane == $p and .start >= $t)
+    | select((if (.server // "") == "" then $u else .server end) == $v)
     | [(if (.name | gsub("[^A-Za-z0-9_/-]"; "_")) == $s then 1 else 0 end), .start, input_filename] | @tsv' \
     "$sitz"/*.json 2>/dev/null | sort -rn | awk -F'\t' 'NR == 1 {print $3}') || true # a broken file costs only itself
   [[ -n $hit ]] && printf '%s' "${hit%.json}"
@@ -308,6 +320,7 @@ zeigen() {
 starten() {
   local name=$1 projekt=$2 dir=$3 auftrag=$4 art=${5:-projekt} f branch pane z
   f=$(datei "$name")
+  if [[ -f $f.json ]] && woanders "$f" && beendet "$f"; then ablegen "$f"; fi
   [[ ! -f $f.json ]] || ! woanders "$f" || die "$name gehört zu einem anderen tmux. Dort weiter, oder hier in einer Shell ohne tmux"
   branch=$(git -C "$dir" branch --show-current 2>/dev/null) || branch=""
   z=wartet
@@ -707,6 +720,7 @@ zu_hier() { # the session this popup belongs to; one that arbeit did not start h
 zumachen() { # zumachen NAME [--ja]
   local name=$1 f z id p start ans=n frage="Sitzung $1 schließen?"
   f=$(datei "$name")
+  if [[ -f $f.json ]] && woanders "$f" && beendet "$f"; then ablegen "$f"; fi
   [[ -f $f.json ]] || die "keine Sitzung »$name« (arbeit liste)"
   ! woanders "$f" || die "$name gehört zu einem anderen tmux, hier lässt sie sich nicht schließen"
   if [[ ${2:-} == --ja ]]; then
@@ -1258,7 +1272,10 @@ verwaist() { # verwaist CLAIM: no tmux session has its name. Renamed in tmux: th
   (
     flock -w 5 9 || exit 1
     [[ -f $1.json ]] || exit 1 # another arbeit was faster
-    ! woanders "$1" || exit 1 # here nobody can tell
+    if woanders "$1"; then # nobody can tell here, but when its server has ended it is gone for sure
+      ! beendet "$1" || ablegen "$1"
+      exit 1
+    fi
     has "$(tname "$(feld "$1" name)")" && exit 1
     p=$(feld "$1" pane)
     if [[ $(eintrag_von_pane "$p") != "$1" ]]; then # kept, never deleted
