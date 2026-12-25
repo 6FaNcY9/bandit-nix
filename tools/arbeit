@@ -1463,7 +1463,7 @@ auswahl() { # the rows of the picker
   [[ -z $lines ]] || baum "${FZF_COLUMNS:-$1}" <<<"$lines"
 }
 wahl() {
-  local lines pick hoch=40 breit=100 akzent farben=()
+  local lines pick hoch=40 breit=100 x f farben=()
   read -r hoch breit < <(stty size 2>/dev/null) || hoch=40 breit=100
   lines=$(auswahl "$breit")
   if [[ -z $lines ]]; then
@@ -1472,9 +1472,10 @@ wahl() {
     return 0
   fi
   # the accent of the tmux menu, only for the focus; the marked row keeps the colours of the states
-  akzent=$(tmux show-options -gqv @akzent 2>/dev/null) || akzent=""
-  [[ ! $akzent =~ ^(#[0-9a-fA-F]{6}|[a-z]+)$ ]] ||
-    farben=(--color "fg+:$akzent:bold,pointer:$akzent,prompt:$akzent,hl:$akzent,hl+:$akzent")
+  for x in fg+:akzent bg+:flaeche header:leise pointer:akzent prompt:akzent hl:akzent hl+:akzent; do
+    f=$(tmux show-options -gqv "@${x#*:}" 2>/dev/null) || f=""
+    [[ ! $f =~ ^(#[0-9a-fA-F]{6}|[a-z]+)$ ]] || farben+=(--color "${x%%:*}:$f")
+  done
   pick=$(fzf --prompt 'Sitzung> ' --header 'Enter springt hin · Strg+X schließt' --ansi --pointer '▌' "${farben[@]}" \
     --bind "ctrl-x:execute($self zu {1})+reload($self _auswahl $breit)" --no-sort --reverse --delimiter '\t' --with-nth 2 --preview "$self _vorschau {1}" --preview-window "down:$((hoch < 30 ? hoch / 3 : 15)):border-top" <<<"$lines") || return 0
   zeigen "$(tname "${pick%%$'\t'*}")" eigner
