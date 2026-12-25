@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 # Test for tools/arbeit: fake ~/src, fake ~/.claude/sessions, stubs for tmux, claude, kitty, wt, fzf, bm, hyprctl.
-# A live session is a `sleep` started here. Run: tools/arbeit.test.sh [script]
+# A live session is a `sleep` started here. Run: tools/arbeit.test.sh [script [part]]
+# Parts (at the same time, each with its own folder and tmux): 1 stubs, 2 names, 3 HEAD, reading and wache.
 set -Eeuo pipefail
 trap 'echo "FAIL at line $LINENO" >&2' ERR
 here=$(cd "$(dirname "$0")" && pwd)
 tool=$(realpath "${1:-$here/arbeit}")
+if [[ -z ${2:-} ]]; then
+  teile=() rc=0
+  for i in 1 2 3; do bash "${BASH_SOURCE[0]}" "$tool" "$i" & teile+=($!); done
+  for i in "${teile[@]}"; do wait "$i" || rc=1; done
+  ((rc)) || echo "arbeit: all tests passed"
+  exit "$rc"
+fi
+teil=$2
 t=$(realpath "$(mktemp -d)")
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true; rm -rf "$t"' EXIT
@@ -74,6 +83,36 @@ live() {
 sess() { [[ -f $TS ]] && cat "$TS"; true; }
 claim() { jq -r ".$2" "$t/state/sitzungen/${1//\//__}.json"; }
 
+# setz NAME KEY VALUE...: change claim fields (strings; numbers with --argjson semantics via jq)
+setz() {
+  local f=$t/state/sitzungen/${1//\//__}.json
+  shift
+  while (($#)); do
+    jq --arg k "$1" --arg v "$2" '.[$k] = ($v | tonumber? // $v)' "$f" >"$f.n" && mv "$f.n" "$f"
+    shift 2
+  done
+}
+cat >"$t/bin/bm" <<'FAKE'
+#!/usr/bin/env bash
+{ echo "bm $*"; cat; echo; } >>"$LOG.bm"
+FAKE
+cat >"$t/bin/egress" <<'FAKE'
+#!/usr/bin/env bash
+[[ $1 == */sec/live/* || $1 == */sec/live ]]
+FAKE
+chmod +x "$t/bin/bm" "$t/bin/egress"
+export ARBEIT_EGRESS=$t/bin/egress MEMORY_DEVICE=TestDev
+calls() { awk '/^--call$/{if (c) print c; c=""; next} {c = c (c ? " " : "") $0} END{if (c) print c}' "$LOG"; }
+cat >"$t/bin/fzf" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$LOG.fzf-args"
+cat >"$LOG.fzf"
+[[ -n ${PICK:-} ]] || exit 130
+grep -m1 "^$PICK"$'\t' "$LOG.fzf"
+FAKE
+chmod +x "$t/bin/fzf"
+
+if [[ $teil == 1 ]]; then
 # --hilfe
 out=$(a --hilfe)
 [[ $out == "arbeit "* && $out == *"Beispiel:"* && $(wc -l <<<"$out") -le 15 ]]
@@ -205,15 +244,6 @@ wait "$p1" $!
 
 
 # ── liste (spec 6) ──
-# setz NAME KEY VALUE...: change claim fields (strings; numbers with --argjson semantics via jq)
-setz() {
-  local f=$t/state/sitzungen/${1//\//__}.json
-  shift
-  while (($#)); do
-    jq --arg k "$1" --arg v "$2" '.[$k] = ($v | tonumber? // $v)' "$f" >"$f.n" && mv "$f.n" "$f"
-    shift 2
-  done
-}
 reset
 a alpha "erster Auftrag mit einem sehr langen Text, der nach sechzig Zeichen abgeschnitten wird, ja" >/dev/null
 a beta-repo "b" >/dev/null
@@ -264,17 +294,6 @@ out=$(a liste)
 
 
 # ── head, sag, fertig, zu, neu (spec 6) ──
-cat >"$t/bin/bm" <<'FAKE'
-#!/usr/bin/env bash
-{ echo "bm $*"; cat; echo; } >>"$LOG.bm"
-FAKE
-cat >"$t/bin/egress" <<'FAKE'
-#!/usr/bin/env bash
-[[ $1 == */sec/live/* || $1 == */sec/live ]]
-FAKE
-chmod +x "$t/bin/bm" "$t/bin/egress"
-export ARBEIT_EGRESS=$t/bin/egress MEMORY_DEVICE=TestDev
-calls() { awk '/^--call$/{if (c) print c; c=""; next} {c = c (c ? " " : "") $0} END{if (c) print c}' "$LOG"; }
 
 # head_starts_once, head_cwd_home_agent_head
 reset
@@ -378,14 +397,6 @@ done
 
 
 # ── picker and next (spec 7) ──
-cat >"$t/bin/fzf" <<'FAKE'
-#!/usr/bin/env bash
-printf '%s\n' "$@" >"$LOG.fzf-args"
-cat >"$LOG.fzf"
-[[ -n ${PICK:-} ]] || exit 130
-grep -m1 "^$PICK"$'\t' "$LOG.fzf"
-FAKE
-chmod +x "$t/bin/fzf"
 reset
 for p in alpha beta-repo plain my.proj; do a "$p" >/dev/null; done
 setz alpha zustand arbeitet
@@ -440,6 +451,10 @@ a "we'ird" >/dev/null
 [[ $(sess) == "we_ird_x" ]] || die "odd name: $(sess)"
 
 
+echo "part 1 passed"
+exit 0
+fi
+
 # ── names and reading with a real tmux (own server, own state) ──
 # The fake Claude sits in a pane and runs the hook the way Claude does: as its child, JSON on stdin.
 rm "$t/bin/tmux"
@@ -454,9 +469,11 @@ cat >"$t/bin/claude" <<'FAKE'
 # registers itself like Claude, then runs every command file that the test puts into $FEED/<pane>/
 d=$FEED/${TMUX_PANE#%}
 mkdir -p "$d"
-rm -f "$d"/*
+[[ $1 == -p ]] || rm -f "$d"/*
+[[ $1 != -p ]] || d=$FEED/p # claude -p "command": registers too, but has no terminal
 ps=$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$$/stat")
 jq -n --argjson pid $$ --arg ps "$ps" --arg cwd "$PWD" '{pid: $pid, procStart: $ps, sessionId: "x", cwd: $cwd, kind: "interactive", entrypoint: "cli"}' >"$ARBEIT_SESSIONS/$$.json"
+if [[ $1 == -p ]]; then CLAUDECODE=1 bash -c "$2" </dev/null; rc=$?; rm "$ARBEIT_SESSIONS/$$.json"; exit "$rc"; fi
 touch "$d/da"
 while :; do
   if [[ -f $d/los ]]; then
@@ -475,8 +492,9 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
 fi
 FAKE
 chmod +x "$t"/bin/*
-warte() { local i; for ((i = 0; i < 300; i++)); do eval "$1" 2>/dev/null && return 0; sleep 0.05; done; die "timeout: $1"; }
+warte() { local i; for ((i = 0; i < 300; i++)); do eval "$1" 2>/dev/null && return 0; sleep 0.05; done; die "timeout: $1 (lines ${BASH_LINENO[*]})"; }
 da() { warte "[[ -f $FEED/${1#%}/da ]]"; }
+neustart() { rm -f "$FEED/${1#%}/da"; tmux respawn-pane -k -t "$1" "${@:2}"; da "$1"; } # PANE ARGS: another Claude in it
 # im PANE COMMAND [STDIN]: run a command as a child of the Claude in PANE; output in $out, exit code in $rc
 im() {
   local d=$FEED/${1#%}
@@ -511,6 +529,7 @@ frisch() { # everything empty, a commit in alpha and one worktree
 }
 sitzung() { tmux new-session -d -P -F '#{pane_id}' -x 120 -y 30 -c "$2" ${1:+-s "$1"} claude; }
 
+if [[ $teil == 2 ]]; then
 # start_with_arbeit: the name stays through the first prompt, Claude already has it as its title
 frisch
 a alpha "Farben" >/dev/null
@@ -587,12 +606,27 @@ ev "$r2" UserPromptSubmit d3 "$S/beta-repo" "Hallo Welt bauen" "Größe & Menüs
 passt "$r2" "Groesse-_-Menues"; [[ -z $out ]] || die "the owner's title was changed: $out"
 ev "$r2" SessionStart d5 "$S/beta-repo" clear "Größe & Menüs"
 ev "$r2" UserPromptSubmit d5 "$S/beta-repo" "Noch was Neues" "Größe & Menüs"; passt "$r2" "Groesse-_-Menues"
+# /rename back to an earlier title counts too, also to one that arbeit gave
+ev "$r2" UserPromptSubmit d5 "$S/beta-repo" "x" "foo"; passt "$r2" foo
+ev "$r2" UserPromptSubmit d5 "$S/beta-repo" "x" "Größe & Menüs"; passt "$r2" "Groesse-_-Menues"
+ev "$q" UserPromptSubmit d1 "$S/beta-repo" "x" beta-repo/suche-verbessern-2; [[ -z $out ]] || die "title: $out"
+ev "$q" UserPromptSubmit d1 "$S/beta-repo" "x" beta-repo; passt "$q" beta-repo; [[ -z $out && $(claim beta-repo hand) == true ]] || die "/rename to the project: $out"
+# a project with a dot: its resumed title is no name by hand
+o=$(sitzung "" "$S/my.proj"); da "$o"; ev "$o" SessionStart o1 "$S/my.proj" resume my.proj/login
+passt "$o" my.proj/login; [[ $(claim my.proj/login hand) == false && -z $out ]] || die "dot: $out"
+# a rename that was cut off after tmux: the list finishes it, still not by hand
+jq '.titel += ["my.proj/neu"]' "$t/state/sitzungen/my.proj__login.json" >"$t/x" && mv "$t/x" "$t/state/sitzungen/my.proj__login.json"
+tmux rename-session -t =my_proj/login my_proj/neu; a liste >/dev/null; [[ $(claim my_proj/neu hand) == false ]] || die "cut off rename counts as by hand"
 h=$(sitzung werkstatt "$S/beta-repo"); da "$h"
 ev "$h" UserPromptSubmit d6 "$S/beta-repo" "Alles umbauen"; passt "$h" werkstatt
 # claims from before the field "hand": a name without its project was given by hand
 h=$(sitzung altname "$S/beta-repo"); da "$h"; ev "$h" SessionStart d7 "$S/beta-repo" startup
 jq 'del(.hand, .titel)' "$t/state/sitzungen/altname.json" >"$t/x" && mv "$t/x" "$t/state/sitzungen/altname.json"
 ev "$h" UserPromptSubmit d7 "$S/beta-repo" "Alles umbauen"; passt "$h" altname
+
+echo "part 2 passed"
+exit 0
+fi
 
 # hidden in HEAD: the window moves into its own session, HEAD keeps name, claim and pane
 frisch
@@ -609,14 +643,32 @@ ev "$w" SessionStart w1 "$S/alpha/.worktrees/farben" startup; passt "$w" alpha/f
 ev "$u" SessionStart u1 "$S/plain" startup; passt "$u" plain
 passt "$k" HEAD
 [[ $(tmux list-panes -s -t "=alpha/farben" | wc -l) == 1 ]] || die "helper window left"
-# HEAD keeps its name against tmux rename-session too
+# HEAD keeps its name against tmux rename-session too, and the HEAD key starts no second one
 tmux rename-session -t =HEAD kopf; a liste >/dev/null; passt "$k" HEAD
+tmux rename-session -t =HEAD kopf; a head >/dev/null; passt "$k" HEAD
+# HEAD's pane moved into another session: that session keeps its name
+tmux join-pane -d -s "$k" -t "$w"; tmux kill-session -t =HEAD 2>/dev/null || true
+a liste >/dev/null; [[ $(wo "$w") == alpha/farben ]] || die "HEAD took the name of $(wo "$w")"
+tmux new-session -d -s HEAD -x 200 -y 50 "sleep 300"; tmux move-pane -d -s "$k" -t =HEAD:; passt "$k" HEAD
+# a Claude moved into another session goes back into one of its own; its old name is taken: both change
+tmux split-window -d -t "$w" "sleep 300"; tmux join-pane -d -s "$w" -t "$u"
+ev "$w" UserPromptSubmit w1 "$S/alpha/.worktrees/farben" "weiter" alpha/farben
+passt "$w" alpha/farben-2; [[ $(claim alpha/farben-2 hand) == false ]] || die "moved: by hand"
+passt "$u" plain
 # started again in the shell of a closed session: the claim goes on, no second one
 a beta-repo >/dev/null; b=$(claim beta-repo pane); da "$b"
 unten=$(tmux list-panes -t "$b" -F '#{pane_id}' | grep -vx -- "$b")
 setz beta-repo zustand zu
-tmux respawn-pane -k -t "$unten" -c "$S/beta-repo" claude; da "$unten"
+neustart "$unten" -c "$S/beta-repo" claude
 ev "$unten" SessionStart b2 "$S/beta-repo" startup; passt "$unten" beta-repo
+# resumed there with a conversation of another project: its title and project win
+setz beta-repo zustand zu; neustart "$unten" -c "$S/alpha/.worktrees/farben" claude
+ev "$unten" SessionStart b3 "$S/alpha/.worktrees/farben" resume alpha/login
+passt "$unten" alpha/login; [[ -z $out && $(claim alpha/login projekt) == alpha && $(claim alpha/login hand) == false ]] || die "resume: $out"
+ev "$unten" UserPromptSubmit b3 "$S/alpha/.worktrees/farben" "Etwas bauen" alpha/login; passt "$unten" alpha/login
+setz alpha/login zustand zu; neustart "$unten" -c "$S/beta-repo" claude
+ev "$unten" SessionStart b4 "$S/beta-repo" resume; passt "$unten" beta-repo/login
+tmux kill-session -t =beta-repo/login; a liste >/dev/null; a beta-repo >/dev/null; b=$(claim beta-repo pane); da "$b"
 # not ours: the window of zeig, claude -p, a subagent, a job that only inherited TMUX_PANE
 z=$(sitzung sicht "$S/alpha"); da "$z"
 ev "$z" UserPromptSubmit z1 "$S/alpha" "irgendwas bauen"; [[ $(wo "$z") == sicht && ! -e $t/state/sitzungen/sicht.json ]] || die "sicht renamed"
@@ -634,7 +686,7 @@ passt "$g" eng; [[ -z $(claim eng auftrag) ]] || die "topic from a no-egress fol
 
 # ── sag types into a session that arbeit started (its pane shows bash), lies reads one ──
 sidb=11111111-aaaa
-tmux respawn-pane -k -t "$b" -- "$BASH" "$tool" _lauf beta-repo; da "$b"
+neustart "$b" -- "$BASH" "$tool" _lauf beta-repo
 warte '[[ $(tmux display -p -t "$b" "#{pane_current_command}") == bash ]]'
 setz beta-repo zustand wartet sid "$sidb" pane "$b"
 im "$k" 'bash "$ARBEIT_TOOL" sag beta-repo "Nimm Variante 2"'
@@ -658,11 +710,42 @@ for x in '' 'ARBEIT_NAME=HEAD ' "TMUX_PANE=$k " "env -u CLAUDECODE TMUX_PANE=$k 
   [[ $rc == 2 && $out == *"nur HEAD"* ]] || die "read by another session with '$x': $out"
 done
 a lies beta-repo | grep -q "Bau das Menü" || die "vino cannot read"
+# claude -p speaks for the session it runs in, whatever ARBEIT_NAME says
+im "$w" 'ARBEIT_NAME=HEAD claude -p "bash $ARBEIT_TOOL lies beta-repo"'; [[ $rc == 2 && $out == *"nur HEAD"* ]] || die "claude -p reads as HEAD: $out"
+im "$k" 'claude -p "bash $ARBEIT_TOOL lies beta-repo"'; [[ $rc == 0 ]] || die "claude -p in HEAD: $out"
+# a helper that touched a no-egress folder counts for its session
+mkdir -p "$ARBEIT_PROJECTS/p/$sidb/subagents"
+jq -cn '{type: "assistant", message: {content: [{type: "tool_use", name: "Read", input: {file_path: "/h/src/sec/live/x"}}]}}' >"$ARBEIT_PROJECTS/p/$sidb/subagents/agent-1.jsonl"
+im "$k" 'bash "$ARBEIT_TOOL" lies beta-repo'; [[ $rc == 2 && $out != *Menü* ]] || die "lies through a helper: $out"
+rm "$ARBEIT_PROJECTS/p/$sidb/subagents/agent-1.jsonl"
 # nothing from a no-egress folder, nor from a session that touched one
 setz eng sid 22222222-bbbb; echo '{"type":"user","message":{"content":"Kundendaten"}}' >"$ARBEIT_PROJECTS/p/22222222-bbbb.jsonl"
 im "$k" 'bash "$ARBEIT_TOOL" lies eng'; [[ $rc == 2 && $out != *Kundendaten* ]] || die "lies no-egress: $out"
 jq -cn '{type: "assistant", message: {content: [{type: "tool_use", name: "Read", input: {file_path: "/h/src/sec/live/x"}}]}}' >>"$ARBEIT_PROJECTS/p/$sidb.jsonl"
 im "$k" 'bash "$ARBEIT_TOOL" lies beta-repo'; [[ $rc == 2 && $out != *Menü* ]] || die "lies touched no-egress: $out"
+
+# ── the trust question: no hook has run, the menu says fragt, nothing is typed into it ──
+a my.proj "Neues bauen" >/dev/null; v=$(claim my.proj pane); da "$v"
+a liste | grep -qE '^my.proj +arbeitet' || die "trust: $(a liste)"
+tmux respawn-pane -k -t "$v" "echo ' Trust this folder?'; exec sleep 300"
+warte 'a liste | grep -qE "^my.proj +fragt"'
+setz my.proj zustand wartet
+out=$(a sag my.proj "Hallo"); [[ $out == *"nur vino"* ]] || die "sag at the trust question: $out"
+tmux capture-pane -p -t "$v" | grep -q Hallo && die "typed into the trust question"
+rc=0; out=$(a lies my.proj 2>&1) || rc=$?; [[ $rc == 2 && $out == *vertrauen* ]] || die "lies at the trust question: $out"
+
+# ── wache: ends with the news, once each; own sessions only, unless "alle" ──
+export ARBEIT_TAKT=0.2
+alt=$(($(date +%s) - 60))
+for x in my.proj eng plain; do setz "$x" sid "s-$x" zustand arbeitet zustand_seit "$alt" start "$(date +%s)" von vino; done
+setz plain von HEAD; setz beta-repo von HEAD zustand wartet zustand_seit "$alt" sid "$sidb"
+im "$k" 'bash "$ARBEIT_TOOL" wache'; [[ $out == "beta-repo: wartet" ]] || die "wache: $out"
+rc=0; TMUX_PANE=$k timeout 2 bash "$tool" wache >"$t/w" || rc=$?; [[ $rc == 124 && ! -s $t/w ]] || die "wache repeats: $(<"$t/w")"
+setz eng zustand fragt; setz plain zustand fertig ergebnis "Alles da."
+im "$k" 'bash "$ARBEIT_TOOL" wache'; [[ $out == "plain: fertig (Alles da.)" ]] || die "wache between two runs: $out"
+setz plain zustand wartet zustand_seit "$(($(date +%s) + 5))" # fresh: told only when it lasts
+rc=0; TMUX_PANE=$k timeout 2 bash "$tool" wache >"$t/w" || rc=$?; [[ $rc == 124 && ! -s $t/w ]] || die "wache too early: $(<"$t/w")"
+im "$k" 'bash "$ARBEIT_TOOL" wache alle'; [[ $out == *"eng: fragt"* ]] || die "wache alle: $out"
 
 # head_respawn_spares_a_running_claude: zustand zu, the pane shows bash, but Claude lives in it
 frisch
@@ -672,4 +755,4 @@ setz HEAD zustand zu; pid=$(tmux display -p -t "$k" '#{pane_pid}')
 a head >/dev/null
 [[ $(tmux display -p -t "$k" '#{pane_pid}') == "$pid" ]] || die "HEAD respawned over a running Claude"
 
-echo "arbeit: all tests passed"
+echo "part 3 passed"

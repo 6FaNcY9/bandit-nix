@@ -190,6 +190,8 @@ It cannot move a running session to another folder in a clean way (the registere
 - `arbeit fertig`: sets state, writes `chat/<ARBEIT_VON>/…` with the sentence. HEAD sees it before its next prompt (memory-chat.sh).
 - Stale claim (no tmux session): moved to `sitzungen/alt/`, never deleted.
 - `arbeit lies <name> [lines]` (2026-12-25): last answers from the conversation file, for HEAD and the owner's own shell. The process tree says who asks, not the environment. It is a rule, not a barrier: all sessions run as one user. No-egress folders, and sessions that touched one, are refused. `lies`, `sag`, `zu` go to `~/.local/state/arbeit/protokoll`.
+- `arbeit wache [alle]`: waits until a session that HEAD started asks, waits, is done or closed, prints it and ends. HEAD runs it as a background command (the Monitor tool ends after 30 minutes), its end wakes HEAD. `~/.local/state/arbeit/wache` keeps what was told, so nothing between two runs is lost.
+- "Trust this folder?": no hook runs before the answer, so the list looks at the screen of a session without a `sid` and shows `fragt`. Nothing is ever typed there; the owner answers.
 
 ### Names (2026-12-25)
 
