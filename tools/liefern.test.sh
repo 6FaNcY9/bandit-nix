@@ -180,9 +180,10 @@ EOF
 echo "$ende" >>"$HOME/faengt.sh"
 l add "$HOME/faengt.sh" "Faengt" >/dev/null; l add "$HOME/zdanach.sh" "Danach" >/dev/null
 cat >"$t/terminal.py" <<'EOF'
-import os, pty, select, sys, time
+import os, pty, select, signal, sys, time
 pid, fd = pty.fork()
 if pid == 0:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)  # started with & the shell has switched Ctrl-C off
     os.execvp("bash", ["bash", sys.argv[1]])
 out = b""
 schritte = [(b"[j/N]", b"j\n"), (b"Passwort:", b"geheim789\n"), (b"BEREIT", b"\x03"), (b"Enter schlie", b"\n")]
