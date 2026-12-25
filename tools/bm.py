@@ -125,9 +125,10 @@ def call(tool, arguments):
     result = res.get("result", {})
     text = "\n".join(c.get("text", "") for c in result.get("content", [])
                      if c.get("type") == "text")
-    print(text if text else json.dumps(result, indent=2))
+    text = text or json.dumps(result, indent=2)
     if result.get("isError"):
-        sys.exit(1)
+        sys.exit("bm: %s" % text)  # stderr: a filter behind bm must not hide it
+    print(text)
 
 
 def take(argv, flag):

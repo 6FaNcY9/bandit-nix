@@ -47,6 +47,18 @@ done
 [[ $(python3 -I bm.py --store firma write projects/x --help <<<"text") == "bm write "* ]] || { echo "FAIL: late --help" >&2; exit 1; }
 [[ $(python3 -I bm.py read --hilfe) == "bm – "* ]] || { echo "FAIL: read --hilfe" >&2; exit 1; }
 
+# test_tool_error_on_stderr: an error must survive "bm ... | grep", and leave stdout empty
+err=$(python3 -I -B - 2>&1 >/dev/null <<'EOF'
+import importlib.util
+spec = importlib.util.spec_from_file_location("bm", "bm.py")
+bm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bm)
+bm.rpc = lambda *a: {"result": {"isError": True, "content": [{"type": "text", "text": "page_size too big"}]}}
+bm.call("bm_list", {})
+EOF
+) && { echo "FAIL: exit 0" >&2; exit 1; }
+[[ $err == "bm: page_size too big" ]] || { echo "FAIL: tool error not on stderr: $err" >&2; exit 1; }
+
 # test_store_only: "bm --store firma" is the overview, not a traceback. BM_URL wins over --store
 # (as the help says), so this test reaches the closed port and never the real store.
 out=$(python3 -I bm.py --store firma 2>&1 </dev/null) && { echo "FAIL: exit 0" >&2; exit 1; }
