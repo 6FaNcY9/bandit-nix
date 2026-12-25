@@ -58,6 +58,9 @@
       vpnAus = nmcli ++ ["connection" "down" "uuid"];
       hin = ["${bin}/arbeit" "hin"];
       head = ["${bin}/arbeit" "head"];
+      # The menu has asked: the "j" is the owner's. The same `arbeit zu` as anywhere, without --ja: it refuses under a Claude and with
+      # a CLAUDECODE in the bar's own environment. The name is an argument of its own.
+      zu = ["${pkgs.runtimeShell}" "-c" "echo j | \"$0\" zu \"$1\"" "${bin}/arbeit"];
       zielKopieren = ["${bin}/waybar-target" "copy" "target"];
       vpnKopieren = ["${bin}/waybar-target" "copy" "vpn"];
       lanKopieren = [(lib.getExe netz) "kopieren" "lan"];

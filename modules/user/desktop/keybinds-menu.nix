@@ -29,6 +29,7 @@
     ["tmux" "Alt+0" "HEAD"]
     ["tmux" "Alt+N" "Nächste Sitzung, die wartet"]
     ["tmux" "Alt+Z" "Zurück zur letzten Sitzung"]
+    ["tmux" "Alt+X" "Diese Sitzung schließen (fragt vorher)"]
     ["tmux" "Alt+T" "Neues Fenster"]
     ["tmux" "Alt+W" "Fenster schließen"]
     ["tmux" "Alt+← / Alt+→" "Fenster wechseln"]

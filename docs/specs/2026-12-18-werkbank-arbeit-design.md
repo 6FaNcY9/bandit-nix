@@ -217,6 +217,7 @@ It cannot move a running session to another folder in a clean way (the registere
 | `Alt+0` | HEAD |
 | `Alt+z` | zurück (last session) |
 | `Alt+n` | nächste Sitzung, die `fragt` oder `wartet` |
+| `Alt+x` | diese Sitzung schließen (fragt vorher) |
 
 - Status line (tools.nix:43-44, two-line status stays): left `#S` + branch of the pane's folder; right `arbeit zeile` → `2 arbeiten · 1 wartet · 1 fragt` (red when someone asks), then `Alt+s Sitzungen · Alt+0 HEAD · %H:%M`. Refresh 5 s.
 - `zeig` / `sicht`: no code change. Every `arbeit` session has its own shell pane, and `zeig` already uses the pane below its own Claude (tools/zeig:29-37). The shared session `sicht` remains only as the fallback for a Claude outside tmux.

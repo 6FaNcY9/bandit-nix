@@ -287,7 +287,7 @@ function kiAnteil(daten) {
 
 // ── the menu ──
 // Its state is {zeile, spalte, frage, offen, seite}: the focused line, the focused button in it, the command that waits for
-// a yes ("" = none), the number of the open section (0 = all closed) and the page of its list.
+// a yes ("" = none; "zu" = closing the session of the focused line), the number of the open section (0 = all closed) and the page of its list.
 
 var FUSS = [
     {wort: "Sperren", befehl: "sperren"},
@@ -313,6 +313,8 @@ function bereichsZeile(bereiche, id) {
 // the buttons of a line, each with what it does (Daten.menueTun); ausgaben: number of sound outputs
 function menueKnoepfe(zeile, frage, ausgaben, bereiche) {
     const inBereich = bereichsZeile(bereiche || [], zeile);
+    if (inBereich && frage === "zu" && inBereich.zu)
+        return [{wort: "Nein", tat: ["frage", ""]}, {wort: "Ja", tat: ["zu", inBereich.zu.name]}];
     if (inBereich)
         return inBereich.knoepfe;
     if (zeile === "ausgabe")
@@ -364,7 +366,7 @@ function menueBei(nr, da) {
 }
 
 function menueHinweis(zeile) {
-    return inSitzungen(zeile) ? "0 HEAD · 1–9 Sitzung · Pfeile wählen · Enter springt · Esc zu"
+    return inSitzungen(zeile) ? "0 HEAD · 1–9 Sitzung · Pfeile wählen · Enter springt · Entf schließt sie · Esc zu"
         : zeile === "b9:monat" ? "← → Monat · Pos1 heute · Zahl öffnet · Esc zu" : "Pfeile wählen · Enter löst aus · Zahl öffnet · M stumm · Esc zu";
 }
 
@@ -376,9 +378,10 @@ function kalenderSeite(z, zeile, um) {
 }
 
 // one key: {z: the new state, tat: what to do or null}
-// taste: links rechts hoch runter enter stumm pos1 0..9, and an/aus for a click on one half of a switch
+// taste: links rechts hoch runter enter entf stumm pos1 0..9, and an/aus for a click on one half of a switch
 // da: {ausgaben: number of outputs, licht: is there a brightness, bereiche: see bereiche(), bedenkzeit: the question has just
-// appeared: the second half of a double-click lands on "Ja", so the footer takes no answer yet}
+// appeared: the second half of a double-click lands on "Ja", so it takes no answer yet; or it has just gone from a session: the
+// second half would jump there}
 function menueTaste(z, taste, da) {
     const zeilen = menueZeilen(da);
     const zeile = menueFokus(z, da);
@@ -407,15 +410,22 @@ function menueTaste(z, taste, da) {
         const wahl = taste === "enter" ? (inBereich.schalter ? 1 : 0) : ["an", "aus"].indexOf(taste);
         return {z: z, tat: wahl < 0 || (wahl === 0) === inBereich.schalter ? null : knoepfe[wahl].tat};
     }
+    if (taste === "entf") {
+        const gefragt = menueGehe(z, zeile, 0);
+        gefragt.frage = "zu";
+        return {z: inBereich && inBereich.zu && z.frage !== "zu" ? gefragt : z, tat: null};
+    }
     if (taste === "enter") {
-        if (z.frage && da.bedenkzeit)
+        if (da.bedenkzeit && (z.frage || inSitzungen(zeile)))
             return {z: z, tat: null};
         const kopf = /^b(\d)$/.exec(zeile);
         if (kopf)
             return {z: menueBereich(z, Number(kopf[1]) === z.offen ? 0 : Number(kopf[1]), false), tat: null};
         const tat = zeile === "ton" ? ["stumm"] : knoepfe.length ? knoepfe[spalte].tat : null;
         if (tat && tat[0] === "frage")
-            return {z: menueFragen(z, tat[1]), tat: null};
+            return {z: inBereich ? menueGehe(z, zeile, 0) : menueFragen(z, tat[1]), tat: null};
+        if (tat && tat[0] === "zu")
+            return {z: menueGehe(z, zeile, 0), tat: tat};
         if (tat && tat[0] === "monat")
             return {z: kalenderSeite(z, zeile, tat[1]), tat: null};
         if (tat && tat[0] === "blaettern") {
@@ -435,7 +445,7 @@ function menueTaste(z, taste, da) {
 // a click on button i of a line is the same as going there and pressing Enter
 function menueKlick(z, zeile, i, da) {
     const dort = menueGehe(z, zeile, i);
-    if (zeile === "fuss") {
+    if (zeile === "fuss" || (z.frage && zeile === z.zeile)) {
         if (z.frage && da.bedenkzeit) // "Nein" keeps the focus
             return {z: z, tat: null};
         dort.frage = z.frage;
@@ -477,9 +487,9 @@ function staerkeWort(anteil) {
 // a Bluetooth device ("b3:/org/bluez/…") and a VPN ("b5:" + UUID) never look like one of them.
 // A line of a section. punkt: null or the sign in front; schalter: null or on/off, its buttons are then [an, aus].
 // unten: null or a second, dim line of text; such a line has no visible button, a click anywhere on it is its first one.
-// nummer: the digit that jumps to it.
+// nummer: the digit that jumps to it. zu: null or {name, frage}: Delete asks this and closes the session.
 function zeile(id, text, zustand, knoepfe, mehr) {
-    return Object.assign({id: id, punkt: "", text: text, zustand: zustand, fehler: false, schalter: null, unten: null, nummer: "", knoepfe: knoepfe}, mehr);
+    return Object.assign({id: id, punkt: "", text: text, zustand: zustand, fehler: false, schalter: null, unten: null, nummer: "", zu: null, knoepfe: knoepfe}, mehr);
 }
 
 function schalterZeile(id, text, an, tat, zustand, mehr) {
@@ -581,6 +591,8 @@ function sitzungsZeile(id, s, jetzt, verborgen, doppelt) {
     return zeile(id, verborgen ? "Sitzung" : (fremdText(s.name, 80) || "ohne Namen") + eltern, s.zustand + seitWort(s.seit, jetzt),
         // `arbeit head` also starts one that is not there or was closed, whatever the list knows
         [{wort: "Hin", tat: kopf ? ["befehl", "head"] : ["hin", sitzungsZiel(s)]}], {
+            // one that arbeit did not start has no claim, and maybe no tmux: `arbeit zu` cannot close it
+            zu: s.wild || !s.tmux ? null : {name: s.name, frage: s.zustand === "arbeitet" ? "Arbeitet gerade. Trotzdem schließen?" : "Sitzung schließen?"},
             punkt: ruft(s) ? rufZeichen(s) : s.zustand === "arbeitet" ? "punkt" : "ring",
             unten: verborgen ? "" : fremdText((s.wild ? "ohne arbeit" + (text ? " · " : "") : "") + text, 200)
         });

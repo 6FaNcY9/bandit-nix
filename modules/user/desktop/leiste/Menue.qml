@@ -36,7 +36,7 @@ PanelWindow { // qmllint disable uncreatable-type
             Daten.menueTun(r.tat);
     }
 
-    onFrageChanged: if (frage) bedenkzeit.restart()
+    onFrageChanged: bedenkzeit.restart()
     onZustandChanged: {
         Funk.bereich = zustand.offen;
         if (zustand.offen === 1 && !reihe)
@@ -99,7 +99,7 @@ PanelWindow { // qmllint disable uncreatable-type
     component Knoepfe: Row {
         id: knoepfe
         required property string zeile
-        readonly property string frage: zeile === "fuss" ? menue.zustand.frage : ""
+        readonly property string frage: zeile === "fuss" || zeile === menue.fokus ? menue.zustand.frage : ""
         spacing: 12
         Repeater {
             model: Logik.menueKnoepfe(knoepfe.zeile, knoepfe.frage, Daten.ausgaben.length, menue.bereiche).map(k => k.wort)
@@ -119,14 +119,15 @@ PanelWindow { // qmllint disable uncreatable-type
         id: punkt
         required property color farbe
         // gone from the list, but not yet from the model
-        readonly property var daten: menue.bereiche.reduce((s, b) => s ?? b.zeilen.find(z => z.id === name), undefined) ?? ({punkt: "", text: "", zustand: "", fehler: false, schalter: null, unten: null, nummer: "", knoepfe: []})
+        readonly property var daten: menue.bereiche.reduce((s, b) => s ?? b.zeilen.find(z => z.id === name), undefined) ?? ({punkt: "", text: "", zustand: "", fehler: false, schalter: null, unten: null, nummer: "", zu: null, knoepfe: []})
         readonly property bool doppelt: daten.unten !== null
-        readonly property int mitte: daten.unten ? 20 : height / 2 // of the first line of text
+        readonly property bool gefragt: fokus && menue.zustand.frage === "zu" && daten.zu !== null
+        readonly property int mitte: daten.unten || gefragt ? 20 : height / 2 // of the first line of text
         height: doppelt ? 62 : 46
 
         MouseArea {
             anchors.fill: parent
-            enabled: punkt.doppelt
+            enabled: punkt.doppelt && !punkt.gefragt
             onClicked: menue.klick(punkt.name, 0)
         }
         Schrift {
@@ -165,8 +166,9 @@ PanelWindow { // qmllint disable uncreatable-type
             y: 45 - height / 2
             width: rechts.x - 14 - x
             visible: punkt.doppelt
-            text: punkt.daten.unten ?? ""
-            color: Konfig.leise
+            text: punkt.gefragt ? punkt.daten.zu.frage : punkt.daten.unten ?? ""
+            color: punkt.gefragt ? Konfig.text : Konfig.leise
+            font.bold: punkt.gefragt
             font.pointSize: Konfig.schriftPt * 0.8
             elide: Text.ElideRight
         }
@@ -174,12 +176,12 @@ PanelWindow { // qmllint disable uncreatable-type
             id: rechts
             anchors.right: parent.right
             anchors.rightMargin: 14
-            width: punkt.doppelt ? 0 : punkt.daten.schalter === null ? knoepfe.width : schalter.width
+            width: punkt.gefragt ? knoepfe.width : punkt.doppelt ? 0 : punkt.daten.schalter === null ? knoepfe.width : schalter.width
             height: parent.height
             Knoepfe {
                 id: knoepfe
                 zeile: punkt.name
-                visible: punkt.daten.schalter === null && !punkt.doppelt
+                visible: punkt.gefragt || (punkt.daten.schalter === null && !punkt.doppelt)
                 anchors.verticalCenter: parent.verticalCenter
             }
             MenueSchalter {
@@ -323,6 +325,7 @@ PanelWindow { // qmllint disable uncreatable-type
                 [Qt.Key_Up]: "hoch",
                 [Qt.Key_Down]: "runter",
                 [Qt.Key_Home]: "pos1",
+                [Qt.Key_Delete]: "entf",
                 [Qt.Key_Return]: "enter",
                 [Qt.Key_Enter]: "enter",
                 [Qt.Key_M]: "stumm"
@@ -469,7 +472,7 @@ PanelWindow { // qmllint disable uncreatable-type
                 id: fragezeichen
                 x: 14
                 anchors.verticalCenter: parent.verticalCenter
-                visible: menue.zustand.frage !== ""
+                visible: Logik.menueFrage(menue.zustand.frage) !== ""
                 art: "frage"
                 farbe: Konfig.text
             }

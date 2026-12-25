@@ -57,6 +57,9 @@ attrappe() { # the commands of the shell: data commands print a file, everything
   lichtSetzen) awk -v p="${2%\%}" 'BEGIN {printf "%d\n", p * 255 / 100}' >"$F/licht/brightness" ;;
   streamAus) rm -f "$XDG_RUNTIME_DIR/bar-stream-manual" ;;
   vpnListe) cat "$F/vpn" ;;
+  zu) # the real one, for the tmux of the cage; as in leiste/default.nix
+    echo j | bash /arbeit zu "$2" >>/probe/zu.log 2>&1 || true
+    ;;
   vpnAn | vpnAus)
     sleep 0.3 # nmcli waits for the connection
     if [[ $2 == *defekt ]]; then echo "$*" >>/probe/aufrufe.log && exit 4; fi
@@ -650,6 +653,47 @@ testen_sitzungen() {
   tasten Escape
   bis menue_weg
 
+  # Delete: the question in the row; a real tmux session with its claim, closed by the real arbeit
+  echte() { # echte NAME STATE
+    tmux new-session -d -s "$1" "sleep 600"
+    jq -n --arg n "$1" --arg z "$2" --arg p "$(tmux display -p -t "=$1:" '#{pane_id}')" --argjson t "$(date +%s)" \
+      '{name: $n, projekt: $n, ordner: "/tmp", art: "projekt", von: "vino", auftrag: "", sid: "", zustand: $z, zustand_seit: $t, start: $t, pane: $p}' \
+      >~/.local/state/arbeit/sitzungen/"${1//\//__}.json"
+  }
+  gibt() { tmux has-session -t "=$1" 2>/dev/null; }
+  echte laden/kasse wartet
+  echte wiki arbeitet
+  sleep 1.3
+  sitzungen_auf
+  reihe_foto 3 /probe/zeile.ppm
+  tasten Down Down Down Delete
+  pruefe "Entf fragt in der Zeile" eval '! reihe_wie 3 /probe/zeile.ppm'
+  sleep 0.7
+  tasten Return
+  sleep 0.7
+  pruefe "Enter heißt Nein: die Sitzung lebt, das Menü bleibt" eval 'gibt laden/kasse && menue_da && [[ ! -e /probe/zu.log ]]'
+  tasten Delete Escape
+  bis menue_weg
+  pruefe "Esc: sie lebt" eval 'gibt laden/kasse && [[ ! -e /probe/zu.log ]]'
+  sitzungen_auf
+  tasten Down Down Down Delete
+  sleep 0.7
+  tasten Right Return
+  pruefe "Ja schließt genau diese Sitzung" eval '! gibt laden/kasse && gibt wiki && [[ -f ~/.local/state/arbeit/sitzungen/alt/laden__kasse.json ]]'
+  pruefe "und das Menü bleibt offen" menue_da
+  sleep 0.7
+  tasten Down Delete
+  sleep 0.7
+  tasten Right Return
+  pruefe "auch eine, die arbeitet" eval '! gibt wiki && [[ -f ~/.local/state/arbeit/sitzungen/alt/wiki.json ]]'
+  sleep 0.7
+  tasten Down Down Delete Right
+  sleep 0.7
+  tasten Escape
+  bis menue_weg
+  pruefe "genau zwei Aufrufe" eval '[[ $(grep -c "^zu " /probe/aufrufe.log) == 2 ]]'
+  merke
+
   # text from outside: whole, as one argument, never run
   liste '.[4].name = "a \"b\" $(touch /tmp/ausgefuehrt) `id`; x" | .[4].frage = "<b>$(touch /tmp/ausgefuehrt)</b>"'
   sitzungen_auf
@@ -1068,6 +1112,7 @@ testen_meldungen() {
 
 innen() {
   local befehl=$1 arg=${2:-} qs
+  export TMUX_TMPDIR=$XDG_RUNTIME_DIR # where arbeit looks for the server
   case $befehl in
   foto)
     starte "$arg"
@@ -1082,6 +1127,7 @@ innen() {
       menue-wlan2) tasten 4 Down Down Down Down Down Down Down Down Down Return ;;
       menue*-wlan) tasten 4 Down Down Down ;;
       menue-sitzungen-frage) tasten 1 Down Down ;;
+      menue-sitzungen-zu) tasten 1 Down Down Down Down Down Delete ;; # wiki, which works
       menue*sitzungen*) tasten Escape && bis menue_weg && lua 'hl.dsp.global("quickshell:sitzungen")' && bis menue_da ;;
       menue-meldungen | menue-stream-meldungen) beispiele && tasten 2 Down ;;
       menue-kalender) tasten 9 ;;
@@ -1090,6 +1136,17 @@ innen() {
       menue-funkaus) tasten 3 Return 4 Down Return ;;
       esac
       sleep 0.7
+    fi
+    if [[ $arg == tmux-* ]]; then # the real menu of tmux in a window; the names are invented
+      for a in laden/kasse wiki HEAD; do tmux -f /tmux.conf new-session -d -s "$a" -c /tmp "sleep 600"; done
+      echo "bash /desktop-probe _text laden; sleep 600" >/tmp/tmux-fenster
+      tmux respawn-pane -k -t =laden/kasse: "bash /tmp/tmux-fenster"
+      lua 'hl.dsp.focus({ workspace = "8" })'
+      foot -c "$PROBE_FOOT" tmux attach -t =laden/kasse &
+      bis eval '[[ -n $(tmux list-clients) ]]'
+      sleep 0.7
+      wtype -M alt -k "$([[ $arg == tmux-zu ]] && echo x || echo m)" -m alt
+      sleep 1
     fi
     if [[ $arg == starter ]]; then # a rofi menu with the look of the launcher (PROBE_ROFI, a folder of .rasi files)
       printf '%s\n' Firefox Firewall "Firmware-Update" Filelight Wireshark "Feuerwerk (Spiel)" |
@@ -1146,7 +1203,7 @@ befehl=${1:-hilfe} arg="" ziel=""
 szenen=" leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter "
 szenen+="menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus "
 szenen+="menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn "
-szenen+="menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen menue-kalender "
+szenen+="menue-sitzungen-zu tmux-menue tmux-zu menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen menue-kalender "
 szenen+="meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen "
 case $befehl in
 foto)

@@ -195,6 +195,9 @@ Singleton {
             else
                 Quickshell.execDetached(Konfig.befehle[wert]);
             break;
+        case "zu":
+            Quickshell.execDetached(Konfig.befehle.zu.concat(wert));
+            break;
         case "ruhe":
             Quickshell.execDetached(Konfig.befehle[wert ? "ruheAn" : "ruheAus"]);
             break;

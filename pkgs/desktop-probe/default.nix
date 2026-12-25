@@ -76,6 +76,7 @@
         "bluetoothMehr"
         "wlanMehr"
         "hin"
+        "zu"
         "head"
         "zielKopieren"
         "vpnKopieren"

@@ -755,9 +755,54 @@ test("sessions: stream mode shows no name, no step and no question, but still ju
     assert.equal(b.zustand, "1 fragt, 2 warten");
     assert.ok(b.zeilen.every(z => z.text === "Sitzung" && z.unten === ""));
     assert.deepEqual(b.zeilen.slice(0, 2).map(z => z.zustand), ["wartet seit 5 h", "fragt seit 2 min"]);
-    assert.doesNotMatch(JSON.stringify(b.zeilen.map(({id, knoepfe, ...sichtbar}) => sichtbar)), /Geheim|HEAD|wiki|garten|laden|labor/);
+    assert.doesNotMatch(JSON.stringify(b.zeilen.map(({id, knoepfe, zu, ...sichtbar}) => ({...sichtbar, frage: zu && zu.frage}))), /Geheim|HEAD|wiki|garten|laden|labor/);
     assert.deepEqual(drueck("1 runter 1", d).taten, ["hin wiki"]);
     assert.equal(offen(1, mitSitzungen([], {verborgen: true})).zeilen[0].unten, "");
+});
+
+test("sessions: Delete asks in the row, only a yes closes, and only what arbeit can close", () => {
+    const d = mitSitzungen(sechs);
+    const da = {...alles, bereiche: L.bereiche(d, 1, 0)};
+    const auf = L.menueBei(1, {...alles, bereiche: L.bereiche(d, 0, 0)});
+    const drin = tasten => drueck(tasten, d, auf).taten;
+    const frage = (id, z = auf) => L.menueTaste(L.menueGehe(z, id, 0), "entf", da);
+    assert.deepEqual(drin("runter entf rechts enter"), ["zu wiki"]);
+    assert.deepEqual(drin("entf rechts enter"), ["zu HEAD"]);
+    assert.deepEqual(drin("runter entf"), []);
+    assert.deepEqual(drin("runter entf enter"), []); // "Nein" has the focus
+    assert.deepEqual(drin("runter entf entf enter"), []);
+    assert.deepEqual(drin("runter entf enter enter"), ["hin wiki"]); // the question is gone
+    assert.deepEqual(drin("runter entf rechts runter enter"), ["hin laden/kasse"]); // another row takes it back
+    assert.deepEqual(drin("runter entf rechts 2"), ["hin laden/kasse"]);
+    // the words of the row
+    const k = (id, b = da.bereiche) => L.menueKnoepfe(id, "zu", 1, b).map(x => x.wort);
+    assert.deepEqual(k("b1:s:wiki"), ["Nein", "Ja"]);
+    const worte = da.bereiche[0].zeilen.find(z => z.id === "b1:s:bau").zu;
+    assert.deepEqual(worte, {name: "bau", frage: "Arbeitet gerade. Trotzdem schließen?"});
+    assert.equal(da.bereiche[0].zeilen.find(z => z.id === "b1:s:wiki").zu.frage, "Sitzung schließen?");
+    // not from arbeit, no HEAD there, already ended, the row that turns the page, other sections
+    assert.equal(frage("b1:w:s-labor").z.frage, "");
+    for (const s of [[], null])
+        assert.deepEqual(drueck("entf rechts enter", mitSitzungen(s), auf).taten, ["befehl head"]); // no question: Enter as always
+    const r = L.sitzungsReihe([], sechs), ohne = sechs.filter(s => s.name !== "wiki");
+    const weg = {...alles, bereiche: L.bereiche(mitSitzungen(ohne, {reihe: r}), 1, 0)};
+    const gefragt = frage("b1:s:wiki").z;
+    assert.equal(gefragt.frage, "zu");
+    assert.equal(L.menueTaste({...gefragt, spalte: 1}, "enter", weg).tat, null); // it ended under the question
+    for (const zeile of ["ton", "hell", "b1", "b3", "fuss"])
+        assert.deepEqual(L.menueTaste(L.menueGehe(auf, zeile, 0), "entf", da).z.frage, "");
+    // clicks: "Ja" and "Nein", not in the first moment; the second half of a double click neither jumps nor closes
+    assert.deepEqual(L.menueKlick(gefragt, "b1:s:wiki", 1, da).tat, ["zu", "wiki"]);
+    assert.deepEqual(L.menueKlick(gefragt, "b1:s:wiki", 0, da), {z: L.menueGehe(gefragt, "b1:s:wiki", 0), tat: null});
+    const frueh = {...da, bedenkzeit: true};
+    assert.equal(L.menueKlick(gefragt, "b1:s:wiki", 1, frueh).tat, null);
+    assert.equal(L.menueKlick(L.menueKlick(gefragt, "b1:s:wiki", 1, da).z, "b1:s:wiki", 0, frueh).tat, null);
+    // the name goes to arbeit as it is; stream mode asks without it
+    const s = mitSitzungen([reihe("--ja", "arbeitet", 1)], {verborgen: true});
+    const z = offen(1, s).zeilen[1];
+    assert.equal(z.zu.name, "--ja");
+    assert.doesNotMatch(z.zu.frage + z.text + z.unten, /--ja/);
+    assert.match(L.menueHinweis("b1:head"), /Entf schließt/);
 });
 
 test("sessions: Super+N goes to the one that asks or waits longest, then to the next", () => {
