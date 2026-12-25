@@ -1724,4 +1724,30 @@ fresh; cls=(); win 0xwin $s1 busy 14:12:00
 opened; sleep 0.3; [[ $rc -eq 0 && ! -s $DISPATCH && ! -e $rq && ! -e $MARKER ]]          # no step: nothing happens
 rm -f "$rq"
 
+# test_schritte: lage schritte --json maps every live session to the step on top of its work view
+sj() { lage schritte --json; }
+fresh; [[ $(sj) == "{}" ]]                                                               # no session
+session $$ $s1 src-a "$HOME/w"; live; session $pid bbbbbbbb-2 src-b "$HOME/w"; live; session $pid cccccccc-3 src-c "$HOME/w"
+session 999999 dddddddd-4 src-d "$HOME/w"; step dddddddd-4 14:12:00 laeuft "Tot"         # dead: not in the output
+step $s1 14:11:00 zu "Alt"; step $s1 14:12:00 laeuft 'Prüft "x"'; step $s1 14:12:10 warn "Nebenwirkung"
+step cccccccc-3 14:10:00 fund "Offen"
+out=$(sj); [[ $(wc -l <<<"$out") -eq 1 ]]
+jq -e --arg s $s1 'keys == [$s, "cccccccc-3"] and (.[$s] | keys == ["status", "was", "zeit"])
+  and .[$s].was == "Prüft \"x\"" and .[$s].status == "laeuft" and (.[$s].zeit | startswith("2026-11-15T14:12:00"))
+  and .["cccccccc-3"].status == "fund"' <<<"$out"                                       # bbbbbbbb-2 has no step: no key
+printf '\xff{"was":\n[1]\n' >"$HOME/.local/state/lage/cccccccc-3.schritte.jsonl"         # a broken step file hides only its session
+jq -e --arg s $s1 'keys == [$s]' <<<"$(sj)"
+for flag in auto manual; do                                                              # stream mode: steps may hold targets and IPs
+  touch "$XDG_RUNTIME_DIR/bar-stream-$flag"; out=$(sj); rm "$XDG_RUNTIME_DIR/bar-stream-$flag"; [[ $out == "{}" ]]
+done
+echo '{"pid":'"$pid"',"sessionId":"a\u0000/b","cwd":"/x"}' >"$HOME/.claude/sessions/$pid.json"   # an impossible id breaks the round: {} or the rest, exit 0
+rc=0; out=$(sj 2>/dev/null) || rc=$?; [[ $rc -eq 0 ]]; jq -e 'type == "object"' <<<"$out"
+
+# test_hin: lage hin SID focuses the window of exactly that session
+hin() { : >"$DISPATCH"; rc=0; PATH=$t/fbin:$PATH lage hin "$@" || rc=$?; }
+fresh; cls=(); win 0xone bbbbbbbb-1 waiting 14:00:00; win 0xtwo bbbbbbbb-2 busy 14:05:00
+hin bbbbbbbb-2; [[ $rc -eq 0 && $(<"$DISPATCH") == 'dispatch hl.dsp.focus({ window = "address:0xtwo" })' ]]
+hin bbbbbbbb-9; [[ $rc -eq 1 && ! -s $DISPATCH ]]
+hin; [[ $rc -eq 1 && ! -s $DISPATCH ]]
+
 echo ok

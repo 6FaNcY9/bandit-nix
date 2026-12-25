@@ -10,6 +10,8 @@ lage bar [--focus]   Waybar: one JSON line with busy/waiting session counts; --f
 lage bar schritt [--open]   Waybar: the step field of the bottom bar; --open (click) focuses that session and opens the work view
 lage schritt [WAS] [--warum T] [--gesendet T] [--antwort T] [--bedeutung T] [--status S] [--ziel T] [--weg T]
   a session reports one step of its work; without WAS it changes the step the work view shows on top
+lage schritte --json   one JSON object for `arbeit zeilen`: sessionId -> was, status and zeit of the step on top of its work view
+lage hin SID   focus the window of the session with that id; exit 1 when no window has it
 lage hook   Claude Code hook (JSON on stdin): tells a session its board and each new owner idea once
 Everything is read from ~/.claude; nothing is written there. lage writes the board, the step file next to it
 (*.schritte.jsonl) and, for the hook, a .shown file of hashes.
@@ -857,6 +859,15 @@ def streaming():
     return bool(runtime) and any(os.path.exists(f"{runtime}/bar-stream-{k}") for k in ("auto", "manual"))
 
 
+def steps_json():
+    """sessionId -> {was, status, zeit} of the step on top of the work view, per live session with a step; empty in stream
+    mode, as a step may hold targets and IPs."""
+    if streaming():
+        return {}
+    shown = {s["sessionId"]: shown_rows(read_steps(steps_path(s))) for s in sessions() if s["alive"]}
+    return {sid: {k: rows[0][0][k] for k in ("was", "status", "zeit")} for sid, rows in shown.items() if rows}
+
+
 def bar_step_json():
     """One Waybar JSON line for bar_step(): `<symbol> <was>` cut to 40 characters, class from step_class(), the tooltip holds
     the session with its Ziel and the set fields; in stream mode the symbol only. Empty text: nothing to show."""
@@ -1283,6 +1294,16 @@ def main():
         return hook()
     if sys.argv[1:2] == ["schritt"]:
         return write_step(sys.argv[2:])
+    if sys.argv[1:] == ["schritte", "--json"]:
+        try:
+            out = steps_json()
+        except Exception as e:  # the bar polls: a broken round shows no steps, the next one retries
+            print("lage:", e, file=sys.stderr)
+            out = {}
+        print(json.dumps(out, ensure_ascii=False))
+        return 0
+    if sys.argv[1:2] == ["hin"]:
+        return focus(sys.argv[2]) if len(sys.argv) == 3 else 1
     if sys.argv[1:] == ["bar", "--focus"]:
         return bar_focus()
     if sys.argv[1:3] == ["bar", "schritt"]:

@@ -6,6 +6,8 @@
 #   arbeit vollmacht [NAME|alle TIME | weg [NAME]]   only the owner: HEAD may act there for that long
 #   arbeit antwort NAME ANSWER… | plan NAME ja|CHANGE | stopp NAME | zu NAME --ja   HEAD with that authority
 #   arbeit _haken                  (from the hook arbeit-zustand.sh, hook JSON on stdin) keeps the session's name right
+#   arbeit zeilen --json           every session as one JSON array, for the bar and the menu (steps come from lage)
+#   arbeit hin <name|sid>          jump to exactly this session; a sid that arbeit did not start: lage hin
 #   arbeit _lauf <name>            (inside the tmux pane) runs Claude with the stored auftrag as one argument
 # State: $ARBEIT_STATE (default ~/.local/state/arbeit): sitzungen/<name>.json (claim), <name>.auftrag, lock.
 # The auftrag never passes through a shell command line: it goes into a file and Claude gets it as one argv.
@@ -40,6 +42,7 @@ src=${ARBEIT_SRC:-$HOME/src}
 cs=${ARBEIT_CS:-$HOME/claude-standard}
 sessions=${ARBEIT_SESSIONS:-$HOME/.claude/sessions}
 projects=${ARBEIT_PROJECTS:-$HOME/.claude/projects}
+lage=${ARBEIT_LAGE:-$HOME/.local/bin/lage}
 state=${ARBEIT_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/arbeit}
 sitz=$state/sitzungen
 self=$(realpath -- "${BASH_SOURCE[0]}")
@@ -387,15 +390,15 @@ dauer() {
     echo "$((s / 86400)) T"
   fi
 }
-# zeilen: rank<TAB>name<TAB>zustand<TAB>seit<TAB>auftrag<TAB>seit in seconds, sorted by need; moves stale claims to alt/
-zeilen() {
-  local live sids c f n z zs a sid o st r post kopfpane frage
+# roh: rank, name, zustand, post (0/1), zustand_seit, sid, art, auftrag per session, split by \x1f (read collapses empty
+# tab fields); sorted by need, wild ones last (rank 6, cwd in place of the auftrag); moves stale claims to alt/
+roh() {
+  local live sids c f n z zs a sid o st art r post kopfpane frage
   live=$(live_sessions)
   sids=$(cut -f2 <<<"$live")
   for c in "$sitz"/*.json; do
     [[ -f $c ]] || continue
-    # \x1f, not tab: read collapses empty tab fields (sid is empty until the hook runs)
-    IFS=$'\x1f' read -r n z zs sid o st frage < <(jq -r '[.name, .zustand, .zustand_seit, .sid, .ordner, .start, .dialog.seit // 0] | map(tostring) | join("\u001f")' "$c" 2>/dev/null) || continue
+    IFS=$'\x1f' read -r n z zs sid o st art frage < <(jq -r '[.name, .zustand, .zustand_seit, .sid, .ordner, .start, .art // "projekt", .dialog.seit // 0] | map(tostring) | join("\u001f")' "$c" 2>/dev/null) || continue
     f=${c%.json}
     if ! has "$(tname "$n")"; then
       f=$(verwaist "$f") || continue
@@ -414,23 +417,49 @@ zeilen() {
       if vertrauensfrage "$f"; then z=fragt; fi
     fi
     case $z in fragt) r=1 ;; wartet) r=2 ;; fertig) r=3 ;; arbeitet) r=4 ;; *) r=5 ;; esac
-    post=""
-    [[ -f $f.post && $(stat -c %Y -- "$f.post") -ge $zs ]] && post=" ✉"
+    post=0
+    [[ -f $f.post && $(stat -c %Y -- "$f.post") -ge $zs ]] && post=1
     a=$(jq -r '.auftrag' "$c")
     a=${a//$'\n'/ }
     ((${#a} > 60)) && a=${a:0:59}…
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$r" "$n" "$z$post" "$(dauer "$zs")" "$a" "$zs"
-  done | sort -t$'\t' -k1,1n -k2,2
+    printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$r" "$n" "$z" "$post" "$zs" "$sid" "$art" "$a"
+  done | sort -t$'\x1f' -k1,1n -k2,2
   # wild: live interactive sessions that arbeit did not start
   local known pid cwd
   known=$(jq -r '.sid' "$sitz"/*.json 2>/dev/null) || known=""
   kopfpane=$(jq -r '.pane' "$sitz/HEAD.json" 2>/dev/null) || kopfpane=""
-  while IFS=$'\t' read -r pid sid cwd _; do
+  while IFS=$'\t' read -r pid sid cwd st _; do
     [[ -n $pid ]] || continue
     grep -qxF -- "$sid" <<<"$known" && continue
     [[ -n $kopfpane && $(tmux_of_pid "$pid" '#{pane_id}') == "$kopfpane" ]] && continue
-    printf '6\twild\t-\t-\t%s\n' "$cwd"
+    case $st in waiting) z=fragt ;; busy) z=arbeitet ;; *) z=zu ;; esac
+    n=${cwd##*/}
+    printf '6\x1f%s\x1f%s\x1f0\x1f\x1f%s\x1fprojekt\x1f%s\n' "${n:-/}" "$z" "$sid" "$cwd"
   done <<<"$live"
+}
+# zeilen: rank<TAB>name<TAB>zustand<TAB>seit<TAB>auftrag<TAB>seit in seconds, for the text output and wache
+zeilen() {
+  local r n z post zs a
+  while IFS=$'\x1f' read -r r n z post zs _ _ a; do
+    if ((r == 6)); then
+      printf '6\twild\t-\t-\t%s\n' "$a"
+      continue
+    fi
+    ((post)) && z+=" ✉"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$r" "$n" "$z" "$(dauer "$zs")" "$a" "$zs"
+  done < <(roh)
+}
+zeilen_json() { # the same rows as one JSON array; the bar and the menu read it
+  local schritte
+  # a missing, hanging or broken lage costs only the steps
+  schritte=$(timeout 2 "$lage" schritte --json 2>/dev/null |
+    jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else {} end' 2>/dev/null) || schritte="{}"
+  # the gsub is tname
+  roh | jq -Rnc --argjson schritte "$schritte" '[inputs | split("\u001f") | (.[0] == "6") as $wild | {
+    name: .[1], tmux: (if $wild then "" else .[1] | gsub("[^A-Za-z0-9_/-]"; "_") end), zustand: .[2],
+    seit: (.[4] | tonumber? // null), auftrag: (if $wild then "" else .[7:] | join("\u001f") end),
+    schritt: (if .[5] == "" then "" else $schritte[.[5]] end | objects | .was | strings) // "", art: (if .[6] == "head" then "head" else "projekt" end),
+    post: (.[3] == "1"), wild: $wild, sid: .[5]}]'
 }
 selbstcheck() { # A1: the internal sessions format still has the fields the lock reads
   local f
@@ -1121,7 +1150,8 @@ verwaist() { # verwaist CLAIM: no tmux session has its name. Renamed in tmux: th
     has "$(tname "$(feld "$1" name)")" && exit 1
     p=$(feld "$1" pane)
     if [[ $(eintrag_von_pane "$p") != "$1" ]]; then # kept, never deleted
-      ablegen "$1"
+      # a fresh claim is not stale: starten writes it just before the tmux session, and the bar asks at that moment
+      (($(now) - $(feld "$1" start) < 10)) || ablegen "$1"
       exit 1
     fi
     s=$(pane_info "$p" '#{session_name}')
@@ -1351,6 +1381,17 @@ naechste() { # next session that asks or waits, after the current one; wraps
   nxt=$(awk -v c="$cur" '{l[NR] = $0} $0 == c {i = NR} END{print l[(i % NR) + 1]}' <<<"$list")
   [[ $nxt == "$cur" ]] || zeigen "$nxt" eigner
 }
+hin() { # hin NAME|SID: the owner picked exactly this session (bar, menu)
+  local n
+  n=$(tname "$1")
+  if [[ -f $(datei "$1").json ]] && has "$n"; then
+    zeigen "$n" eigner
+  elif [[ -n $1 ]] && live_sessions | cut -f2 | grep -xF -- "$1" >/dev/null; then
+    "$lage" hin "$1" || die "kein Fenster für Sitzung $1"
+  else
+    die "keine Sitzung »$1« (arbeit liste)"
+  fi
+}
 
 case ${1:-} in
 _lauf)
@@ -1406,6 +1447,14 @@ wache)
   wache "${2:-}"
   ;;
 _haken) haken ;;
+zeilen)
+  [[ $# == 2 && $2 == --json ]] || die "Aufruf: arbeit zeilen --json"
+  zeilen_json
+  ;;
+hin)
+  [[ $# == 2 ]] || die "Aufruf: arbeit hin NAME"
+  hin "$2"
+  ;;
 wahl) wahl ;;
 _vorschau) vorschau "${2:-}" ;;
 naechste) naechste ;;

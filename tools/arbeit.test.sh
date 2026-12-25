@@ -279,6 +279,11 @@ setz alpha sid sid-alpha-0000
 [[ $(a liste | grep '^alpha' | awk '{print $2}') == arbeitet ]] || die "pid alive"
 # stale_claim_moves_to_alt: no tmux session → moved, never deleted
 grep -vx plain "$TS" >"$TS.n"; mv "$TS.n" "$TS"
+# fresh_claim_stays: starten writes the claim just before the tmux session; the bar asks in between
+setz plain start "$(date +%s)"
+a zeilen --json | jq -e 'all(.[]; .name != "plain")' >/dev/null
+[[ -f $t/state/sitzungen/plain.json ]] || die "fresh claim moved away"
+setz plain start $((n - 120))
 a liste >/dev/null
 [[ ! -e $t/state/sitzungen/plain.json && -f $t/state/sitzungen/alt/plain.json && -f $t/state/sitzungen/alt/plain.auftrag ]]
 # wild_sessions_listed: a live interactive session without a claim, with its folder
@@ -453,6 +458,96 @@ mkdir -p "$S/we'ird;x"
 a "we'ird" >/dev/null
 [[ $(sess) == "we_ird_x" ]] || die "odd name: $(sess)"
 
+# ── zeilen --json and hin: the data of the bar and the menu ──
+cat >"$t/bin/lage" <<'FAKE'
+#!/usr/bin/env bash
+echo "lage $*" >>"$LOG.lage"
+case $1 in
+schritte) [[ -z ${LAGE_SLEEP:-} ]] || sleep "$LAGE_SLEEP"; printf '%s\n' "${LAGE_OUT:-}" ;;
+hin) exit "${LAGE_RC:-0}" ;;
+esac
+FAKE
+chmod +x "$t/bin/lage"
+export ARBEIT_LAGE=$t/bin/lage LC_ALL=C.UTF-8 # one sort order everywhere, and … counts as one character
+j() { a zeilen --json; }
+reset
+[[ $(j) == "[]" ]] || die "json empty: $(j)"
+rc=0; a zeilen >/dev/null 2>&1 || rc=$?
+[[ $rc == 2 ]] || die "zeilen without --json: $rc"
+for p in head alpha beta-repo plain my.proj boxy; do a "$p" >/dev/null; done
+bad=$'Größe "ändern" \\ $(id)\tTab\nzweite'
+a alpha "$bad" >/dev/null
+w=$(jq -r 'select(.name | startswith("alpha/")) | .name' "$t"/state/sitzungen/*.json)
+n=$(date +%s)
+setz HEAD zustand wartet zustand_seit $((n - 5)) sid sid-head
+setz alpha zustand arbeitet zustand_seit $((n - 600)) sid sid-alpha
+setz "$w" zustand wartet sid ""
+setz beta-repo zustand fragt sid sid-beta
+setz plain zustand fertig
+setz my.proj zustand arbeitet zustand_seit $((n - 5)) sid sid-gone start $((n - 120)) # its process is gone → zu
+setz boxy zustand zu auftrag "$(printf 'x%.0s' {1..70})"
+touch "$t/state/sitzungen/my.proj.post"
+live wild1 "$S/beta-repo/sub dir"
+st() { local f; f=$(grep -l "\"sid-$1-0000\"" "$ARBEIT_SESSIONS"/*.json); jq --arg s "$2" '.status = $s' "$f" >"$f.n" && mv "$f.n" "$f"; }
+export LAGE_OUT='{"sid-alpha":{"was":"Prüft \"x\"","status":"laeuft","zeit":"z"},"":{"was":"falsch"},"sid-wild1-0000":{"was":"wild Schritt"},"sid-beta":{"was":7}}'
+out=$(j)
+[[ $(wc -l <<<"$out") == 1 ]] || die "json: more than one line"
+# order as in liste, HEAD in its place, the wild one last; every row has exactly the agreed keys
+[[ $(jq -c 'map(.name)' <<<"$out") == "[\"beta-repo\",\"HEAD\",\"$w\",\"plain\",\"alpha\",\"boxy\",\"my.proj\",\"sub dir\"]" ]] || die "json order: $out"
+[[ $(jq -r '.[] | select(.wild | not) | .name' <<<"$out") == "$(a liste --kurz | grep -v '^wild ' | sed 's/ · .*//')" ]] || die "json order differs from liste"
+jq -e 'all(.[]; keys == ["art","auftrag","name","post","schritt","seit","sid","tmux","wild","zustand"])' <<<"$out" >/dev/null || die "json keys: $out"
+jq -e 'map(.zustand) == ["fragt","wartet","wartet","fertig","arbeitet","zu","zu","zu"]' <<<"$out" >/dev/null || die "json zustand: $out"
+jq -e --argjson s $((n - 600)) '.[4] | .seit == $s and .schritt == "Prüft \"x\"" and .sid == "sid-alpha" and .art == "projekt" and .post == false and .wild == false' <<<"$out" >/dev/null || die "json alpha: $out"
+jq -e '.[1] | .art == "head" and .tmux == "HEAD"' <<<"$out" >/dev/null || die "json head: $out"
+# a quoted auftrag arrives as it is (newline → space); an empty sid never finds a step, a step that is no text neither
+jq -e --arg b "${bad//$'\n'/ }" --arg w "$w" '.[2] | .auftrag == $b and .schritt == "" and .sid == "" and .tmux == $w' <<<"$out" >/dev/null || die "json auftrag: $out"
+jq -e '.[0].schritt == "" and .[5].auftrag[:59] == ("x" * 59) and .[5].auftrag[59:] == "…"' <<<"$out" >/dev/null || die "json cut: $out"
+jq -e '.[6] | .tmux == "my_proj" and .post == true' <<<"$out" >/dev/null || die "json post: $out"
+jq -e '.[7] == {name: "sub dir", tmux: "", zustand: "zu", seit: null, auftrag: "", schritt: "wild Schritt", art: "projekt", post: false, wild: true, sid: "sid-wild1-0000"}' <<<"$out" >/dev/null || die "json wild: $out"
+for z in waiting:fragt busy:arbeitet idle:zu; do
+  st wild1 "${z%:*}"
+  [[ $(j | jq -r '.[7].zustand') == "${z#*:}" ]] || die "wild $z: $(j)"
+done
+a liste | grep -E "^wild +- +- +$S/beta-repo/sub dir$" >/dev/null || die "wild in liste: $(a liste)"
+# the state in the JSON is the one of liste: Claude's own status wins over the claim, with its time
+live alpha "$S/alpha"
+setz alpha sid sid-alpha-0000
+f=$(grep -l '"sid-alpha-0000"' "$ARBEIT_SESSIONS"/*.json)
+jq --argjson t "$((n - 30))" '.status = "waiting" | .statusUpdatedAt = $t * 1000' "$f" >"$f.n" && mv "$f.n" "$f"
+[[ $(j | jq -c --argjson t "$((n - 30))" '.[] | select(.name == "alpha") | [.zustand, .seit == $t]') == '["fragt",true]' ]] || die "json state: $(j)"
+[[ $(a liste --kurz) == *"alpha · fragt · "* ]] || die "liste state: $(a liste --kurz)"
+rm -f "$f"
+setz alpha sid sid-alpha
+# lage missing, garbage, not an object, two documents, empty or hanging: no schritt, everything else stays
+want=$(jq -c 'map(.schritt = "") | .[7].zustand = "zu"' <<<"$out")
+for o in garbage '[1]' '{} {}' '{"sid-alpha":3}' ''; do
+  [[ $(LAGE_OUT=$o j) == "$want" ]] || die "lage says '$o': $(LAGE_OUT=$o j)"
+done
+[[ $(ARBEIT_LAGE=$t/nichtda j) == "$want" ]] || die "lage missing"
+SECONDS=0
+[[ $(LAGE_SLEEP=20 j) == "$want" && $SECONDS -lt 10 ]] || die "lage hangs: $SECONDS s"
+# the text output never asks lage
+rm -f "$LOG.lage"
+a liste >/dev/null; a zeile >/dev/null
+[[ ! -e $LOG.lage ]] || die "text output calls lage"
+# hin: exactly this session, also for the owner's key from a Claude env; a sid outside arbeit goes to lage
+: >"$LOG"
+TMUX=x CLAUDECODE=1 a hin my.proj
+calls | grep -qxF 'switch-client -t =my_proj' || die "hin: $(calls)"
+[[ ! -e $LOG.lage ]] || die "hin NAME asked lage"
+: >"$LOG"
+TMUX=x a hin sid-wild1-0000
+[[ $(<"$LOG.lage") == "lage hin sid-wild1-0000" ]] || die "hin sid"
+calls | grep -q '^switch-client' && die "hin sid switched tmux"
+rc=0; LAGE_RC=1 a hin sid-wild1-0000 2>/dev/null || rc=$?
+[[ $rc == 2 ]] || die "hin sid without a window: $rc"
+rm -f "$LOG.lage"
+for bad in alph nichtda --focus ""; do # no prefix match, no unknown name
+  rc=0; TMUX=x a hin "$bad" 2>/dev/null || rc=$?
+  [[ $rc == 2 ]] || die "hin accepted '$bad'"
+done
+rc=0; a hin 2>/dev/null || rc=$?
+[[ $rc == 2 && ! -e $LOG.lage ]] || die "hin without a name"
 
 echo "part 1 passed"
 exit 0
