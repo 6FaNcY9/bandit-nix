@@ -24,6 +24,7 @@
   python3,
   quickshell,
   rofi,
+  tmux,
   emptyDirectory,
   wireplumber,
   wtype,
@@ -54,11 +55,12 @@
     schriftPt = 16;
     rund = 4;
     meldungen = true;
-    # every command is the logging stand-in of the script itself, only the VPN watcher (NetworkManager is mocked) and do not disturb are real
+    # every command is the logging stand-in of the script itself, only the VPN watcher (NetworkManager is mocked), do not disturb and the short hint are real
     befehle =
       {
         vpnWaechter = ["bash" "${../../tools/leiste-vpn.sh}"];
         ruheAn = ["bash" "${../../tools/leiste-ruhe.sh}" "an"];
+        hinweis = ["notify-send" "--transient" "--expire-time=3000" "--app-name=Sitzungen"];
         ruheAus = ["bash" "${../../tools/leiste-ruhe.sh}" "aus"];
       }
       // lib.genAttrs [
@@ -74,6 +76,7 @@
         "bluetoothMehr"
         "wlanMehr"
         "hin"
+        "head"
         "zielKopieren"
         "vpnKopieren"
         "streamAus"
@@ -96,7 +99,7 @@ in
     name = "desktop-probe";
     # German quotes and a literal ~ are text for the photo; the $ is for awk, jq and sed.
     excludeShellChecks = ["SC1111" "SC2016" "SC2088"];
-    runtimeInputs = [bash bubblewrap coreutils dbus foot gawk getconf glib gnugrep gnused grim hyprland jq labwc libnotify pipewire python quickshell rofi wireplumber wtype];
+    runtimeInputs = [bash bubblewrap coreutils dbus foot gawk getconf glib gnugrep gnused grim hyprland jq labwc libnotify pipewire python quickshell rofi tmux wireplumber wtype];
     text =
       ''
           PROBE_LEISTE=''${PROBE_LEISTE:-${../../modules/user/desktop/leiste}}
@@ -107,6 +110,8 @@ in
           PROBE_AKKU=${./akku.py}
           PROBE_FUNK=${./funk.py}
           PROBE_MAUS=${./maus.py}
+          PROBE_ARBEIT=${../../tools/arbeit}
+          PROBE_TMUX=${../../modules/shared/tmux.conf}
         PROBE_DBUS=${dbus}/share/dbus-1/session.conf
         export PROBE_FOOT=${foot-ini}
         PROBE_TZDIR=${tzdata}/share/zoneinfo

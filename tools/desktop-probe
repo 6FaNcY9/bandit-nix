@@ -6,7 +6,7 @@
 # (two silent outputs), a mocked UPower, BlueZ and NetworkManager and invented windows, sessions and IPs (documentation ranges).
 # Env from pkgs/desktop-probe: PROBE_LEISTE (QML folder), PROBE_KONFIG (its JSON), PROBE_FONTS (fontconfig file),
 # PROBE_ROFI (rofi themes, only for the scene starter), PROBE_FARBEN (hex: quiet, accent, border, ground), PROBE_TZDIR, PROBE_DBUS (session.conf), PROBE_FOOT (foot.ini), PROBE_AKKU (the UPower mock),
-# PROBE_FUNK (the BlueZ and NetworkManager mocks), PROBE_MAUS (the mouse).
+# PROBE_FUNK (the BlueZ and NetworkManager mocks), PROBE_MAUS (the mouse), PROBE_ARBEIT and PROBE_TMUX (tools/arbeit and tmux.conf, for Alt+S).
 set -euo pipefail
 
 hilfe() {
@@ -15,12 +15,13 @@ desktop-probe – zeigt die neue Leiste in einem Käfig, ohne deinen Desktop zu 
 
   desktop-probe foto SZENE [DATEI]  Foto (Standard: ./SZENE.png)
   desktop-probe last [SEKUNDEN]     misst CPU und RAM im Leerlauf (Standard: 60)
-  desktop-probe test [meldungen]    klickt und tippt sich durch und prüft das Ergebnis (oder nur die Meldungen)
+  desktop-probe test [meldungen|sitzungen]  klickt und tippt sich durch und prüft das Ergebnis (oder nur diese)
 
 Szenen: leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter
         menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus
         menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn
         meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen
+        menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen
 Andere Leiste zeigen: PROBE_LEISTE=~/src/…/leiste desktop-probe foto alltag
 EOF
 }
@@ -44,6 +45,7 @@ attrappe() { # the commands of the shell: data commands print a file, everything
   case $name in
   netzWaechter) exec sleep infinity ;;
   sitzungen | netz | warnungen) cat "$F/$name.json" ;;
+  hin) printf 'hin <%s>\n' "${@:2}" >>/probe/aufrufe.log && return ;; # one line per argument
   lichtSetzen) awk -v p="${2%\%}" 'BEGIN {printf "%d\n", p * 255 / 100}' >"$F/licht/brightness" ;;
   streamAus) rm -f "$XDG_RUNTIME_DIR/bar-stream-manual" ;;
   vpnListe) cat "$F/vpn" ;;
@@ -63,12 +65,21 @@ vpn_meldet() { # the signal of NetworkManager for a changed connection
     -m org.freedesktop.DBus.Mock.EmitSignal org.freedesktop.NetworkManager.Connection.Active StateChanged uu '[<uint32 2>, <uint32 1>]' >/dev/null
 }
 
+sechs() { # six invented sessions, one asks; the order is not the one of the menu
+  jq -n --argjson t "$(date +%s)" 'def s($n; $z; $m; $schritt): {name: $n, tmux: $n, zustand: $z, seit: ($t - $m * 60), auftrag: "", frage: "",
+      schritt: $schritt, art: (if $n == "HEAD" then "head" else "projekt" end), post: false, wild: false, sid: ("s-" + $n)};
+    [s("HEAD"; "wartet"; 25; "Zwei Aufträge verteilt"), s("garten"; "fertig"; 190; "Beete neu sortiert"),
+     s("laden/kasse"; "wartet"; 4; "Alle Tests grün, 3 Dateien geändert"), s("wiki"; "arbeitet"; 12; "schreibt Abschnitt 3"),
+     (s("rezepte"; "fragt"; 2; "liest die Liste") | .frage = "Soll ich die alten Rezepte zusammenlegen oder nur die doppelten löschen? Es sind 14 Stück."),
+     s("fotos"; "wartet"; 47; "Album „Sommer“ ist fertig")]' >"$F/sitzungen.json"
+}
+
 daten() { # invented data, SZENE changes it
   local szene=$1 jetzt
   jetzt=$(date +%s)
   mkdir -p "$F/licht" ~/.cache/claude-hud ~/src/sec ~/.local/state/arbeit/sitzungen ~/.claude/sessions
   jq -n --argjson t "$jetzt" 'def s($n; $z; $m; $schritt): {name: $n, tmux: $n, zustand: $z, seit: ($t - $m * 60),
-      auftrag: "", schritt: $schritt, art: (if $n == "HEAD" then "head" else "projekt" end), post: false, wild: false, sid: $n};
+      auftrag: "", schritt: $schritt, frage: "", art: (if $n == "HEAD" then "head" else "projekt" end), post: false, wild: false, sid: $n};
     [s("laden"; "wartet"; 4; "Frage: Darf ich den Test starten?"), s("HEAD"; "arbeitet"; 1; "du redest hier"),
      s("wiki"; "arbeitet"; 12; "schreibt Abschnitt 3"), s("garten"; "fertig"; 60; "fertig")]' >"$F/sitzungen.json"
   echo '{"vpn":"","ziel":"","netz":true,"lan":"192.0.2.17","tailscale":"198.51.100.23"}' >"$F/netz.json"
@@ -81,6 +92,8 @@ daten() { # invented data, SZENE changes it
   PROBE_CPU=12 PROBE_RAM=41
   case $szene in
   einsatz | stream | menue*) echo '{"vpn":"198.51.100.7","ziel":"192.0.2.42","netz":true,"lan":"192.0.2.17","tailscale":"198.51.100.23"}' >"$F/netz.json" ;;&
+  *sitzungen*) sechs ;;&
+  menue-sitzungen-leer) echo '[]' >"$F/sitzungen.json" ;;
   menue*vpn | menue-stream) sed -i 's/^v-labor:vpn:/&activated/' "$F/vpn" ;;&
   stream | menue-stream* | meldung-stream) : >"$XDG_RUNTIME_DIR/bar-stream-manual" ;;
   frage) jq '.[0].zustand = "fragt" | .[2].zustand = "wartet"' "$F/sitzungen.json" >"$F/s" && mv "$F/s" "$F/sitzungen.json" ;;
@@ -115,7 +128,7 @@ fenster_text() { # what the invented terminals show, as in the mockup
   local g=$'\e[32m' w=$'\e[33m' b=$'\e[1m' o=$'\e[0m'
   case $1 in
   HEAD) printf '%s\n' "${l}du >$o Bau im Laden die neue Kasse und schreib das Wiki neu." "" "${a}HEAD$o  Zwei Aufträge. Ich gebe sie an zwei Sitzungen:" "" \
-    "  $g●$o wiki     läuft     Seite „Start“ wird neu geschrieben" "  $a▲ laden    wartet    Frage: Darf ich den Test starten?$o" "  $l○ garten   ruht      fertig seit 1 h$o" ;;
+    "  $g●$o wiki     arbeitet  Seite „Start“ wird neu geschrieben" "  $a▲ laden    wartet    Frage: Darf ich den Test starten?$o" "  $l○ garten   ruht      fertig seit 1 h$o" ;;
   laden) printf '%s\n' "${g}fertig$o  Kasse gebaut, 3 Dateien geändert" "" "${a}Frage: Darf ich den Test starten?$o" "" "  ${b}1  Ja$o" "  2  Ja, und nicht mehr fragen" "  3  Nein" ;;
   lage) printf '%s\n' "${l}14:21$o  Seite „Start“ gelesen" "${l}14:29$o  ${g}gut$o  Links geprüft, 12 von 12" "${l}14:31$o  $w▲ Achtung$o  Bild „karte.png“ fehlt" ;;
   *) echo "$1" ;;
@@ -227,6 +240,8 @@ hl.config({
   cursor = { invisible = true },
 })
 hl.bind("SUPER + i", hl.dsp.global("quickshell:menue"))
+hl.bind("SUPER + c", hl.dsp.global("quickshell:sitzungen"))
+hl.bind("SUPER + n", hl.dsp.global("quickshell:naechste"))
 hl.bind("SUPER + grave", hl.dsp.global("quickshell:meldungen"))
 hl.bind("SUPER + SHIFT + period", hl.dsp.global("quickshell:meldungen-zu"))
 LUA
@@ -311,7 +326,7 @@ testen() {
   pruefe "Esc schließt" menue_weg
 
   menue_auf
-  tasten Down Down Down Down Down Down Down Right Right Right Return
+  tasten Down Down Down Down Down Down Down Down Right Right Right Return
   sleep 0.5
   pruefe "Aus fragt erst und tut nichts" eval 'menue_da && gerufen aus 0'
   tasten Return
@@ -324,7 +339,7 @@ testen() {
   pruefe "das Menü ist danach zu" menue_weg
 
   menue_auf
-  tasten Down Down Down Down Down Down Down Right Right Return
+  tasten Down Down Down Down Down Down Down Down Right Right Return
   sleep 0.5
   pruefe "Neu starten fragt erst" eval 'menue_da && gerufen neustart 0'
   tasten Up Escape
@@ -404,26 +419,26 @@ testen_funk() {
   merke
   pruefe "WLAN: keine Suche vor dem Öffnen" eval '! suchen'
   menue_auf
-  pruefe "alles zu beim Öffnen" eval '! gefuellt 284 && ! gefuellt 338 && ! gefuellt 392'
+  pruefe "alles zu beim Öffnen" eval '! gefuellt 338 && ! gefuellt 392 && ! gefuellt 446'
   tasten 3
-  pruefe "3 öffnet Bluetooth" eval 'gefuellt 284'
+  pruefe "3 öffnet Bluetooth" eval 'gefuellt 338'
   tasten 5
-  pruefe "5 öffnet VPN, Bluetooth ist zu" eval '! gefuellt 284 && ! gefuellt 338 && gefuellt 392'
+  pruefe "5 öffnet VPN, Bluetooth ist zu" eval '! gefuellt 338 && ! gefuellt 392 && gefuellt 446'
   pruefe "WLAN: noch keine Suche" eval '! suchen'
   tasten 4
-  pruefe "4 öffnet WLAN, Bluetooth ist zu" eval '! gefuellt 284 && gefuellt 338'
+  pruefe "4 öffnet WLAN, Bluetooth ist zu" eval '! gefuellt 338 && gefuellt 392'
   pruefe "WLAN sucht, solange es offen ist" suchen
   tasten Down Down Down Down Up Left Right 3 Down Down Up 5 Down Down Down Up Up Up Up Return
-  pruefe "Hoch und Enter öffnen WLAN" gefuellt 338
+  pruefe "Hoch und Enter öffnen WLAN" gefuellt 392
   tasten Return
-  pruefe "Enter schließt es" eval '! gefuellt 338'
+  pruefe "Enter schließt es" eval '! gefuellt 392'
   genau "Öffnen und Blättern schaltet nichts" ""
 
   tasten 3 Down Return
   genau "Bluetooth: 3, runter, Enter verbindet, genau einmal" "Connect"
   tasten Return
   genau "Bluetooth: noch einmal Enter trennt, genau einmal" "Disconnect"
-  klick 2160 389
+  klick 2160 443
   genau "Bluetooth: Klick auf Verbinden" "Connect"
   tasten 3 Down Down Down Down Return
   genau "Neues Gerät suchen" "StartDiscovery"
@@ -436,14 +451,14 @@ testen_funk() {
   genau "Bluetooth aus" "Set Powered False"
   tasten Return
   genau "Bluetooth an" "Set Powered True"
-  klick 2160 344
+  klick 2160 398
   genau "Klick auf „an“, wenn schon an: nichts" ""
   tasten 3 Up
   tasten Escape
 
   menue_auf
   tasten 4 Return
-  pruefe "4 und Enter schließt nur" eval '! gefuellt 338'
+  pruefe "4 und Enter schließt nur" eval '! gefuellt 392'
   genau "und schaltet das WLAN nicht aus" ""
   tasten 4 Down Down Return
   genau "WLAN: Trennen" "Disconnect"
@@ -463,32 +478,32 @@ testen_funk() {
 
   menue_auf
   tasten 5 Return
-  pruefe "5 und Enter schließt nur" eval '! gefuellt 392'
+  pruefe "5 und Enter schließt nur" eval '! gefuellt 446'
   genau "und schaltet kein VPN" ""
   tasten 5 Down Down Return
   genau "VPN an, genau einmal" "vpnAn v-buero"
   tasten Return
   genau "VPN aus, genau einmal" "vpnAus v-buero"
-  klick 2148 543
+  klick 2148 597
   genau "VPN: Klick auf „an“" "vpnAn v-labor"
-  klick 2148 543
+  klick 2148 597
   genau "VPN: noch ein Klick auf „an“: nichts" ""
-  klick 2210 543
+  klick 2210 597
   genau "VPN: Klick auf „aus“" "vpnAus v-labor"
   tasten 5 Down Return
   genau "VPN, das nicht geht: ein Versuch, kein zweiter" "vpnAn v-defekt"
   sed -i 's/^v-buero:wireguard:/&activated/' "$F/vpn"
   local vorher
-  vorher=$(bild "1591,484 700x28")
+  vorher=$(bild "1591,538 700x28")
   vpn_meldet
-  pruefe "VPN von außen geschaltet: die Zeile folgt dem Signal" eval '[[ $(bild "1591,484 700x28") != "$vorher" ]]'
+  pruefe "VPN von außen geschaltet: die Zeile folgt dem Signal" eval '[[ $(bild "1591,538 700x28") != "$vorher" ]]'
   genau "und das Menü schaltet nichts dazu" ""
   sed -i 's/^v-buero:wireguard:activated/v-buero:wireguard:/' "$F/vpn"
   vpn_meldet
   sleep 0.6
 
   # hidden names all look alike: the same picture in two lines, which differ without stream mode
-  local -A paar=([5]="1591,438 130x28|1591,484 130x28" [3]="1591,376 130x28|1591,422 130x28" [4]="1591,430 130x28|1591,522 130x28" [ip]="1570,798 160x28|1570,844 160x28")
+  local -A paar=([5]="1591,492 130x28|1591,538 130x28" [3]="1591,430 130x28|1591,476 130x28" [4]="1591,484 130x28|1591,576 130x28" [ip]="1570,852 160x28|1570,898 160x28")
   local b
   for b in 3 4 5; do
     tasten "$b"
@@ -511,7 +526,7 @@ testen_funk() {
   : >~/src/sec/.pentest-session # the shell asks again when the target changes
   sleep 1
   klick 1405 20
-  pruefe "Klick auf „Netz weg“ öffnet das Menü bei WLAN" eval 'menue_da && gefuellt 338'
+  pruefe "Klick auf „Netz weg“ öffnet das Menü bei WLAN" eval 'menue_da && gefuellt 392'
   tasten Escape
   genau "und schaltet nichts" ""
 }
@@ -538,6 +553,181 @@ testen_stream() { # the bar without names; needs the windows of the scene alltag
   rm -f "$XDG_RUNTIME_DIR/bar-stream-manual"
 }
 
+# ── test: sessions ──
+liste() { # liste [JQ]: the six sessions, changed by JQ, and the shell asks again
+  sechs
+  jq "${1:-.}" "$F/sitzungen.json" >"$F/s" && mv "$F/s" "$F/sitzungen.json"
+  liste_neu
+}
+liste_neu() {
+  listen=$((listen + 1))
+  echo '{}' >~/.local/state/arbeit/sitzungen/"liste$listen.json"
+  sleep 1.3
+}
+super() { wtype -M logo -k "$1" -m logo; }
+sprung() { # sprung WAS CALL...: exactly these calls since merke, also a moment later, and the menu is closed
+  local was=$1 ist soll
+  shift
+  soll=$(printf '%s\n' "$@")
+  bis eval '[[ -n $(tail -n +$((ab_rufe + 1)) /probe/aufrufe.log | grep -E "^(hin|head)") ]]' || true
+  sleep 0.5
+  ist=$(tail -n +$((ab_rufe + 1)) /probe/aufrufe.log | grep -E '^(hin|head)' || true)
+  if [[ $ist == "$soll" ]] && menue_weg; then echo "ok    $was"; else echo "FEHLT $was: „$ist“ statt „$soll“" && return 1; fi
+  merke
+}
+reihe_foto() { grim -g "1580,$((266 + 62 * $1)) 640x62" -t ppm "$2"; } # reihe_foto N FILE: line N of the open list, without its digit
+reihe_wie() { reihe_foto "$1" /probe/jetzt.ppm && gleiche_worte /probe/jetzt.ppm "$2"; }
+waehler() { [[ $(tail -n +$((ab_rufe + 1)) /probe/aufrufe.log | grep -cx wahl) == "$1" ]]; } # waehler TIMES: the picker since merke
+sitzungen_auf() {
+  super c
+  bis menue_da
+  sleep 0.4
+}
+
+testen_sitzungen() {
+  local vorher a listen=0 n
+  cp "$F/sitzungen.json" "$F/alltag.json"
+  liste
+  merke
+  super c
+  pruefe "Super+C öffnet das Menü" menue_da
+  sleep 0.4
+  pruefe "bei Sitzungen" gefuellt 230
+  super c
+  pruefe "noch einmal Super+C schließt es" menue_weg
+  sitzungen_auf
+  tasten 0
+  sprung "0 springt zu HEAD, genau einmal" "hin <HEAD>"
+  sitzungen_auf
+  tasten Return
+  sprung "Super+C und Enter: auch HEAD" "hin <HEAD>"
+  n=0
+  for a in rezepte fotos laden/kasse wiki garten; do # asks, waits (the longest first), works, done
+    sitzungen_auf
+    tasten $((++n))
+    sprung "$n springt zu $a" "hin <$a>"
+  done
+  sitzungen_auf
+  tasten 7
+  sleep 0.3
+  pruefe "7 ohne Sitzung: nichts" eval 'menue_da && gefuellt 230'
+  tasten Down Down Down Return
+  sprung "Pfeile und Enter" "hin <laden/kasse>"
+  sitzungen_auf
+  klick 1800 421
+  sprung "Klick in die Zeile" "hin <fotos>"
+  sitzungen_auf
+  doppelklick 1600 373
+  sprung "Doppelklick auf die zweite Textzeile: ein Sprung" "hin <rezepte>"
+
+  menue_auf
+  tasten 1
+  pruefe "1 öffnet Sitzungen" gefuellt 230
+  tasten 3
+  pruefe "danach öffnet 3 Bluetooth, kein Sprung" eval '! gefuellt 230 && gefuellt 338'
+  tasten 1 Down 3
+  sprung "in der Liste ist 3 eine Sitzung" "hin <laden/kasse>"
+  sitzungen_auf
+  tasten Up 3
+  pruefe "über der Liste öffnet 3 wieder Bluetooth" eval '! gefuellt 230 && gefuellt 338'
+  tasten Escape
+  bis menue_weg
+
+  # text from outside: whole, as one argument, never run
+  liste '.[4].name = "a \"b\" $(touch /tmp/ausgefuehrt) `id`; x" | .[4].frage = "<b>$(touch /tmp/ausgefuehrt)</b>"'
+  sitzungen_auf
+  tasten 1
+  sprung "seltsamer Name bleibt ein Argument" 'hin <a "b" $(touch /tmp/ausgefuehrt) `id`; x>'
+  pruefe "und nichts davon läuft" test ! -e /tmp/ausgefuehrt
+
+  liste '[range(14) as $i | .[2] | .name = "s\($i + 10)" | .seit -= 60 * (20 - $i)] + [.[0]]'
+  sitzungen_auf
+  tasten 9
+  sleep 0.3
+  pruefe "14 Sitzungen: Zeile 9 blättert nur" menue_da
+  tasten Down Down Down Down Down Down Down Down Down Return 1
+  sprung "„6 weitere …“, dann 1" "hin <s18>"
+
+  liste
+  super n
+  sprung "Super+N: zuerst die Frage" "hin <rezepte>"
+  liste 'map(select(.name != "rezepte"))'
+  super n
+  sprung "Super+N: dann die, die am längsten wartet" "hin <fotos>"
+  sitzungen_auf
+  super n
+  sprung "Super+N geht auch bei offenem Menü" "hin <fotos>"
+  liste '[.[] | select(.name == "HEAD" or .name == "wiki")]'
+  vorher=$(bild "900,4 500x34") # the bar without the clock
+  super n
+  pruefe "Super+N, wenn keine wartet: eine kurze Meldung" popup_da
+  sprung "und kein Sprung" ""
+  pruefe "sie geht von selbst" popup_weg
+  pruefe "und zählt nicht als neu" eval '[[ $(bild "900,4 500x34") == "$vorher" ]]'
+  liste '[]'
+  sitzungen_auf
+  tasten 0
+  sprung "ohne HEAD startet 0 ihn" "head"
+
+  # stream mode: other names, steps and questions give the same picture; days, because minutes go by meanwhile
+  local tage='.[4].seit -= 200000'
+  liste "$tage"
+  sitzungen_auf
+  reihe_foto 1 /probe/offen.ppm
+  tasten Escape
+  bis menue_weg
+  liste "$tage"' | .[4].name = "geheim" | .[4].frage = "Etwas ganz anderes?"'
+  sitzungen_auf
+  pruefe "ohne Stream-Modus sieht man den Unterschied" eval '! reihe_wie 1 /probe/offen.ppm'
+  : >"$XDG_RUNTIME_DIR/bar-stream-manual"
+  sleep 0.6
+  reihe_foto 1 /probe/sitzung.ppm
+  tasten Escape
+  bis menue_weg
+  liste "$tage"
+  sitzungen_auf
+  pruefe "Stream-Modus: kein Name, keine Frage" reihe_wie 1 /probe/sitzung.ppm
+  pruefe "und wirklich etwas anderes als ohne" eval '! reihe_wie 1 /probe/offen.ppm'
+  pruefe "zwei, die warten, sehen gleich aus bis auf die Zeit" gleich "1580,390 200x62|1580,452 200x62"
+  tasten 1
+  sprung "Stream-Modus: springen geht weiter" "hin <rezepte>"
+  rm -f "$XDG_RUNTIME_DIR/bar-stream-manual"
+
+  # Alt+S in a real tmux with the real tmux.conf; only the picker itself is left out
+  mkdir -p ~/.local/bin
+  printf '%s\n' "#!$BASH" 'if [[ $1 == wahl ]]; then echo wahl >>/probe/aufrufe.log; else exec bash /arbeit "$@"; fi' >~/.local/bin/arbeit
+  chmod +x ~/.local/bin/arbeit
+  terminal() { # terminal [ENV]: a window with a client of the cage's own tmux
+    vorher=$(hyprctl clients -j | jq length)
+    env SHELL="$BASH" "$@" foot -c "$PROBE_FOOT" --app-id kitty tmux -L probe -f /tmux.conf new-session -A -s test sleep infinity 2>>/probe/foot.log &
+    bis eval '(($(hyprctl clients -j | jq length) > vorher))'
+    bis eval '[[ -n $(tmux -L probe list-clients) ]]'
+    sleep 0.5
+  }
+  altS() { wtype -M alt -k s -m alt; }
+  merke
+  terminal
+  altS
+  pruefe "Alt+S in tmux öffnet das Menü" menue_da
+  sleep 0.4
+  pruefe "bei Sitzungen, ohne die Auswahl im Terminal" eval 'gefuellt 230 && waehler 0'
+  tasten Escape
+  bis menue_weg
+  leiste_aus
+  altS
+  pruefe "ohne Leiste: Alt+S öffnet die Auswahl im Terminal" waehler 1
+  leiste_an
+  sleep 1.5
+  tmux -L probe kill-server
+  terminal SSH_CONNECTION="192.0.2.7 50000 192.0.2.8 22"
+  altS
+  pruefe "über SSH: die Auswahl im Terminal" waehler 2
+  pruefe "und kein Menü" menue_weg
+  tmux -L probe kill-server
+  cp "$F/alltag.json" "$F/sitzungen.json" # for the next tests
+  liste_neu
+}
+
 # ── test: notifications, with real notify-send on the cage's own bus ──
 melde() { notify-send -a Beispiel "$@"; }
 popup_hoehe() { hyprctl layers -j | jq '[.. | objects | select(.namespace? == "leiste-meldungen") | .h] | first // 0'; }
@@ -547,8 +737,9 @@ popup_da() { (($(popup_hoehe) > 0)); }
 popup_weg() { ! popup_da; }
 knopf_da() { ! gleich "1140,4 120x34|900,4 120x34"; } # the right half of the bar has grown by one button
 popup_foto() { grim -g "1728,50 520x$(popup_hoehe)" -t ppm "$1"; }
-popup_wie() { # popup_wie FILE: the same words. Letters may sit a part of a pixel beside: each colour is then right there or next to it
-  popup_foto /probe/jetzt.ppm && python3 - /probe/jetzt.ppm "$1" <<'PY'
+popup_wie() { popup_foto /probe/jetzt.ppm && gleiche_worte /probe/jetzt.ppm "$1"; } # popup_wie FILE
+gleiche_worte() { # gleiche_worte FILE FILE: letters may sit a part of a pixel beside: each colour is then right there or next to it
+  python3 - "$1" "$2" <<'PY'
 import sys
 bilder = []
 for p in sys.argv[1:]:
@@ -566,10 +757,10 @@ for x, y in (a, b), (b, a):
                 sys.exit(1)
 PY
 }
-stand_foto() { bild "1760,216 300x28"; } # the words in the closed line "Meldungen"
+stand_foto() { bild "1760,270 300x28"; } # the words in the closed line "Meldungen"
 im_verlauf() { # im_verlauf N: the open section ends below the switch, N lines and, with any, the button "Alle weg"
-  local ende=$((274 + 46 * (1 + $1 + ($1 > 0)))) offen
-  offen=$(bild "1503,250 1x1")
+  local ende=$((328 + 46 * (1 + $1 + ($1 > 0)))) offen
+  offen=$(bild "1503,304 1x1")
   [[ $(bild "1503,$((ende - 6)) 1x1") == "$offen" && $(bild "1503,$((ende + 8)) 1x1") != "$offen" ]]
 }
 
@@ -614,7 +805,7 @@ testen_meldungen() {
   wtype -M logo -k grave -m logo
   pruefe "Super+\` öffnet das Menü" menue_da
   sleep 0.4
-  pruefe "bei Meldungen" gefuellt 230
+  pruefe "bei Meldungen" gefuellt 284
   pruefe "die Zeile sagt nicht „keine“" eval '[[ $(stand_foto) != "$keine" ]]'
   tasten Escape
   pruefe "nach dem Lesen ist der Knopf fort" eval 'menue_weg && ! knopf_da'
@@ -771,13 +962,15 @@ innen() {
     if [[ $arg == menue* ]]; then
       menue_auf
       case $arg in
-      menue-aus) tasten Down Down Down Down Down Down Down Right Right Right Return ;;
+      menue-aus) tasten Down Down Down Down Down Down Down Down Right Right Right Return ;;
       menue-stumm) tasten m Down ;;
       menue-bluetooth) tasten 3 Down Down Return Up ;; # the speaker fails
       menue-stream-bluetooth) tasten 3 Down ;;
       menue-suche) tasten 3 Down Down Down Down Return ;;
       menue-wlan2) tasten 4 Down Down Down Down Down Down Down Down Down Return ;;
       menue*-wlan) tasten 4 Down Down Down ;;
+      menue-sitzungen-frage) tasten 1 Down Down ;;
+      menue*sitzungen*) tasten Escape && bis menue_weg && lua 'hl.dsp.global("quickshell:sitzungen")' && bis menue_da ;;
       menue-meldungen | menue-stream-meldungen) beispiele && tasten 2 Down ;;
       menue-vpn) tasten 5 Down Return ;; # this one fails
       menue-stream-vpn) tasten 5 Down ;;
@@ -805,14 +998,15 @@ innen() {
     messen "$arg"
     ;;
   test)
-    if [[ $arg == meldungen ]]; then # only these, for work on them
+    if [[ -n $arg ]]; then # only these, for work on them
       starte alltag
       maus_an
-      testen_meldungen
+      "testen_$arg"
       return
     fi
     testen
     testen_stream
+    testen_sitzungen
     testen_meldungen
     testen_funk
     ;;
@@ -839,6 +1033,7 @@ befehl=${1:-hilfe} arg="" ziel=""
 szenen=" leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter "
 szenen+="menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus "
 szenen+="menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn "
+szenen+="menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen "
 szenen+="meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen "
 case $befehl in
 foto)
@@ -852,7 +1047,7 @@ last)
   ;;
 test)
   arg=${2:-}
-  [[ -z $arg || $arg == meldungen ]] || { echo "desktop-probe: test oder test meldungen" >&2; exit 2; }
+  [[ -z $arg || $arg == meldungen || $arg == sitzungen ]] || { echo "desktop-probe: test, test meldungen oder test sitzungen" >&2; exit 2; }
   ;;
 hilfe | --hilfe | -h | --help) hilfe; exit 0 ;;
 *) hilfe >&2; exit 2 ;;
@@ -868,10 +1063,11 @@ bwrap --unshare-all --die-with-parent --new-session --clearenv \
   --ro-bind /nix /nix --ro-bind /sys /sys --ro-bind /run/opengl-driver /run/opengl-driver \
   --ro-bind /etc/passwd /etc/passwd --ro-bind "$ordner/machine-id" /etc/machine-id \
   --proc /proc --dev /dev --dev-bind "${knoten[0]}" "${knoten[0]}" \
+  --symlink "$(realpath -- "$BASH")" /bin/sh \
   --tmpfs /tmp --bind "$ordner" /probe --ro-bind "$(realpath -- "$PROBE_LEISTE")" /leiste \
   --ro-bind "$(realpath -- "${BASH_SOURCE[0]}")" /desktop-probe --ro-bind "$PROBE_AKKU" /desktop-probe-akku \
   --ro-bind "$PROBE_MAUS" /desktop-probe-maus --ro-bind "$PROBE_FUNK" /desktop-probe-funk \
-  --ro-bind "$(realpath -- "$PROBE_ROFI")" /rofi \
+  --ro-bind "$(realpath -- "$PROBE_ROFI")" /rofi --ro-bind "$PROBE_ARBEIT" /arbeit --ro-bind "$PROBE_TMUX" /tmux.conf \
   --ro-bind "$(realpath -- "$PROBE_KONFIG")" /konfig.json --setenv LEISTE_KONFIG /konfig.json \
   --setenv PATH "$PATH" --setenv HOME /tmp/home --setenv XDG_RUNTIME_DIR /tmp/rt \
   --setenv LANG C.UTF-8 --setenv TZ Europe/Vienna --setenv TZDIR "$PROBE_TZDIR" \
