@@ -72,12 +72,30 @@ printf -- '- [ ] %s (Albert, 2000-01-05)\n' "$(printf 'y%.0s' {1..120})" > "$f/p
 run > /dev/null
 grep -q '^1\. zz (firma): y*… (Albert) LATE 2000-01-05$' "$v/lagebild.md" || fail "LATE cut off a long line"
 
-# Every line at most 80 characters, no stray table breakers.
+# Devices: one line per device from the own store's front matter, never firma's, never a sensitive note's.
+grep -q '^## Devices' "$v/lagebild.md" && fail "Devices section without a device"
+printf -- '---\nstatus: done\ngeraet: "pi | Netzwerkserver | DNS, Filter; lab | Hauptserver"\n---\n' > "$v/projects/netz.md"
+printf -- '---\nsensitive: true\ngeraet: geheim | SENS-ROLE\n---\n' > "$v/projects/heikel2.md"
+printf -- '---\ngeraet: fremd | FIRMA-ROLE\n---\n' > "$f/projects/fremd.md"
+run > /dev/null
+[ "$(sed -n '/^## Devices/,/^$/p' "$v/lagebild.md")" = "## Devices
+- lab: Hauptserver, projects/netz
+- pi: Netzwerkserver (DNS, Filter), projects/netz" ] || fail "devices: $(sed -n '/^## Devices/,/^$/p' "$v/lagebild.md")"
+[[ $(cat "$v/lagebild.md") != *SENS-ROLE* && $(cat "$v/lagebild.md") != *FIRMA-ROLE* ]] || fail "foreign or sensitive device listed"
+for i in {10..30}; do printf -- '---\ngeraet: d%s | r\n---\n' "$i" > "$v/projects/d$i.md"; done
+run > /dev/null
+[ "$(sed -n '/^## Devices/,/^$/p' "$v/lagebild.md" | grep -c '^- ')" = 12 ] || fail "more than 12 devices"
+rm -f "$v"/projects/d[0-9]*.md "$v/projects/heikel2.md" "$f/projects/fremd.md"
+run > /dev/null
+
+# Every line at most 80 characters (a device 170), no stray table breakers.
 while IFS= read -r line; do
   if [[ $line == "|"* ]]; then
     IFS='|' read -ra cells <<< "${line:1}"
     for cell in "${cells[@]}"; do [ "${#cell}" -le 82 ] || fail "cell too long: $cell"; done
     [ "${#cells[@]}" = 10 ] || fail "cell count ${#cells[@]}: $line"
+  elif [[ $line == "- "* ]]; then
+    [ "${#line}" -le 170 ] || fail "device line too long: $line"
   elif [[ $line != ">"* ]]; then
     [ "${#line}" -le 80 ] || fail "line too long: $line"
   fi

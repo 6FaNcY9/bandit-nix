@@ -4,7 +4,10 @@
 # itself, so a store's lagebild only ever holds rows of stores listed for it.
 # MEMORY_INDEX_SKIP: note paths not read from the other sources (mirrored copies).
 # Reads only projects/*.md (never archiv/); a note with `sensitive: true` in its
-# front matter gets a neutral row, none of its tasks or repo. The body has no timestamp, so an unchanged state
+# front matter gets a neutral row, none of its tasks or repo.
+# `geraet: name | role | what runs there` (several: `;`) in a note of DST itself fills
+# the Devices section: who does which job, so a job is not planned onto the wrong device.
+# The body has no timestamp, so an unchanged state
 # rewrites nothing (temp file + cmp + mv, as mirror.sh).
 set -euo pipefail
 export LC_ALL=C.UTF-8 # cut cells by characters, not bytes
@@ -35,13 +38,19 @@ done
 tmp=$(mktemp "$dst/.lagebild.XXXXXX") || exit 1
 tmp2=$(mktemp "$dst/.lagebild.XXXXXX") || { rm -f "$tmp"; exit 1; }
 trap 'rm -f "$tmp" "$tmp2"' EXIT
-if ! gawk -v today="$(date +%F)" -v full="$tmp2" '
+if ! gawk -v today="$(date +%F)" -v full="$tmp2" -v own="${sources[0]%%=*}" '
   function clean(s, n) {
     gsub(/[\r\n\t]/, " ", s); gsub(/\|/, "/", s); while (gsub(/\[\[|\]\]/, "", s));
     sub(/^ +/, "", s); sub(/ +$/, "", s)
     return length(s) > n ? substr(s, 1, n - 1) "…" : s
   }
-  function flush() {
+  function flush(   j, n, m, p, d) {
+    if (np && !sens && sto == own && dev != "") {
+      n = split(dev, d, ";")
+      for (j = 1; j <= n; j++)
+        if ((m = split(d[j], p, "|")) >= 2 && clean(p[1], 24) != "")
+          device[clean(p[1], 24)] = clean(p[1], 24) ": " clean(p[2], 40) (m > 2 && clean(p[3], 60) != "" ? " (" clean(p[3], 60) ")" : "") ", projects/" proj
+    }
     if (!np || st == "done") return
     k = sprintf("%06d\t%s\t%s\t%s", 999999 - late, 99999999 - gensub(/-/, "", "g", chg), proj, sto)
     w = htitle[1] != "" ? 1 : htitle[2] != "" ? 2 : 0
@@ -62,7 +71,7 @@ if ! gawk -v today="$(date +%F)" -v full="$tmp2" '
   BEGINFILE {
     flush()
     np = FILENAME != "/dev/null"; proj = FILENAME; sub(/.*\//, "", proj); sub(/\.md$/, "", proj)
-    sto = store; chg = changed; st = "active"; repo = "-"; fm = sens = 0; open = doing = late = 0
+    sto = store; chg = changed; st = "active"; repo = "-"; dev = ""; fm = sens = 0; open = doing = late = 0
     split("", htitle); split("", ctitle); split("", hwho); split("", hdue); split("", hlate)
   }
   { sub(/\r$/, "") }
@@ -70,6 +79,7 @@ if ! gawk -v today="$(date +%F)" -v full="$tmp2" '
   fm && $0 == "---" { fm = 0; next }
   fm && /^status:/ { v = $0; sub(/^status:[ \t]*/, "", v); gsub(/["\047 \t\r]/, "", v); if (v ~ /^(active|paused|done)$/) st = v; next }
   fm && /^repo:/ { v = $0; sub(/^repo:[ \t]*/, "", v); gsub(/^["\047]|["\047\r]$/, "", v); if (v != "") repo = v; next }
+  fm && /^geraet:/ { v = $0; sub(/^geraet:[ \t]*/, "", v); gsub(/^["\047]|["\047\r]$/, "", v); dev = v; next }
   fm && /^sensitive:/ { v = $0; sub(/^sensitive:[ \t]*/, "", v); gsub(/["\047 \t\r]/, "", v); if (tolower(v) == "true") sens = 1; next }
   fm { next }
   sens { next }
@@ -109,6 +119,9 @@ if ! gawk -v today="$(date +%F)" -v full="$tmp2" '
     for (k in fullw) if (++i <= 10) print i ". " fullw[k] > full
     if (!i) print "Nothing." > full
     close(full)
+    n = asorti(device, order)
+    if (n) { print ""; print "## Devices" }
+    for (i = 1; i <= n && i <= 12; i++) print "- " device[order[i]]
     print ""; print "## Projects"
     print "| project | store | status | open | doing | late | human next | claude next | repo | changed |"
     print "|---|---|---|---|---|---|---|---|---|---|"
