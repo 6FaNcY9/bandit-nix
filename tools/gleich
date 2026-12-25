@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# gleich: does a restructuring change what gets built? Compares the finished systems (their .drv path) of two commits,
+# host by host. Evaluates only, builds nothing. One evaluation at a time: two of them do not fit in the laptop's memory.
+# Results are kept per commit and host in ~/.cache/gleich, a commit never changes. A failed evaluation is an error, never
+# a result. Exit 0 = all the same, 1 = something differs, 2 = could not tell.
+set -euo pipefail
+shopt -s inherit_errexit
+
+alle=(bandit bandit-lab bandit-linux bandit-pi pong)
+if [[ $# == 0 || $1 =~ ^(--hilfe|hilfe|-h|--help)$ ]]; then
+  cat <<HILFE
+gleich – zeigt, ob zwei Commits dieselben fertigen Systeme ergeben.
+
+  gleich ALT              vergleicht ALT mit HEAD, alle Rechner
+  gleich ALT NEU          vergleicht zwei Commits
+  gleich ALT NEU bandit   nur diesen Rechner (auch mehrere)
+
+Rechner: ${alle[*]}
+Baut nichts. Dauert je Rechner und Commit etwa eine Minute, beim zweiten Mal sofort.
+Beispiel: gleich origin/main
+HILFE
+  exit 0
+fi
+
+wurzel=$(git rev-parse --show-toplevel) || exit 2
+commit() { git rev-parse -q --verify "$1^{commit}" || { echo "gleich: $1 ist kein Commit" >&2; return 2; }; }
+alt=$(commit "$1") || exit 2
+neu=$(commit "${2:-HEAD}") || exit 2
+rechner=("${@:3}")
+((${#rechner[@]})) || rechner=("${alle[@]}")
+for r in "${rechner[@]}"; do
+  [[ " ${alle[*]} " == *" $r "* ]] || { echo "gleich: Rechner $r kenne ich nicht. Es gibt: ${alle[*]}" >&2; exit 2; }
+done
+if [[ -z ${2:-} && -n $(git status --porcelain --untracked-files=no) ]]; then
+  echo "Hinweis: Offene Änderungen zählen nicht mit, nur Commits." >&2
+fi
+
+lager=${XDG_CACHE_HOME:-$HOME/.cache}/gleich
+mkdir -p "$lager"
+# drv COMMIT HOST: the .drv path of the finished system
+drv() {
+  local datei=$lager/$1-$2 was pfad
+  if [[ -s $datei ]]; then
+    cat "$datei"
+    return
+  fi
+  case $2 in
+    pong) was='homeConfigurations."vino@pong".activationPackage.drvPath' ;;
+    *) was="nixosConfigurations.$2.config.system.build.toplevel.drvPath" ;;
+  esac
+  pfad=$(nix eval --raw --no-update-lock-file "git+file://$wurzel?rev=$1&allRefs=1#$was" 2>"$lager/fehler") && [[ $pfad == /nix/store/*.drv ]] || {
+    echo "gleich: $2 bei ${1:0:7} ließ sich nicht auswerten:" >&2
+    grep -A3 '^ *error' "$lager/fehler" | tail -n 8 >&2 || tail -n 5 "$lager/fehler" >&2
+    return 2
+  }
+  echo "$pfad" >"$datei.neu"
+  mv "$datei.neu" "$datei"
+  echo "$pfad"
+}
+
+ende=0
+for r in "${rechner[@]}"; do
+  a=$(drv "$alt" "$r") && b=$(drv "$neu" "$r") || { ende=2; continue; }
+  if [[ $a == "$b" ]]; then
+    echo "gleich   $r"
+  else
+    echo "ANDERS   $r"
+    echo "         nix run nixpkgs#nix-diff -- $a $b"
+    ((ende == 2)) || ende=1
+  fi
+done
+exit "$ende"

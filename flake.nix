@@ -501,6 +501,7 @@
         test-aufraeumen
         test-arbeit
         test-tmux-conf
+        test-gleich
         test-wie
         test-palette
         test-launcher

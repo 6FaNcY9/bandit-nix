@@ -80,6 +80,9 @@ nix fmt -- path/to/changed.nix
 # Full flake checks; may build check derivations
 nix flake check --no-update-lock-file
 
+# A restructuring must not change what gets built: compares two commits host by host (evaluates only, one at a time)
+tools/gleich origin/main
+
 # Evaluate and preview the affected host's build plan; substitute the host
 nix build .#nixosConfigurations.bandit-lab.config.system.build.toplevel --dry-run --no-update-lock-file
 
