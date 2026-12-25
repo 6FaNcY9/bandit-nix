@@ -1086,6 +1086,20 @@ tmux switch-client -c "$(aussen eins display -p '#{pane_tty}')" -t =alpha
 fenster "$fremd" firefox 0 "${fp[eins]}" cockpit 1
 rm -f "$LOG.hypr"; (unset TMUX TMUX_PANE; WAYLAND_DISPLAY=x a naechste); sieht eins alpha zwei; fokus "${fp[eins]}"
 
+# on another tmux server (tmux -L look) none of our sessions is there: no listing, key or command may put a claim away or write over one
+mkdir "$t/fremd"
+fremd() { rc=0; out=$(TMUX=/run/tmux/look,1,0 PATH="$t/fremd:$PATH" "$@" 2>&1 </dev/null) || rc=$?; }
+printf '#!%s\nexec %q -L look -f /dev/null "$@"\n' "$BASH" "$real" >"$t/fremd/tmux"; chmod +x "$t/fremd/tmux"
+a head >/dev/null
+for x in alpha HEAD; do setz "$x" start 5; done # not fresh
+stand_vorher=$(cd "$t/state/sitzungen" && cat ./*.json | cksum; ls "$t/state/sitzungen")
+for x in liste zeile "zeile --tmux" "zeilen --json" naechste _auswahl _zu head alpha "zu alpha" "zu HEAD" "hin alpha"; do
+  read -ra worte <<<"$x"
+  fremd bash "$tool" "${worte[@]}"
+  [[ $(cd "$t/state/sitzungen" && cat ./*.json | cksum; ls "$t/state/sitzungen") == "$stand_vorher" ]] || die "'$x' on another server changed the claims: $out"
+done
+[[ $(a liste) == *alpha*  ]] || die "gone on the own server"
+
 # zu from a key: the popup as Alt+X opens it, in the window "eins", with a CLAUDECODE left over in tmux's environment
 klient() { tmux list-clients -F '#{client_name} #{session_name}' | awk -v t="$(aussen eins display -p '#{pane_tty}')" '$1 == t {print $1}'; }
 schaut() { for x in "$@"; do tmux switch-client -c "$(klient)" -t "=$x"; done; } # the last one is on screen
@@ -1095,7 +1109,7 @@ taste_zu() { # KEY QUESTION
   frage=$2; warte 'aussen eins capture-pane -p | gq -F -- "$frage"'
   aussen eins send-keys "$1"
 }
-a beta-repo >/dev/null; a head >/dev/null
+a beta-repo >/dev/null
 tmux new-session -d -s "un'fug x" "sleep 300"
 schaut drei HEAD alpha
 taste_zu n "Sitzung alpha schließen? [j/N]"; sleep 0.5

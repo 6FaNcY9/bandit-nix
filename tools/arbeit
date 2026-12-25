@@ -294,6 +294,7 @@ zeigen() {
 starten() {
   local name=$1 projekt=$2 dir=$3 auftrag=$4 art=${5:-projekt} f branch pane z
   f=$(datei "$name")
+  [[ ! -f $f.json ]] || ! fremder_server || die "$name gehört zu einem anderen tmux. Dort weiter, oder hier in einer Shell ohne tmux"
   branch=$(git -C "$dir" branch --show-current 2>/dev/null) || branch=""
   z=wartet
   if [[ -n $auftrag ]]; then
@@ -686,6 +687,7 @@ zumachen() { # zumachen NAME [--ja]
   local name=$1 f z ans=n frage="Sitzung $1 schließen?"
   f=$(datei "$name")
   [[ -f $f.json ]] || die "keine Sitzung »$name« (arbeit liste)"
+  ! fremder_server || die "$name gehört zu einem anderen tmux, hier lässt sie sich nicht schließen"
   if [[ ${2:-} == --ja ]]; then
     f=$(eingriff "$name" "zu $name --ja")
   elif unter_claude; then # its stdin is no answer of vino's
@@ -1228,6 +1230,7 @@ von_uns() { # von_uns CLAIM TMUX-NAME: arbeit gave this name, not the owner
 verwaist() { # verwaist CLAIM: no tmux session has its name. Renamed in tmux: the claim follows (prints it). Gone: to alt/
   (
     flock -w 5 9 || exit 1
+    ! fremder_server || exit 1 # there nobody can tell
     [[ -f $1.json ]] || exit 1 # another arbeit was faster
     has "$(tname "$(feld "$1" name)")" && exit 1
     p=$(feld "$1" pane)
