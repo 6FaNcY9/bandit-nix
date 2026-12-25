@@ -112,6 +112,8 @@ in {
     postgresqlBackup = {
       enable = true;
       backupAll = true;
+      # Blocky's query log is not worth keeping for the backups' retention time.
+      pgdumpAllOptions = "--exclude-database=blocky";
       startAt = "*-*-* 03:15:00";
     };
 
