@@ -97,9 +97,9 @@ Residual risks, stated honestly:
   sections below.
 - The anchor is the checkout at `/etc/nixos/bandit-nix`. Never move its HEAD by
   hand (`git pull`, `git reset`): that is equivalent to `--allow-non-ff`.
-  Deleting or re-cloning the checkout is trust-on-first-use with no anchor and
-  skips the Vaultwarden guard (the diff is empty), so treat it as a manual,
-  reviewed action.
+  Deleting or re-cloning the checkout is trust-on-first-use with no anchor, and
+  the Vaultwarden gate then compares only the built systems (the diff of its
+  source directory is empty), so treat it as a manual, reviewed action.
 - If the machine loses power between the final `switch` and the checkout
   fast-forward, the system runs the new commit while the anchor is one step
   behind until the next successful run.
@@ -191,34 +191,92 @@ without any change on the lab.
 
 ## Vaultwarden changes
 
-Automatic apply refuses a signed revision that changes
-anything under `hosts/bandit-lab/services/vaultwarden/`, and there is no
-override flag. NixOS rollback restores configuration and services, but it does
-not restore persistent Vaultwarden data under `/srv/containers/vaultwarden/data`.
+A rollback restores configuration and services, never the data under
+`/srv/containers/vaultwarden/data`. So the updater asks the owner before it
+deploys anything that decides over that data, and keeps a checked copy of the
+vault before every switch.
 
-Apply such a revision only during supervised maintenance, after a consistent,
-verified backup of that data (confirm the nightly `restic-backups-peer` run
-succeeded today, then restore `latest` into a scratch directory and check the
-database file is there). Then run the steps `lab-update apply` would run,
-with `<sha>` the merged tip of `main`:
+An approval is needed when one of these two triggers fires; the refusal in the
+log names which one and shows the lines or files:
+
+- **The built configuration differs** between the running and the candidate
+  system: the whole `vaultwarden.container` with its drop-ins, the text of the
+  environment template (placeholders, no secrets), the tmpfiles rules whose path
+  is, contains or lies in `/srv/containers/vaultwarden` (globs included), and
+  every other unit whose text names `vaultwarden` or that path. Today these are
+  the two restic backup units and `node-exporter.container`, so a new
+  node-exporter image asks for an approval too.
+- **Files in `hosts/bandit-lab/services/vaultwarden/` changed**, unless the
+  candidate is exactly the system that already runs. A comment-only commit in
+  that directory therefore passes when it ships alone; bundled with other
+  changes it needs `approve`.
+
+Store paths in the container unit count by their content, in the other units by
+package name without version. The scripts NixOS writes for a unit
+(`unit-script-*`) are compared with their text and that of the files they call, and a
+unit whose scripts name the vault is compared too. So a change to the shared backup
+script needs an approval. New package versions or a kernel need none, nor does Podman
+unless it generates different units.
+
+A part that is missing, empty or unreadable, in the running or the candidate
+system, counts as changed and needs `approve` as well. The log says which side
+and which part; look at that before approving.
+
+See what is compared (no root needed; it prints no secrets):
 
 ```bash
-sudo systemctl stop lab-update-apply.timer
-sudo git -C /etc/nixos/bandit-nix fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
-sudo git -C /etc/nixos/bandit-nix verify-commit <sha>
-out=$(sudo nix build --no-link --print-out-paths "git+file:///etc/nixos/bandit-nix?rev=<sha>#nixosConfigurations.bandit-lab.config.system.build.toplevel")
-sudo nix-env --profile /nix/var/nix/profiles/system --set "$out"
-sudo "$out/bin/switch-to-configuration" switch
-sudo git -C /etc/nixos/bandit-nix merge --ff-only <sha>
-sudo bandit-lab-health
-sudo systemctl start lab-update-apply.timer
+lab-update spec                  # the running system
+lab-update spec /nix/store/...   # any built bandit-lab system
 ```
 
-The `merge --ff-only` advances the anchor so the next automatic run diffs from
-`<sha>` and does not see the Vaultwarden change again. Rollback before that
-step: `sudo nix-env --profile /nix/var/nix/profiles/system --rollback`, then
-`sudo /nix/var/nix/profiles/system/bin/switch-to-configuration switch`, and
-start the timer again; the anchor still points at the previous commit.
+### Approve a change
+
+1. Push the signed commit to `main`. The hourly run refuses it and prints the
+   difference (`journalctl -u lab-update-apply -n 60`).
+2. On the lab: `sudo lab-update approve <full commit id>`. It takes only the
+   current tip of `main` and runs the same checks as an apply. It deploys nothing.
+3. On the laptop: `lab-apply`, or wait for the timer.
+
+The approval (`/var/lib/lab-update/approved`) counts for exactly this commit and
+is removed after its deployment. A newer commit on `main` needs its own. The
+command is refused inside a systemd unit and while another run is going.
+
+A Vaultwarden change together with a new kernel (or kernel modules) is refused
+even with an approval. If the kernel is already selected and only the reboot is
+missing, reboot first. If both came in together, push a commit that takes the
+Vaultwarden change back, deploy, reboot, and ship the change again.
+
+### Take the gate back
+
+Revert in this order, so that every step can be deployed: first the commit
+"lab-update: record the last complete run, push when a rollback fails" (if it is
+on `main`), then "lab-update: compare what decides over the vault's data, keep a
+checked copy". Push and deploy these. Only then revert "lab-update: put the text
+of Vaultwarden's environment template into the system", because the gate reads
+that file.
+
+### Copies of the vault
+
+Before each switch, and before a system is selected for the next boot, the
+updater writes the database (checked with `PRAGMA integrity_check` and a user
+count) and then the attachments to `/var/backup/vaultwarden-vor-update/lauf`, or
+to `.../freigabe` for an approved Vaultwarden change. The newest three of each
+stay; names dated in the future (the clock was wrong) are kept and not counted.
+With a new kernel the copy is taken when the system is selected, not at the
+reboot. The copies are on the lab's own disk and do not replace the nightly
+restic backup.
+
+If the copy fails, nothing is switched or selected, no marker is written, and the
+timer tries again every hour. Usual causes: the disk is full
+(`df -h /var/backup`), the database stays locked for more than ten seconds, it is
+missing or damaged, or it has no users.
+
+Nothing restores them automatically. By hand, on the lab: stop
+`vaultwarden.service`, set the current data directory aside, copy the chosen
+snapshot into a fresh `/srv/containers/vaultwarden/data` without the old
+`db.sqlite3-wal` and `db.sqlite3-shm`, give it to the container's user with
+`chown -R 1000:100`, start the service and run `bandit-lab-health`. Everything
+saved in the vault after the snapshot is missing then.
 
 ## Inspect failures
 
@@ -238,6 +296,14 @@ profile history with:
 readlink -f /run/current-system
 sudo nix-env --profile /nix/var/nix/profiles/system --list-generations
 ```
+
+A candidate that was rolled back is written to `/var/lib/lab-update/failed-candidate`
+and not tried again. A new commit on `main` gets past it; to retry the very same
+commit, remove the marker with `sudo rm /var/lib/lab-update/failed-candidate`.
+
+`reboot needed to activate <sha>` means a new kernel or new kernel modules: the
+system is selected for the next boot and not activated. The owner reboots when
+nobody is online; the next run after that records the commit as deployed.
 
 For a later manual rollback, choose a known-good generation with
 `sudo nixos-rebuild switch --rollback`, then rerun `bandit-lab-health`.
