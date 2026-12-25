@@ -1,6 +1,6 @@
 # Angie's MacBook (tag:angie): when it comes online, run queued tasks and a
 # read-only health check over ssh, and ntfy the owner only about problems.
-# Queue a task: put a POSIX sh script into /var/lib/angie-watch/aufgaben/ (group users).
+# Queue a task (root): sudo install -m 0644 task.sh /var/lib/angie-watch/aufgaben/
 # The Mac must trust /var/lib/angie-watch/id_ed25519.pub (generated on first run).
 {pkgs, ...}: let
   haertung = import ../haertung.nix;
@@ -12,11 +12,10 @@ in {
   };
   users.groups.angie-watch = {};
 
-  # Parent first: if StateDirectory found it root-owned it would chown the
-  # whole tree to angie-watch and take group users off aufgaben/.
+  # Parent first, so StateDirectory finds it with the right owner.
   systemd.tmpfiles.rules = [
     "d /var/lib/angie-watch 0751 angie-watch angie-watch -"
-    "d /var/lib/angie-watch/aufgaben 2770 angie-watch users -"
+    "d /var/lib/angie-watch/aufgaben 0750 angie-watch angie-watch -"
   ];
 
   systemd.services.angie-watch = {
