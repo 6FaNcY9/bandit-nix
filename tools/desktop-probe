@@ -606,8 +606,8 @@ sitzungen_auf() {
 
 echte() { # echte NAME STATE
   tmux new-session -d -s "$1" -c /tmp "bash /desktop-probe _text ${1%/*}"
-  jq -n --arg n "$1" --arg z "$2" --arg p "$(tmux display -p -t "=$1:" '#{pane_id}')" --argjson t "$(date +%s)" \
-    '{name: $n, projekt: $n, ordner: "/tmp", art: "projekt", von: "vino", auftrag: "", sid: "", zustand: $z, zustand_seit: $t, start: $t, pane: $p}' \
+  jq -n --arg n "$1" --arg z "$2" --arg p "$(tmux display -p -t "=$1:" '#{pane_id}')" --arg s "$(tmux display -p '#{socket_path}')" --argjson t "$(date +%s)" \
+    '{name: $n, projekt: $n, ordner: "/tmp", art: "projekt", von: "vino", auftrag: "", sid: "", zustand: $z, zustand_seit: $t, start: $t, pane: $p, server: $s}' \
     >~/.local/state/arbeit/sitzungen/"${1//\//__}.json"
 }
 
