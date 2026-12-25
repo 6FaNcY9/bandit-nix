@@ -6,6 +6,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -251,7 +252,7 @@ def test_management_calls_never_start_a_job_on_a_pc(lab):
     assert ("POST", "/job/start") not in calls
 
 
-def fake_llama(healthy=True):
+def fake_llama(healthy=True, name="albert-live"):
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -260,7 +261,7 @@ def fake_llama(healthy=True):
             n = int(self.headers.get("Content-Length") or 0)
             self.rfile.read(n)
             code = 503 if self.path == "/health" and not healthy else 200
-            data = json.dumps({"served_by": "albert-live"}).encode()
+            data = json.dumps({"served_by": name}).encode()
             self.send_response(code)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -356,3 +357,198 @@ def test_dead_devices_do_not_slow_the_round(lab):
     assert time.time() - t0 < 0.9  # parallel: one timeout, not one per dead device
     assert r.states["albert"]["fetched"] >= t0
     bh.close()
+
+
+class Stall:
+    """Makes a fake PC sit on its work requests: forever, or for delay seconds. After off() its polls fail too."""
+
+    def __init__(self, srv, delay=None):
+        self.got = threading.Event()
+        self.dead = threading.Event()
+        stall = self
+
+        class H(srv.RequestHandlerClass):
+            def do_GET(self):
+                if not stall.dead.is_set():
+                    super().do_GET()
+
+            def do_POST(self):
+                if self.path != "/job/start":
+                    stall.got.set()
+                    time.sleep(delay or 30)
+                super().do_POST()
+
+        srv.RequestHandlerClass = H
+
+    def off(self):
+        self.dead.set()
+
+
+def stick(url, host="albert-live", model="m"):
+    return {"host": host, "kind": "pc", "llama": url, "models": [model]}
+
+
+def ask(ex, base, model="m"):
+    return ex.submit(lambda: call(base + "/v1/chat/completions", "POST", body={"model": model})[1]["served_by"])
+
+
+@pytest.mark.parametrize("kind", ["stick", "agent"])
+def test_pc_vanishing_mid_request_falls_back_to_lab(lab, kind):
+    if kind == "stick":
+        srv, url = fake_llama()
+        dev = stick(url)
+    else:
+        (srv, url), _ = fake_agent("albert")
+        dev = {"host": "albert", "kind": "pc", "agent": url}
+    pc = Stall(srv)
+    r, base = make_router([dev], lab)
+    r.poll_once()
+    with ThreadPoolExecutor() as ex:
+        answer = ask(ex, base)
+        assert pc.got.wait(5)
+        assert r.inflight == {dev["host"]: 1}
+        pc.off()
+        r.poll_once()
+        r.poll_once()
+        assert answer.result(timeout=4) == "bandit-lab"
+    assert r.inflight == {dev["host"]: 0, "bandit-lab": 0}
+
+
+@pytest.mark.parametrize("missed", [0, 1])
+def test_slow_stick_is_not_abandoned(lab, missed):
+    srv, url = fake_llama()
+    pc = Stall(srv, delay=2.5)
+    r, base = make_router([stick(url)], lab)
+    r.poll_once()
+    with ThreadPoolExecutor() as ex:
+        answer = ask(ex, base)
+        assert pc.got.wait(5)
+        if missed:
+            pc.off()
+        r.poll_once()
+        assert r.misses["albert-live"] == missed
+        assert answer.result(timeout=8) == "albert-live"
+    assert r.inflight == {"albert-live": 0}
+
+
+def test_missed_polls_only_count_in_a_row(lab):
+    srv, url = fake_llama()
+    pc = Stall(srv)
+    r, _ = make_router([stick(url)], lab)
+    pc.off()
+    r.poll_once()
+    pc.dead.clear()
+    r.poll_once()
+    pc.off()
+    r.poll_once()
+    assert r.misses["albert-live"] == 1
+
+
+@pytest.mark.parametrize("other_model,redone_by", [("n", "bandit-lab"), ("m", "slayer-live")])
+def test_only_the_hanging_request_is_redone(lab, other_model, redone_by):
+    s1, u1 = fake_llama()
+    s2, u2 = fake_llama(name="slayer-live")
+    hanging, slow = Stall(s1), Stall(s2, delay=1.5)
+    r, base = make_router([stick(u1), stick(u2, "slayer-live", other_model)], lab)
+    r.poll_once()
+    with ThreadPoolExecutor() as ex:
+        first = ask(ex, base)
+        assert hanging.got.wait(5)
+        second = ask(ex, base, other_model)  # same model on both: the free stick takes it
+        assert slow.got.wait(5)
+        assert r.inflight == {"albert-live": 1, "slayer-live": 1}
+        hanging.off()
+        r.poll_once()
+        r.poll_once()
+        assert second.result(timeout=5) == "slayer-live"
+        assert first.result(timeout=5) == redone_by
+    assert not any(r.inflight.values())
+
+
+def test_closing_a_keep_alive_answer_closes_the_connection(lab):
+    srv = socket.create_server(("127.0.0.1", 0))
+    r, _ = make_router([stick(f"http://127.0.0.1:{srv.getsockname()[1]}")], lab)
+    r.llama_up = {"albert-live"}
+    with ThreadPoolExecutor() as ex:
+        answer = ex.submit(r.open_upstream, "POST", "/v1/chat/completions", b'{"model": "m"}')
+        conn, _ = srv.accept()
+        conn.settimeout(5)
+        got = b""
+        while not got.endswith(b"}"):
+            got += conn.recv(65536)
+        assert b"Connection: close" in got
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel")  # ignores Connection: close
+        up = answer.result(timeout=5)
+    assert (up.status, up.read1(65536)) == (200, b"hel")
+    up.close()
+    assert conn.recv(1) == b""
+    conn.close()
+    srv.close()
+
+
+def test_devices_say_who_is_ready_and_what_a_stick_serves(lab):
+    srv, url = fake_llama()
+    (s1, u1), _ = fake_agent("albert")
+    (s2, u2), _ = fake_agent("slayer", allowed=False)
+    devs = [{"host": "albert", "kind": "pc", "agent": u1}, {"host": "slayer", "kind": "pc", "agent": u2},
+            stick(url), {"host": "pong", "kind": "phone"}]
+    r, base = make_router(devs, lab)
+    pc = Stall(srv)
+    r.poll_once()
+    view = lambda: {d["host"]: (d["ready"], d["models"]) for d in call(base + "/devices")[1]}
+    assert view() == {"albert": (True, ["m"]), "slayer": (False, ["m"]), "albert-live": (True, ["m"]), "pong": (False, None)}
+    pc.off()
+    r.poll_once()
+    r.states["albert"]["fetched"] -= router.STALE_SEC + 1
+    assert view() == {"albert": (False, ["m"]), "slayer": (False, ["m"]), "albert-live": (False, ["m"]), "pong": (False, None)}
+
+
+@pytest.mark.parametrize("lab_status", [200, 500])
+def test_a_vanished_pc_does_not_flood_the_lab(lab_status):
+    lock = threading.Lock()
+    now, peak, full, go = [0], [0], threading.Event(), threading.Event()
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            redone = body["model"] == "m"
+            if redone:
+                with lock:
+                    now[0] += 1
+                    peak[0] = max(peak[0], now[0])
+                    if now[0] == router.LAB_FALLBACK_MAX:
+                        full.set()
+                go.wait(8)
+                time.sleep(0.1)
+                with lock:
+                    now[0] -= 1
+            self.send_response(lab_status if redone else 200)
+            self.end_headers()
+            self.wfile.write(b'{"served_by": "bandit-lab"}')
+
+    _, lab_url = serve(H)
+    srv, url = fake_llama()
+    pc = Stall(srv)
+    r, base = make_router([stick(url)], lab_url)
+    r.poll_once()
+    post = lambda model: call(base + "/v1/chat/completions", "POST", body={"model": model})
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        answers = [ex.submit(post, "m") for _ in range(8)]
+        until = time.time() + 5
+        while r.inflight.get("albert-live") != 8 and time.time() < until:
+            time.sleep(0.02)
+        assert r.inflight == {"albert-live": 8}
+        pc.off()
+        r.poll_once()
+        r.poll_once()
+        assert full.wait(5)
+        assert post("other") == (200, {"served_by": "bandit-lab"})  # no PC tried: does not wait for a slot
+        go.set()
+        want = (200, {"served_by": "bandit-lab"}) if lab_status == 200 else (500, None)
+        assert [a.result(timeout=8) for a in answers] == [want] * 8
+    assert peak[0] == router.LAB_FALLBACK_MAX
+    assert r.inflight == {"albert-live": 0, "bandit-lab": 0}
+    assert [r.fallback.acquire(blocking=False) for _ in range(4)] == [True] * 3 + [False]  # all slots free again

@@ -15,20 +15,26 @@ import http.client
 import http.server
 import json
 import os
+import select
 import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 STALE_SEC = 15
 POLL_SEC = 5
+GONE_MISSES = 2  # missed polls in a row until a PC counts as gone and its waiting requests move on
 RELAY_ERRORS = (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, OSError)
 # Only real work goes to the PCs; listing, pulling or deleting models always means the lab's own Ollama.
 # /v1 work paths: Ollama on the Windows PCs speaks them too, so it is their turn when no stick serves them.
 LAB = "bandit-lab"
 LAB_MAX_WHILE_PC = 1  # in-flight requests the lab takes while a PC could take them too
+LAB_FALLBACK_MAX = 3  # requests a PC failed on that the lab redoes at once; a vanished PC must not flood it
+SEND_TIMEOUT = 10  # connect, send the body, read the headers once they start
+RELAY_TIMEOUT = 1800
 JOB_START_TIMEOUT = 30  # > the agent's 20-s ready wait in Start-BnetJob
 WORK_PATHS = ("/api/generate", "/api/chat", "/api/embed", "/api/embeddings",
               "/v1/chat/completions", "/v1/completions", "/v1/embeddings")
@@ -74,7 +80,9 @@ class Router:
         self.online = {}
         self.last_seen = {}
         self.llama_up = set()
+        self.misses = {}  # host -> polls missed in a row
         self.inflight = {}  # host -> requests it works on right now, so parallel requests spread
+        self.fallback = threading.Semaphore(LAB_FALLBACK_MAX)
         self.lock = threading.Lock()
 
     # --- polling -------------------------------------------------------------------------------
@@ -133,6 +141,9 @@ class Router:
             self.states = states
             self.llama_up = llama_up
             self.online = online
+            for d in agents + sticks:
+                h = d["host"]
+                self.misses[h] = 0 if h in states or h in llama_up else self.misses.get(h, 0) + 1
             for d in self.devices:
                 if self._is_online(d):
                     self.last_seen[d["host"]] = now
@@ -141,26 +152,69 @@ class Router:
         return d["host"] in self.states or d["host"] in self.llama_up or self.online.get(d.get("tailnet", d["host"]).lower(), False)
 
     def devices_view(self):
+        now = time.time()
         with self.lock:
             out = []
             for d in self.devices:
                 s = self.states.get(d["host"]) or {}
+                fresh = now - s.get("fetched", 0) <= STALE_SEC
                 seen = self.last_seen.get(d["host"])
                 out.append({
                     "host": d["host"], "kind": d["kind"], "online": self._is_online(d),
-                    "state": s.get("state"), "job": s.get("job"), "job_allowed": s.get("job_allowed"), "models": s.get("models"),
+                    "state": s.get("state"), "job": s.get("job"), "job_allowed": s.get("job_allowed"),
+                    "models": d.get("models") if d.get("llama") else s.get("models"),
+                    "ready": d["host"] in self.llama_up or bool(fresh and s.get("job_allowed")),  # gets work right now
                     "last_seen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seen)) if seen else None,
                 })
             return out
 
     # --- forwarding ----------------------------------------------------------------------------
-    def release(self, host):
-        """The request on host is done (answered or failed)."""
+    def release(self, host, fallback=False):
+        """The request on host is done (answered or failed); fallback: it held a LAB_FALLBACK_MAX slot."""
+        if fallback:
+            self.fallback.release()
         with self.lock:
             self.inflight[host] = max(0, self.inflight.get(host, 0) - 1)
 
+    def _relay(self, host, base, method, path, body, headers=None):
+        """Response from a PC. A PC that loses power never resets the connection, so while waiting for the headers
+        this watches the polls and raises ConnectionError once the host is gone. Errors as in RELAY_ERRORS."""
+        u = urllib.parse.urlsplit(base)
+        headers = {**(headers or {}), "Connection": "close"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        deadline = time.monotonic() + RELAY_TIMEOUT
+        conn = http.client.HTTPConnection(u.netloc, timeout=SEND_TIMEOUT)
+        try:
+            conn.request(method, u.path.rstrip("/") + path, body=body, headers=headers)
+            sock = conn.sock
+            while not select.select([sock], [], [], 1)[0]:
+                with self.lock:
+                    gone = self.misses.get(host, 0) >= GONE_MISSES
+                if gone:
+                    raise ConnectionError(f"{host} is gone")
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"{host} did not answer")
+            up = conn.getresponse()
+            if up.status >= 300:  # like urlopen's HTTPError
+                up.close()
+                raise http.client.HTTPException(f"{host}: HTTP {up.status}")
+            sock.settimeout(RELAY_TIMEOUT)
+            # As urlopen does: the response keeps the socket open for itself, so closing it ends the connection
+            # even when the server wanted keep-alive.
+            sock.close()
+            conn.sock = None
+        except BaseException:
+            conn.close()
+            raise
+        up.bnet_host = host
+        up.bnet_fallback = False
+        return up
+
     def open_upstream(self, method, path, body):
         """Response from the first worker that takes the request, else from the lab Ollama."""
+        deadline = time.monotonic() + RELAY_TIMEOUT
+        fallback = False  # a PC was tried and failed
         order = [d["host"] for d in self.devices if d.get("agent")] if path in WORK_PATHS else []
         by_host = {d["host"]: d for d in self.devices}
         try:
@@ -168,21 +222,21 @@ class Router:
         except (ValueError, AttributeError):
             model = None
         if path.startswith("/v1/"):
-            with self.lock:
-                up = [d for d in self.devices if d["host"] in self.llama_up]
-            for d in up:
-                if model and _model_key(model) not in {_model_key(m) for m in d.get("models") or []}:
-                    continue
-                req = urllib.request.Request(d["llama"].rstrip("/") + path, method=method, data=body)
-                if body is not None:
-                    req.add_header("Content-Type", "application/json")
+            sticks = [d for d in self.devices if d.get("llama") and
+                      (not model or _model_key(model) in {_model_key(m) for m in d.get("models") or []})]
+            while True:
+                with self.lock:
+                    up = [d for d in sticks if d["host"] in self.llama_up]
+                    if not up:
+                        break
+                    d = min(up, key=lambda d: self.inflight.get(d["host"], 0))  # ties: config order
+                    self.inflight[d["host"]] = self.inflight.get(d["host"], 0) + 1
+                sticks.remove(d)
                 try:
-                    up = urllib.request.urlopen(req, timeout=1800)
-                    up.bnet_host = d["host"]
-                    up.bnet_counted = False  # a stick, not in the PC/lab spread
-                    return up
-                except RELAY_ERRORS:
-                    pass  # gone mid-request or refused: the lab answers instead
+                    return self._relay(d["host"], d["llama"], method, path, body)
+                except RELAY_ERRORS + (ValueError,):  # ValueError: a path http.client cannot send
+                    self.release(d["host"])  # gone mid-request or refused: the next stick, a PC or the lab answers
+                    fallback = True
         tried = set()
         while True:
             with self.lock:
@@ -196,24 +250,27 @@ class Router:
             try:
                 # The agent answers only once its Ollama listens (up to 20 s on albert), far longer than a /state poll.
                 self._agent(d, "POST", "/job/start", b'{"kind":"ollama"}', timeout=JOB_START_TIMEOUT).close()
-                up = self._agent(d, method, "/ollama" + path, body, timeout=1800)
-                up.bnet_host = host
-                return up
+                return self._relay(host, d["agent"], method, "/ollama" + path, body,
+                                   {"Authorization": f"Bearer {self.agent_tokens[host]}"})
             except RELAY_ERRORS:
                 # Refused (409), not ready or killed by the user returning (502), model gone (404), bad token:
-                # whatever went wrong on this PC, the next PC or the lab answers instead. HTTPError is a URLError.
+                # whatever went wrong on this PC, the next PC or the lab answers instead.
                 self.release(host)
+                fallback = True
         req = urllib.request.Request(self.lab_ollama + path, method=method, data=body)
         if body is not None:
             req.add_header("Content-Type", "application/json")
+        if fallback and not self.fallback.acquire(timeout=max(0, deadline - time.monotonic())):
+            raise TimeoutError("the lab is busy with other requests from a failed PC")
         with self.lock:
             self.inflight[LAB] = self.inflight.get(LAB, 0) + 1
         try:
             up = urllib.request.urlopen(req, timeout=1800)
         except BaseException:
-            self.release(LAB)
+            self.release(LAB, fallback)
             raise
         up.bnet_host = LAB
+        up.bnet_fallback = fallback
         return up
 
     def handler(self):
@@ -253,9 +310,9 @@ class Router:
                         model = json.loads(body or b"{}").get("model")
                     except (ValueError, AttributeError):
                         model = None
-                    print(f"{self.command} {self.path} model={model} -> {up.bnet_host}", flush=True)  # journal: who did the work
                     try:
                         with up:
+                            print(f"{self.command} {self.path} model={model} -> {up.bnet_host}", flush=True)  # journal: who did the work
                             self.send_response(up.status)
                             self.send_header("Content-Type", up.headers.get("Content-Type", "application/json"))
                             self.send_header("X-Bnet-Host", up.bnet_host)  # which machine did the work
@@ -264,8 +321,7 @@ class Router:
                                 self.wfile.write(chunk)
                                 self.wfile.flush()
                     finally:
-                        if getattr(up, "bnet_counted", True):
-                            router.release(up.bnet_host)
+                        router.release(up.bnet_host, up.bnet_fallback)
                     return
                 return self._json(404, {"error": "not found"})
 
