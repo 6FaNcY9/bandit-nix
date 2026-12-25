@@ -24,6 +24,7 @@ if [[ $1 == instances ]]; then echo '[{"instance":"i1"}]'; else echo "hyprctl $*
 EOF2
 stub systemctl <<'EOF2'
 #!/usr/bin/env bash
+if [[ $* == *try-restart* ]]; then echo "systemctl $*" >>"$T/log"; exit "${KEYCHRON:-0}"; fi
 echo "${UMBAU:-active}"
 EOF2
 # the build sandbox may itself sit in a service: run what follows "--"
@@ -76,6 +77,9 @@ no farbe papier 2>"$t/err"; grep -q 'keine Farben' "$t/err"
 # fresh base: Gruvbox, nothing extra activated
 basis a; umbau a
 [[ $(wechsel) == 0 && ! -e $s/wahl ]]; jetzt a
+# reloading Hyprland may switch the laptop keyboard on again: its service decides anew, afterwards; a failure stops nothing
+[[ $(grep -E '^(hyprctl|systemctl)' "$t/log") == $'hyprctl -i i1 reload config-only\nsystemctl --user try-restart keychron-laptop-kbd.service' ]]
+KEYCHRON=1 umbau a
 [[ $(farbe) == $'● Gruvbox (aktiv)\n○ Dracula\n○ Catppuccin\n○ Bernstein\n○ Nachtblau\n○ Papier' ]]
 
 # switch without a terminal and without input: exit 0, driver version 1, live reload, state written
@@ -83,7 +87,7 @@ basis a; umbau a
 [[ $out == "Farbe ist jetzt Papier."* && $out == *"Neu starten"* ]]
 grep -qx 'aktiviert a-papier --driver-version 1' "$t/log"; [[ $(wechsel) == 1 && $(cat "$s/wahl") == papier ]]; jetzt a-papier
 grep -qx 'hyprctl -i i1 reload config-only' "$t/log"; grep -qx "tmux source-file $HOME/.config/tmux/tmux.conf" "$t/log"
-no grep -qE 'kill|restart' "$t/log"
+no grep -qE 'kill|restart' <(grep -vx 'systemctl --user try-restart keychron-laptop-kbd.service' "$t/log")
 [[ $(farbe) == *'● Papier (aktiv)' ]]
 
 # rebuild or boot: exactly one extra activation, from the new base

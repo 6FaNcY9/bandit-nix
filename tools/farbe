@@ -91,6 +91,8 @@ nachladen() {
   for i in $(timeout 5 hyprctl instances -j 2>/dev/null | jq -r '.[].instance' 2>/dev/null || true); do
     timeout 5 hyprctl -i "$i" reload config-only >/dev/null 2>&1 || true
   done
+  # the reload may switch on the laptop keyboard that this service turned off (keychron-laptop-kbd.nix)
+  timeout 5 systemctl --user try-restart keychron-laptop-kbd.service >/dev/null 2>&1 || true
   local -x TMUX_TMPDIR=${TMUX_TMPDIR:-$XDG_RUNTIME_DIR}
   if timeout 5 tmux has-session 2>/dev/null; then
     timeout 5 tmux source-file "${XDG_CONFIG_HOME:-$HOME/.config}/tmux/tmux.conf" >/dev/null 2>&1 || true
