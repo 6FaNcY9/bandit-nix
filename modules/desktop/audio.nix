@@ -204,7 +204,12 @@
     };
   };
 in {
-  security.rtkit.enable = true;
+  security.rtkit = {
+    enable = true;
+    # PipeWire takes its RLIMIT_RTTIME from here. With the default of 200 ms the kernel may kill it when the laptop is
+    # under heavy load (SIGKILL on 2026-12-16, 23 and 25). A thread that really hangs is still stopped after 2 s.
+    args = ["--rttime-usec-max=2000000"];
+  };
 
   services.pipewire = {
     enable = true;
