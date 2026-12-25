@@ -562,8 +562,8 @@ function seitWort(seit, jetzt) {
 function sitzungsZeile(id, s, jetzt, verborgen) {
     const kopf = s.art === "head";
     return zeile(id, verborgen ? "Sitzung" : fremdText(s.name, 80) || "ohne Namen", s.zustand + seitWort(s.seit, jetzt),
-        // `arbeit head` also starts one that is not there or was closed
-        [{wort: "Hin", tat: kopf && s.zustand === "zu" ? ["befehl", "head"] : ["hin", sitzungsZiel(s)]}], {
+        // `arbeit head` also starts one that is not there or was closed, whatever the list knows
+        [{wort: "Hin", tat: kopf ? ["befehl", "head"] : ["hin", sitzungsZiel(s)]}], {
             punkt: ruft(s) ? rufZeichen(s) : s.zustand === "arbeitet" ? "punkt" : "ring",
             unten: verborgen ? "" : fremdText((s.zustand === "fragt" && s.frage) || s.schritt || s.auftrag || "", 200)
         });

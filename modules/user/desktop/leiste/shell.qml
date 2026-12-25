@@ -19,6 +19,12 @@ ShellRoot {
     }
 
     LazyLoader {
+        active: Daten.hinweis !== ""
+
+        Hinweis {}
+    }
+
+    LazyLoader {
         active: Konfig.meldungen && Meldungen.zeigen
 
         MeldungsFenster {}

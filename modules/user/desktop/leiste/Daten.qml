@@ -121,9 +121,43 @@ Singleton {
         const fenster = ToplevelManager.activeToplevel;
         const s = Logik.naechsteSitzung(sitzungen, Logik.istTerminal(fenster?.appId ?? "") ? fenster.title : "");
         if (s)
-            Quickshell.execDetached(Konfig.befehle.hin.concat(Logik.sitzungsZiel(s)));
+            springen(Konfig.befehle.hin.concat(Logik.sitzungsZiel(s)));
         else
-            Quickshell.execDetached(Konfig.befehle.hinweis.concat(sitzungenDa ? "Keine Sitzung wartet." : "Die Sitzungen sind noch nicht gelesen."));
+            sagen(sitzungenDa ? "Keine Sitzung wartet." : "Die Sitzungen sind noch nicht gelesen.");
+    }
+
+    // The bar's own short answer to a key or a click (Hinweis.qml), for three seconds. Not a notification: it shows under "Nicht
+    // stören" too, and no other program can send one. Only fixed words without a name, so stream mode has nothing to hide.
+    property string hinweis: ""
+    property ShellScreen hinweisSchirm: null
+    function sagen(text: string): void {
+        hinweisSchirm = schirmJetzt();
+        hinweis = text;
+        hinweisEnde.restart();
+    }
+    Timer {
+        id: hinweisEnde
+        interval: 3000
+        onTriggered: daten.hinweis = ""
+    }
+
+    // a jump to a session; one that fails says so
+    function springen(befehl: var): void {
+        sprung.createObject(daten, {command: befehl}).running = true; // qmllint disable missing-property
+    }
+    Component {
+        id: sprung
+        Process {
+            id: einer
+            property int ergebnis: -1 // stays when it could not even start
+            function ende(): void {
+                if (ergebnis !== 0)
+                    daten.sagen("Sprung ging nicht.");
+                destroy();
+            }
+            onExited: code => ergebnis = code
+            onRunningChanged: if (!running) Qt.callLater(ende)
+        }
     }
 
     // Reads the flags of stream mode now: a notification or a session must not show its text because the watcher is late.
@@ -149,14 +183,17 @@ Singleton {
         case "hell":
             lichtSetzen(Logik.schritt(licht, wert, 5, 100));
             break;
-        case "befehl": // closed first: a lock screen or a new window must not start under the menu
-            menueOffen = false;
-            Quickshell.execDetached(Konfig.befehle[wert]);
-            break;
+        case "befehl":
         case "hin":
-            if (menueOffen) // a held key or a double click jumps once
-                Quickshell.execDetached(Konfig.befehle.hin.concat(wert));
-            menueOffen = false;
+            if (!menueOffen) // a held key or a double click runs it once
+                break;
+            menueOffen = false; // first: a lock screen or a new window must not start under the menu
+            if (was === "hin")
+                springen(Konfig.befehle.hin.concat(wert));
+            else if (wert === "head")
+                springen(Konfig.befehle.head);
+            else
+                Quickshell.execDetached(Konfig.befehle[wert]);
             break;
         case "ruhe":
             Quickshell.execDetached(Konfig.befehle[wert ? "ruheAn" : "ruheAus"]);
@@ -268,7 +305,10 @@ Singleton {
                 Hyprland.workspaces.values.find(w => w.id === a)?.activate();
             break;
         case "befehl":
-            Quickshell.execDetached(Konfig.befehle[a].concat(b ?? []));
+            if (a === "hin")
+                springen(Konfig.befehle.hin.concat(b));
+            else
+                Quickshell.execDetached(Konfig.befehle[a].concat(b ?? []));
             break;
         case "kopieren":
             kopieren(a);

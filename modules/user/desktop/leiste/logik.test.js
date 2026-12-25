@@ -590,7 +590,9 @@ test("sessions: without any, HEAD can still be started", () => {
     const taten = s => L.menueTaste(L.menueBei(1, {...alles, bereiche: L.bereiche(mitSitzungen(s), 0, 0)}), "0", {...alles, bereiche: L.bereiche(mitSitzungen(s), 1, 0)}).tat;
     assert.deepEqual(taten([]), ["befehl", "head"]);
     assert.deepEqual(taten([reihe("HEAD", "zu", 5)]), ["befehl", "head"]); // Claude was closed: hin would show an empty shell
-    assert.deepEqual(taten([reihe("HEAD", "arbeitet", 5)]), ["hin", "HEAD"]);
+    assert.deepEqual(taten([reihe("HEAD", "arbeitet", 5)]), ["befehl", "head"]); // it can end between the last reading and the key
+    assert.deepEqual(taten(null), ["befehl", "head"]); // never read
+    assert.deepEqual(drueck("enter", mitSitzungen(null), L.menueBei(1, {...alles, bereiche: L.bereiche(mitSitzungen(null), 0, 0)})).taten, ["befehl head"]);
     assert.deepEqual(offen(1, mitSitzungen(null)).zeilen.map(z => [z.text, z.zustand, z.unten]), [["HEAD", "", ""]]); // nothing is claimed before the answer
 });
 
@@ -599,8 +601,8 @@ test("sessions: digits jump while the list has the focus, elsewhere they open se
     const auf = L.menueBei(1, {...alles, bereiche: L.bereiche(d, 0, 0)}); // Super+C
     assert.deepEqual([auf.zeile, auf.offen], ["b1:head", 1]);
     const drin = tasten => drueck(tasten, d, auf);
-    assert.deepEqual(drin("0").taten, ["hin HEAD"]);
-    assert.deepEqual(drin("enter").taten, ["hin HEAD"]);
+    assert.deepEqual(drin("0").taten, ["befehl head"]);
+    assert.deepEqual(drin("enter").taten, ["befehl head"]);
     assert.deepEqual(["1", "2", "6"].map(n => drin(n).taten[0]), ["hin wiki", "hin laden/kasse", "hin s-labor"]); // one that arbeit did not start: by its sid
     assert.deepEqual(drin("7"), {zeile: "b1:head", offen: 1, seite: 0, taten: []}); // no such line: no other section opens
     assert.deepEqual(drin("runter runter enter").taten, ["hin laden/kasse"]);

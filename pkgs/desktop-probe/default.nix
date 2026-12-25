@@ -55,12 +55,11 @@
     schriftPt = 16;
     rund = 4;
     meldungen = true;
-    # every command is the logging stand-in of the script itself, only the VPN watcher (NetworkManager is mocked), do not disturb and the short hint are real
+    # every command is the logging stand-in of the script itself, only the VPN watcher (NetworkManager is mocked) and do not disturb are real
     befehle =
       {
         vpnWaechter = ["bash" "${../../tools/leiste-vpn.sh}"];
         ruheAn = ["bash" "${../../tools/leiste-ruhe.sh}" "an"];
-        hinweis = ["notify-send" "--transient" "--expire-time=3000" "--app-name=Sitzungen"];
         ruheAus = ["bash" "${../../tools/leiste-ruhe.sh}" "aus"];
       }
       // lib.genAttrs [
