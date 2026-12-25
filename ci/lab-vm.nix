@@ -149,6 +149,8 @@ in
       peer.wait_for_unit("peer-httpd.service")
       peer_ip = peer.wait_until_succeeds("ip -4 -o addr | grep -o '192\\.168\\.1\\.[0-9]*' | head -1").strip()
       lab.succeed(f"podman exec canary2 wget -qO- http://{peer_ip}/ | grep peer")
+      # The same request is logged (mangle/ctr-out).
+      lab.wait_until_succeeds("journalctl -k | grep 'ctr-out '", timeout=60)
 
       # Real service: the monitoring pod needs no secret except Grafana (not asserted).
       lab.wait_for_unit("monitoring-pod.service")
