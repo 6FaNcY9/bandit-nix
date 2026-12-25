@@ -236,6 +236,12 @@
         | sort -r | tail -n +3 | xargs -r -d '\n' rm -rf -- || true
       echo "Vaultwarden snapshot: $dir"
     }
+    # For Grafana: when a run last ended with main running and healthy. A selected but not yet booted
+    # system writes nothing on purpose.
+    mark_ok() {
+      local f=/var/lib/node-exporter-textfile/lab_update.prom
+      printf 'lab_update_last_ok_timestamp_seconds %s\n' "$(date +%s)" >"$f.tmp" && mv "$f.tmp" "$f"
+    }
 
     if [[ "$mode" == spec ]]; then
       if ! spec="$(vw_spec "$(readlink -f "''${2:-/run/current-system}")")"; then
@@ -336,6 +342,7 @@
     export GNUPGHOME
     GNUPGHOME="$(${pkgs.coreutils}/bin/mktemp -d)"
     rollback_needed=0
+    rollback_failed=0
     cleanup() {
       status=$?
       trap - EXIT
@@ -343,14 +350,20 @@
       if [[ "$rollback_needed" == 1 ]]; then
         echo "Restoring previous boot profile and running configuration" >&2
         if ! ${pkgs.nix}/bin/nix-env --profile /nix/var/nix/profiles/system --set "$previous_profile"; then
+          rollback_failed=1
           echo "ERROR: could not restore the system profile" >&2
         fi
         if ! "$previous_profile/bin/switch-to-configuration" boot; then
+          rollback_failed=1
           echo "ERROR: could not restore the boot configuration" >&2
         fi
         if ! "$current_system/bin/switch-to-configuration" test; then
+          rollback_failed=1
           echo "ERROR: could not restore the running configuration" >&2
         fi
+        # The lab may be half switched: push it at once (monitoring/notify.nix), not only through the alert.
+        [[ "$rollback_failed" == 0 ]] \
+          || ${pkgs.systemd}/bin/systemctl start --no-block "notify-failure@lab-update-rollback.service" || true
         # Neither line may end the cleanup early.
         install -d -m 0755 "$(dirname "$failed_marker")" || true
         echo "$after" >"$failed_marker" || true
@@ -497,6 +510,7 @@
     rollback_needed=0
     rm -f "$failed_marker" || true
     rm -f "$approval" || true
+    mark_ok || true
     echo "bandit-lab activated and recorded at $after"
   '';
 

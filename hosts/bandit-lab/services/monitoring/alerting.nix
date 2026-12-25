@@ -318,6 +318,19 @@
         noData = "OK";
         window = 5400;
       }}
+      ${rule {
+        uid = "bandit-lab-update-stale";
+        title = "Lab update not completed for 3 hours";
+        # 90 minutes old (threshold) and that for 90 minutes: 3 hours in all. "for" is longer than one hourly
+        # run, because the value first exists after the updater that writes it has run once.
+        for = "90m";
+        severity = "critical";
+        summary = "main has not been fully deployed for 3 hours (failing, timer stopped or reboot pending)";
+        expr = ''time() - lab_update_last_ok_timestamp_seconds'';
+        op = "gt";
+        threshold = 5400;
+        noData = "Alerting";
+      }}
       ${pkgs.lib.optionalString mc (rule {
         uid = "bandit-lab-minecraft-down";
         title = "Minecraft or bot hub not active";

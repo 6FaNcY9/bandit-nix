@@ -161,7 +161,7 @@ def scenario(source, failure="", already_active=False, history="fresh",
              args=("apply",), expect="ok", env=None, failed_before=False,
              new_kernel=False, boot_selected=False, locked=False,
              vault="", data="ok", approved=None, folder=False, seeded=False, message="",
-             candidate_only=False):
+             candidate_only=False, textfile=True):
     """history: how the deployed checkout relates to the remote tip.
     fresh      no checkout yet (the updater clones)
     ff         remote is one commit ahead of the checkout
@@ -177,6 +177,7 @@ def scenario(source, failure="", already_active=False, history="fresh",
     approved: the commit in the approval file, `tip` or `other`
     folder: the new commit changes a file in the Vaultwarden module
     seeded: older snapshots, unfinished ones and a folder of the owner exist
+    textfile: the directory for the node-exporter value exists
     args: TIP is replaced by the remote tip, OLD by the running system
     failed_before: the remote tip is marked as a rolled-back candidate
     new_kernel: the candidate has other kernel modules than the booted system
@@ -293,6 +294,14 @@ exec {real_sqlite.group()} "$@"
 if [[ "$FAILURE" == profile && "$4" == "$FIXTURE/candidate" ]]; then exit 1; fi
 ln -sfn "$4" "$2"
 ''')
+        # The push goes out before the marker is written.
+        executable(commands / "systemctl", '''
+[[ ! -e "$FIXTURE/state/failed-candidate" ]] || exit 1
+echo "systemctl $*" >> "$FIXTURE/actions"
+''')
+        metric = root / "textfile/lab_update.prom"
+        if textfile:
+            metric.parent.mkdir()
         script = source
         for original, replacement in {
             "/etc/nixos/bandit-nix": str(checkout),
@@ -305,6 +314,7 @@ ln -sfn "$4" "$2"
             "store_dir=/nix/store": f"store_dir={root}/store",
             "/srv/containers/vaultwarden/data": str(root / "vault/data"),
             "/var/backup/vaultwarden-vor-update": str(snapshots),
+            "/var/lib/node-exporter-textfile": str(metric.parent),
             # An empty system path would read the running /etc: here a readable one, equal to the old system.
             '"$s/etc': f'"${{s:-{old}}}/etc',
             '"$1"/etc/tmpfiles.d': f'"${{1:-{old}}}"/etc/tmpfiles.d',
@@ -313,7 +323,7 @@ ln -sfn "$4" "$2"
             # redirect, instead of silently testing against real system paths.
             assert original in script, f"updater no longer references {original}"
             script = script.replace(original, replacement)
-        for command in ("git", "gpg", "nix-env", "nix", "sqlite3", "rsync"):
+        for command in ("git", "gpg", "nix-env", "nix", "sqlite3", "rsync", "systemctl"):
             script, count = re.subn(r"/nix/store/[^/\s]+/bin/" + command + r"(?=[\s\"])",
                                     str(commands / command), script)
             assert count >= 1, f"updater no longer invokes {command} via a store path"
@@ -454,6 +464,13 @@ ln -sfn "$4" "$2"
                 rows = sqlite3.connect(copy / "db.sqlite3").execute("SELECT name FROM users").fetchall()
                 assert rows == [("test",)], detail
             assert not marker.exists() and not approval.exists(), detail
+        # The value is written by complete runs only, the push goes out for a failed rollback only.
+        assert metric.exists() == (expect == "ok" and not failure and textfile), detail
+        if metric.exists():
+            assert re.fullmatch(r"lab_update_last_ok_timestamp_seconds \d+\n", metric.read_text()), detail
+            assert list(metric.parent.iterdir()) == [metric], detail
+        pushed = "systemctl start --no-block notify-failure@lab-update-rollback.service\n" in actions
+        assert pushed == (expect == "rollback-failed"), detail
         if seeded:
             assert (snapshots / "lauf/mine").is_dir(), detail
             assert not list(snapshots.glob("*/*.partial")), detail
@@ -505,6 +522,8 @@ scenario(source, history="ff", new_kernel=True, boot_selected=True, expect="rebo
 scenario(source, history="ff", locked=True, expect="locked")
 # A rollback that fails itself is reported, and the candidate is still marked.
 scenario(source, failure="rollback", history="ff", expect="rollback-failed")
+# A value that cannot be written does not fail a finished deployment.
+scenario(source, history="ff", textfile=False)
 
 # The Vaultwarden gate. No approval for a rebuilt store path, an ordinary package update or a
 # tmpfiles rule elsewhere ...
