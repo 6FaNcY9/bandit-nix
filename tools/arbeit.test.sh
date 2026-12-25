@@ -541,10 +541,10 @@ cat >"$t/bin/dialog" <<'FAKE'
 sid=$1 art=$2 q=${3:-[]} d=$FEED/${TMUX_PANE#%}
 mkdir -p "$d"; rm -f "$d"/*
 ps=$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$$/stat")
-melde() { jq -n --argjson pid $$ --arg ps "$ps" --arg cwd "$PWD" --arg sid "$sid" --arg st "$1" '{pid: $pid, procStart: $ps, sessionId: $sid, cwd: $cwd, kind: "interactive", entrypoint: "cli", status: $st}' >"$ARBEIT_SESSIONS/$$.tmp"; mv "$ARBEIT_SESSIONS/$$.tmp" "$ARBEIT_SESSIONS/$$.json"; }
+melde() { jq -n --argjson pid $$ --arg ps "$ps" --arg cwd "$PWD" --arg sid "$sid" --arg st "$1" '{pid: $pid, procStart: $ps, sessionId: $sid, cwd: $cwd, kind: "interactive", entrypoint: "cli", status: $st, statusUpdatedAt: (now * 1000 | floor)}' >"$ARBEIT_SESSIONS/$$.tmp"; mv "$ARBEIT_SESSIONS/$$.tmp" "$ARBEIT_SESSIONS/$$.json"; }
 ende() { # stopped at once, Claude puts the prompt back into its input line
   local r=""; [[ $1 != ESC ]] || r="Bau etwas"
-  clear; printf '❯\302\240%s\n' "$r"; printf '%s\n' "$1" >"$d/antwort"; melde idle
+  clear; printf '❯\302\240%s\n' "$r"; printf '%s\n' "$1" >"$d/antwort"; melde "${ENDE:-idle}"
   while IFS= read -rsn1 k; do [[ $k != $'\025' ]] || { clear; printf '❯\302\240\n'; }; done
 }
 n=$(jq length <<<"$q") i=0 feld="" text="" wahl=() z=1
@@ -603,9 +603,9 @@ Z=$(jq -cn --argjson a "$E" --argjson b "$M" '$a + $b')
 # zeige PANE CLAIM ART [QUESTIONS]: the dialog opens in PANE, and the claim has what the hook notes
 zeige() {
   local tool="" x=${4:-[]}
-  neustart "$1" -- dialog "sid-$2" "$3" "$x"; warte "[[ -f $FEED/${1#%}/bild ]]"
+  neustart "$1" -e "ENDE=${ENDE:-idle}" -- dialog "sid-$2" "$3" "$x"; warte "[[ -f $FEED/${1#%}/bild ]]"
   case $3 in frage) tool=AskUserQuestion ;; plan) tool=ExitPlanMode ;; esac
-  jq --arg t "$tool" --arg s "sid-$2" --argjson q "$x" '.sid = $s | .zustand = (if $t == "" then "arbeitet" else "fragt" end) | if $t == "" then del(.dialog) else .dialog = {tool: $t, sid: $s, fragen: $q, plan: "Plan A"} end' \
+  jq --arg t "$tool" --arg s "sid-$2" --argjson q "$x" '.sid = $s | .zustand = (if $t == "" then "arbeitet" else "fragt" end) | if $t == "" then del(.dialog) else .dialog = {tool: $t, sid: $s, fragen: $q, plan: "Plan A", seit: (now | floor)} end' \
     "$t/state/sitzungen/$2.json" >"$t/c" && mv "$t/c" "$t/state/sitzungen/$2.json"
 }
 ergebnis() { warte "[[ -s $FEED/${1#%}/antwort ]]"; cat "$FEED/${1#%}/antwort"; }
@@ -650,12 +650,14 @@ zeige "$w" alpha frage "$Z"; h 'antwort alpha 1 2,3'; [[ $(ergebnis "$w") == "1 
 # plans
 zeige "$w" alpha plan; nein 'antwort alpha 1'; unberuehrt "$w"; h 'plan alpha ja'; [[ $(ergebnis "$w") == "plan 2" ]] || die "plan ja: $out"
 zeige "$w" alpha plan; h 'plan alpha "Nimm Blau"'; [[ $(ergebnis "$w") == "plan: [HEAD] Nimm Blau" ]] || die "plan back: $out"
+jq -e 'has("dialog") | not' "$t/state/sitzungen/alpha.json" >/dev/null || die "the note of a plan sent back stays"
 # a permission prompt is no question, also when an old one is still noted
 zeige "$w" alpha rechte; for x in 'antwort alpha 1' 'plan alpha ja' 'stopp alpha' 'zu alpha --ja'; do nein "$x"; done; unberuehrt "$w"
 for x in frage:AskUserQuestion:'antwort alpha 1' plan:ExitPlanMode:'plan alpha ja'; do
   jq --arg t "$(cut -d: -f2 <<<"$x")" --argjson q "$E" '.dialog = {tool: $t, sid: .sid, fragen: $q}' "$t/state/sitzungen/alpha.json" >"$t/c" && mv "$t/c" "$t/state/sitzungen/alpha.json"
   nein "${x##*:}"; unberuehrt "$w"
 done
+h 'lies alpha'; [[ $rc == 0 && $out == *"Do you want to proceed?"* && $out != *"OFFENER PLAN"* ]] || die "old plan above a permission prompt: $out"
 # another question on the screen than the noted one: nothing typed
 zeige "$w" alpha frage "$E"; jq '.dialog.fragen[0].options |= reverse' "$t/state/sitzungen/alpha.json" >"$t/c" && mv "$t/c" "$t/state/sitzungen/alpha.json"
 nein 'antwort alpha 2'; unberuehrt "$w"; grep -q 'ABGEBROCHEN antwort alpha: 2' "$t/state/protokoll" || die "abort not logged"
@@ -678,6 +680,8 @@ vino "bash $tool vollmacht alle 30m" j; [[ $(a vollmacht) == "Für alle Sitzunge
 zeige "$l" kunde frage "$E"; nein 'antwort kunde 1'; nein 'zu kunde --ja'; unberuehrt "$l"
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/h/src/sec/live/x"}}]}}' >"$ARBEIT_PROJECTS/p/sid-farbe.jsonl"
 nein 'antwort farbe 1'; rm "$ARBEIT_PROJECTS/p/sid-farbe.jsonl"
+# the pane number of an old claim belongs to another session now
+jq --arg p "$l" '.name = "alt" | .pane = $p | .start = 5' "$t/state/sitzungen/farbe.json" >"$t/state/sitzungen/alt.json"; zeige "$l" kunde arbeit; nein 'stopp alt'; unberuehrt "$l"; rm "$t/state/sitzungen/alt.json"
 vino "bash $tool vollmacht weg farbe"; nein 'antwort farbe 1'; [[ $(a vollmacht) == *beta-repo* ]] || die "weg took all"
 unberuehrt "$w"
 vino "bash $tool vollmacht farbe 1h" j; h 'antwort farbe 1'; [[ $(ergebnis "$w") == 1 ]] || die "given again: $out"
@@ -685,6 +689,7 @@ vino "bash $tool vollmacht farbe 1h" j; h 'antwort farbe 1'; [[ $(ergebnis "$w")
 zeige "$w" farbe arbeit; h 'stopp farbe'; [[ $rc == 0 && $(ergebnis "$w") == ESC && $(claim farbe zustand) == wartet ]] || die "stopp: $out"
 tmux -u capture-pane -p -t "$w" | gq "Bau etwas" && die "the old prompt is left in the input line"
 nein 'stopp farbe'
+ENDE=shell zeige "$w" farbe arbeit; h 'stopp farbe'; [[ $rc == 0 && $(claim farbe zustand) == wartet ]] || die "stopp with a command in the background: $out"
 im "$b" true; setz beta-repo zustand fertig sid sid-beta; jq '.status = "idle" | .sessionId = "sid-beta"' "$ARBEIT_SESSIONS/$(tmux display -p -t "$b" '#{pane_pid}').json" >"$t/c" && cp "$t/c" "$ARBEIT_SESSIONS/$(tmux display -p -t "$b" '#{pane_pid}').json"
 h 'sag beta-repo "Noch etwas"'; [[ $out == "Getippt in beta-repo." ]] || die "sag after fertig: $out"
 vino "bash $tool vollmacht weg"; [[ $(a vollmacht) == "Keine Sitzung"* ]] || die "weg: $(a vollmacht)"
@@ -699,6 +704,17 @@ zeige "$w" farbe arbeit; setz farbe zustand fragt; [[ $(zustand farbe) == arbeit
 zeige "$w" farbe rechte; setz farbe zustand arbeitet; [[ $(zustand farbe) == fragt ]] || die "open prompt: $(a liste)"
 tmux send-keys -t "$w" 1; ergebnis "$w" >/dev/null; [[ $(zustand farbe) == wartet ]] || die "idle: $(a liste)"
 setz farbe zustand fertig; [[ $(zustand farbe) == fertig ]] || die "fertig stays: $(a liste)"
+# wache: the time is Claude's, so the hook that comes later is no second news; a session that touched sec/live tells no result
+export ARBEIT_TAKT=0.2; for x in "$t"/state/sitzungen/*.json; do jq '.von = "x"' "$x" >"$t/c" && mv "$t/c" "$x"; done
+zeige "$w" farbe rechte; setz farbe von HEAD zustand arbeitet zustand_seit 5; x=$ARBEIT_SESSIONS/$(tmux display -p -t "$w" '#{pane_pid}').json
+rc=0; TMUX_PANE=$k timeout 2 bash "$tool" wache >"$t/w" || rc=$?; [[ $rc == 124 && ! -s $t/w ]] || die "wache before 10 s: $(<"$t/w")"
+jq '.statusUpdatedAt -= 20000' "$x" >"$t/c" && cp "$t/c" "$x"; h wache; [[ $out == "farbe: fragt" ]] || die "wache: $out"
+setz farbe zustand fragt zustand_seit "$(($(date +%s) - 11))"; rc=0; TMUX_PANE=$k timeout 2 bash "$tool" wache >"$t/w" || rc=$?; [[ $rc == 124 && ! -s $t/w ]] || die "wache tells it twice: $(<"$t/w")"
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/h/src/sec/live/x"}}]}}' >"$ARBEIT_PROJECTS/p/sid-farbe.jsonl"
+jq '.status = "idle"' "$x" >"$t/c" && cp "$t/c" "$x"; setz farbe zustand fertig ergebnis "Kunde X" zustand_seit 6; h wache; [[ $out == "farbe: fertig" ]] || die "wache shows a locked result: $out"
+printf '#!%s\necho "$*" >>"$LOG.bm"\n' "$BASH" >"$t/bin/bm"; chmod +x "$t/bin/bm"; rm -f "$LOG.bm"; setz HEAD sid sid-head
+neustart "$w" claude; im "$w" 'bash "$ARBEIT_TOOL" fertig "Kunde X"'; [[ $rc == 0 && ! -e $LOG.bm ]] || die "fertig sends a locked result: $out"
+rm "$ARBEIT_PROJECTS/p/sid-farbe.jsonl"; im "$w" 'bash "$ARBEIT_TOOL" fertig "Alles da"'; [[ -s $LOG.bm ]] || die "fertig sends nothing"
 setz farbe zustand arbeitet start 5; tmux respawn-pane -k -t "$w" "echo ' Trust this folder?'; exec sleep 300"
 warte '[[ $(zustand farbe) == fragt ]]' # started again: the claim still has the sid from before
 

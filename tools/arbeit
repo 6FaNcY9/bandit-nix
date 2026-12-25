@@ -97,13 +97,14 @@ lebt() { # lebt PID PROCSTART: the same process still runs (pid reuse changes fi
   read -ra f <<<"$st"
   [[ ${f[19]:-} == "$2" ]]
 }
-# live interactive Claude sessions: pid<TAB>sessionId<TAB>cwd<TAB>status (busy, idle, waiting = a dialog is open; may be empty)
+# live interactive Claude sessions: pid<TAB>sessionId<TAB>cwd<TAB>status<TAB>since. Status: busy, idle, shell = idle with a
+# command in the background, waiting = a dialog is open; may be empty
 live_sessions() {
   local f pid ps sid cwd st
   for f in "$sessions"/*.json; do
     [[ -f $f ]] || continue
-    jq -r 'select(.kind == "interactive" and ((.entrypoint // "cli") | startswith("sdk") | not)) | [.pid, .procStart, .sessionId, .cwd, .status // ""] | @tsv' "$f" 2>/dev/null
-  done | while IFS=$'\t' read -r pid ps sid cwd st; do
+    jq -r 'select(.kind == "interactive" and ((.entrypoint // "cli") | startswith("sdk") | not)) | [.pid, .procStart, .sessionId, .cwd, .status // "", ((.statusUpdatedAt // 0) / 1000 | floor)] | @tsv' "$f" 2>/dev/null
+  done | while IFS=$'\t' read -r pid ps sid cwd st; do # st: both last fields
     lebt "$pid" "$ps" && printf '%s\t%s\t%s\t%s\n' "$pid" "$sid" "$cwd" "$st"
   done
   return 0
@@ -134,7 +135,7 @@ richtig() { # richtig STATE STATUS → the state as it is now. No hook runs afte
   case $2:$1 in
   waiting:*) echo fragt ;;
   busy:fragt | busy:wartet | busy:zu) echo arbeitet ;;
-  idle:fragt | idle:arbeitet | idle:zu) echo wartet ;;
+  idle:fragt | idle:arbeitet | idle:zu | shell:fragt | shell:arbeitet | shell:zu) echo wartet ;;
   *) echo "$1" ;;
   esac
 }
@@ -386,22 +387,28 @@ dauer() {
     echo "$((s / 86400)) T"
   fi
 }
-# zeilen: rank<TAB>name<TAB>zustand<TAB>seit<TAB>auftrag, sorted by need; moves stale claims to alt/
+# zeilen: rank<TAB>name<TAB>zustand<TAB>seit<TAB>auftrag<TAB>seit in seconds, sorted by need; moves stale claims to alt/
 zeilen() {
-  local live sids c f n z zs a sid o st r post kopfpane
+  local live sids c f n z zs a sid o st r post kopfpane frage
   live=$(live_sessions)
   sids=$(cut -f2 <<<"$live")
   for c in "$sitz"/*.json; do
     [[ -f $c ]] || continue
     # \x1f, not tab: read collapses empty tab fields (sid is empty until the hook runs)
-    IFS=$'\x1f' read -r n z zs sid o st < <(jq -r '[.name, .zustand, .zustand_seit, .sid, .ordner, .start] | map(tostring) | join("\u001f")' "$c" 2>/dev/null) || continue
+    IFS=$'\x1f' read -r n z zs sid o st frage < <(jq -r '[.name, .zustand, .zustand_seit, .sid, .ordner, .start, .dialog.seit // 0] | map(tostring) | join("\u001f")' "$c" 2>/dev/null) || continue
     f=${c%.json}
     if ! has "$(tname "$n")"; then
       f=$(verwaist "$f") || continue
       c=$f.json n=$(feld "$f" name)
     fi
     if [[ -n $sid ]] && grep -qxF -- "$sid" <<<"$sids"; then
-      z=$(richtig "$z" "$(awk -F'\t' -v s="$sid" '$2 == s {print $4; exit}' <<<"$live")")
+      IFS=$'\x1f' read -r r a < <(awk -F'\t' -v s="$sid" '$2 == s {print $4 "\x1f" $5; exit}' <<<"$live")
+      z=$(richtig "$z" "$r")
+      # its time, not the hook's: the hook comes seconds later or never, and wache would take that for news again
+      if [[ $r:$z =~ ^(waiting:fragt|(idle|shell):wartet)$ && $a =~ ^[1-9][0-9]*$ ]]; then
+        zs=$a
+        [[ $z != fragt ]] || ((frage <= zs)) || zs=$frage
+      fi
     else
       if [[ -n $sid && $z =~ ^(arbeitet|fragt|wartet)$ ]] && (($(now) - st > 60)); then z=zu; fi
       if vertrauensfrage "$f"; then z=fragt; fi
@@ -412,7 +419,7 @@ zeilen() {
     a=$(jq -r '.auftrag' "$c")
     a=${a//$'\n'/ }
     ((${#a} > 60)) && a=${a:0:59}…
-    printf '%s\t%s\t%s\t%s\t%s\n' "$r" "$n" "$z$post" "$(dauer "$zs")" "$a"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$r" "$n" "$z$post" "$(dauer "$zs")" "$a" "$zs"
   done | sort -t$'\t' -k1,1n -k2,2
   # wild: live interactive sessions that arbeit did not start
   local known pid cwd
@@ -540,7 +547,7 @@ sag() {
     echo "$name fragt, ob Claude dem Ordner vertrauen darf. Das beantwortet nur vino. Nichts getippt."
     return 0
   fi
-  if [[ $z == fertig ]] && unter_claude && [[ $v == HEAD && $(claude_status "$pane") == idle ]] && rest "$f" >/dev/null && ! gesperrt "$f" >/dev/null; then
+  if [[ $z == fertig ]] && unter_claude && [[ $v == HEAD && $(claude_status "$pane") =~ ^(idle|shell)$ ]] && rest "$f" >/dev/null && ! gesperrt "$f" >/dev/null; then
     z=wartet # vino's authority: a new task for a session that is done
   fi
   if [[ $z == wartet && $pane =~ ^%[0-9]+$ ]] && claude_im_pane "$pane"; then
@@ -553,7 +560,7 @@ sag() {
   fi
 }
 fertig() {
-  local satz=$1 f v o vs name
+  local satz=$1 f v vs name
   name=$(ich)
   [[ -n $name ]] || die "arbeit fertig geht nur in einer Sitzung, die arbeit kennt"
   f=$(datei "$name")
@@ -563,8 +570,8 @@ fertig() {
     flock -w 5 9 || die "Sperre seit 5 s belegt – nochmal versuchen"
     aendern "$f" --arg s "$satz" --argjson t "$(now)" '.zustand = "fertig" | .zustand_seit = $t | .ergebnis = $s'
   ) 9>"$state/lock"
-  v=$(feld "$f" von) o=$(feld "$f" ordner)
-  if [[ $v != vino && -f $(datei "$v").json ]] && ! lokal "$o"; then
+  v=$(feld "$f" von)
+  if [[ $v != vino && -f $(datei "$v").json ]] && ! gesperrt "$f" >/dev/null; then
     vs=$(feld "$(datei "$v")" sid)
     [[ -z $vs ]] || chat "$(geraet)-${vs:0:8}" "$name" "Fertig: $satz"
   fi
@@ -656,7 +663,7 @@ lies() { # lies NAME LINES: the last answers from the conversation file (Claude 
       else empty end' | schwaerzen | tr -d '\000-\010\013-\037\177' | tail -n "$n") || die "Lesen ging nicht (lib-egress.sh fehlt?)"
   printf '%s\n' "$out"
   if [[ $z == fragt ]]; then # an open dialog is not in the conversation file yet: the hook noted it, the rest is on the screen
-    jq -r '.dialog // {} | if .tool == "AskUserQuestion" then .fragen | to_entries[]
+    ! dialog "$(feld "$f" pane)" "$FRAGE|Would you like to proceed[?]" >/dev/null || jq -r '.dialog // {} | if .tool == "AskUserQuestion" then .fragen | to_entries[]
         | "OFFENE FRAGE \(.key + 1): \(.value.question)\(if .value.multi then " (mehrere möglich)" else "" end)",
           (.value.options | to_entries[] | "  \(.key + 1). \(.value.label): \(.value.description // "")")
       elif .tool == "ExitPlanMode" then "OFFENER PLAN:\n\(.plan)" else empty end' "$f.json" | schwaerzen | tr -d '\000-\010\013-\037\177'
@@ -698,15 +705,17 @@ eingriff() { # eingriff NAME WHAT → the claim. Only vino himself, or HEAD whil
     elif ! rest "$f" >/dev/null; then
       grund="keine Vollmacht für $1. Die gibt nur vino, in einer normalen Shell: arbeit vollmacht $1 2h"
     fi
-    if [[ -n $grund ]]; then
-      protokoll "ABGELEHNT $2"
-      die "$grund"
-    fi
+  fi
+  # an old claim may name a pane that another session has now
+  if [[ -z $grund && $(eintrag_von_pane "$(feld "$f" pane)") != "$f" ]]; then grund="das Fenster von $1 gehört nicht mehr zu dieser Sitzung"; fi
+  if [[ -n $grund ]]; then
+    protokoll "ABGELEHNT $2" immer
+    die "$grund"
   fi
   printf '%s' "$f"
 }
 abbruch() { # abbruch WHAT WHY: allowed, but the session does not show what it should
-  protokoll "ABGEBROCHEN $1 ($2)"
+  protokoll "ABGEBROCHEN $1 ($2)" immer
   die "$2"
 }
 eine_zeile() { printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '\000-\037\177'; }
@@ -749,10 +758,17 @@ wartebild() { # wartebild PANE MARKER TEXT: up to 3 s, until the dialog shows TE
   done
   return 1
 }
-weg_vom_dialog() { # PANE: up to 5 s, until Claude no longer waits for an answer
+weg_vom_dialog() { # CLAIM SINCE: up to 5 s, until Claude no longer waits for this answer. The note goes: no hook does it for a plan sent back
   local i
   for ((i = 0; i < 25; i++)); do
-    [[ $(claude_status "$1") == waiting ]] || return 0
+    if [[ $(claude_status "$(feld "$1" pane)") != waiting || $(jq -r '.dialog.seit // 0' "$1.json") != "$2" ]]; then
+      # shellcheck disable=SC2016 # jq program
+      (
+        flock -w 5 9 || exit 0
+        aendern "$1" --argjson s "$2" 'if .dialog.seit == $s then del(.dialog) else . end'
+      ) 9>"$state/lock"
+      return 0
+    fi
     sleep 0.2
   done
   return 1
@@ -766,13 +782,13 @@ schreiben() { # schreiben PANE MARKER NUMBER TEXT: open the free text line of a 
 }
 FRAGE='^[[:space:]]*Ask[[:space:]]'
 antwort() { # antwort NAME ANSWER…: one per question: 2, "1,3" where several are allowed, or own words
-  local name=$1 f was pane q n i k w anz s wer=vino worte=() sid
+  local name=$1 f was pane q n i k w anz s wer=vino worte=() sid seit
   shift
   was="antwort $name: $(eine_zeile "$*")"
   f=$(eingriff "$name" "$was")
   offen "$f" AskUserQuestion "$was"
   ! unter_claude || wer=$(ich)
-  pane=$(feld "$f" pane) sid=$(feld "$f" sid) q=$(jq -c '.dialog.fragen' "$f.json")
+  pane=$(feld "$f" pane) sid=$(feld "$f" sid) q=$(jq -c '.dialog.fragen' "$f.json") seit=$(jq '.dialog.seit // 0' "$f.json")
   n=$(jq length <<<"$q")
   (($# == n)) || die "$name stellt $n Fragen auf einmal: eine Antwort für jede, in ihrer Reihenfolge"
   # everything is checked before the first key
@@ -789,7 +805,7 @@ antwort() { # antwort NAME ANSWER…: one per question: 2, "1,3" where several a
       worte+=("[$wer] $w")
     fi
   done
-  protokoll "$was"
+  protokoll "$was" immer
   for ((i = 0; i < n; i++)); do
     w=${worte[i]} anz=$(jq ".[$i].options | length" <<<"$q")
     for ((k = 0; k < 15; k++)); do
@@ -824,21 +840,21 @@ antwort() { # antwort NAME ANSWER…: one per question: 2, "1,3" where several a
     wartebild "$pane" "$FRAGE" "❯ 1. Submit answers" >/dev/null || abbruch "$was" "die Übersicht zum Abschicken fehlt. Bitte vino fragen"
     tmux send-keys -t "$pane" 1
   fi
-  weg_vom_dialog "$pane" || abbruch "$was" "die Antwort ist getippt, aber die Sitzung wartet noch. Bitte nachsehen: arbeit lies $name"
+  weg_vom_dialog "$f" "$seit" || abbruch "$was" "die Antwort ist getippt, aber die Sitzung wartet noch. Bitte nachsehen: arbeit lies $name"
   # Claude takes a chosen number for the owner's: say who it was
   [[ $wer == vino ]] || chat "$(geraet)-${sid:0:8}" "$wer" "Die letzte Frage hat $wer mit vinos Vollmacht beantwortet, nicht vino selbst: $(eine_zeile "$*")"
   echo "Beantwortet: $name"
 }
 plan() { # plan NAME ja|CHANGE: release a finished plan (Claude still asks before each edit) or send it back
-  local name=$1 f was pane s k wer=vino t
+  local name=$1 f was pane s k wer=vino t seit
   was="plan $name: $(eine_zeile "$2")"
   f=$(eingriff "$name" "$was")
   offen "$f" ExitPlanMode "$was"
   ! unter_claude || wer=$(ich)
-  pane=$(feld "$f" pane)
+  pane=$(feld "$f" pane) seit=$(jq '.dialog.seit // 0' "$f.json")
   k='Would you like to proceed[?]'
   s=$(wartebild "$pane" "$k" "esc to cancel") || abbruch "$was" "der Schirm zeigt keinen Plan zum Freigeben. Bitte vino fragen"
-  protokoll "$was"
+  protokoll "$was" immer
   if [[ $2 =~ ^[jJ]a$ ]]; then
     [[ $s =~ ([1-9])\.\ Yes,\ manually\ approve\ edits ]] || abbruch "$was" "die Freigabe mit Rückfragen steht nicht zur Wahl. Bitte vino fragen"
     tmux send-keys -t "$pane" "${BASH_REMATCH[1]}"
@@ -848,7 +864,7 @@ plan() { # plan NAME ja|CHANGE: release a finished plan (Claude still asks befor
     [[ $s =~ ([1-9])\.\ Tell\ Claude\ what\ to\ change ]] || abbruch "$was" "das Feld für Änderungen fehlt. Bitte vino fragen"
     schreiben "$pane" "$k" "${BASH_REMATCH[1]}" "[$wer] $t" || abbruch "$was" "die Änderung ging nicht in das Feld. Bitte vino fragen"
   fi
-  weg_vom_dialog "$pane" || abbruch "$was" "getippt, aber die Sitzung wartet noch. Bitte nachsehen: arbeit lies $name"
+  weg_vom_dialog "$f" "$seit" || abbruch "$was" "getippt, aber die Sitzung wartet noch. Bitte nachsehen: arbeit lies $name"
   if [[ $2 =~ ^[jJ]a$ ]]; then echo "Plan freigegeben: $name (Claude fragt weiter vor Änderungen)"; else echo "Plan zurückgegeben: $name"; fi
 }
 eingabe() { # PANE → what stands in its input line
@@ -866,11 +882,11 @@ stopp() { # stopp NAME: Esc while Claude works. Never into a dialog: there it wo
   if [[ $(claude_status "$pane") != busy ]] || tmux capture-pane -p -t "$pane" | grep -F 'esc to cancel' >/dev/null; then
     abbruch "$was" "$name arbeitet gerade nicht, es gibt nichts anzuhalten"
   fi
-  protokoll "$was"
+  protokoll "$was" immer
   vorher=$(eingabe "$pane")
   tmux send-keys -t "$pane" Escape
   for ((i = 0; i < 25; i++)); do
-    [[ $(claude_status "$pane") != idle ]] || break
+    [[ ! $(claude_status "$pane") =~ ^(idle|shell)$ ]] || break
     sleep 0.2
   done
   ((i < 25)) || abbruch "$was" "Esc ist gedrückt, aber $name arbeitet noch. Bitte nachsehen: arbeit lies $name"
@@ -961,7 +977,7 @@ vollmacht() { # vollmacht [NAME|alle TIME | weg [NAME]]
 # as a background command: its end wakes HEAD, which starts it again. $state/wache-<caller> keeps pane, state and name
 # of every session, so nothing between two runs is lost. A state counts after 10 s: a turn that goes on at once is no news.
 wache() {
-  local wer datei_w claude rang n z p v zs erg o neu alt aus da
+  local wer datei_w claude rang n z p v zs erg neu alt aus da
   wer=$(ich)
   datei_w=$state/wache-$(tname "${wer:-vino}" | tr / _)
   claude=$(claude_pids | head -n1) || true
@@ -970,9 +986,9 @@ wache() {
   while [[ -z $claude ]] || kill -0 "$claude" 2>/dev/null; do # its Claude is gone: nobody to wake
     neu="" aus="" da=$'\n'
     alt=$(cat "$datei_w" 2>/dev/null) || alt=""
-    while IFS=$'\t' read -r rang n z _; do
+    while IFS=$'\t' read -r rang n z zs; do
       [[ $n != wild && $n != HEAD && $n != "$wer" ]] || continue
-      IFS=$'\x1f' read -r p v zs o erg < <(jq -r '[.pane, .von, .zustand_seit, .ordner, .ergebnis] | map(tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")' "$(datei "$n").json" 2>/dev/null) || continue
+      IFS=$'\x1f' read -r p v erg < <(jq -r '[.pane, .von, .ergebnis] | map(tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")' "$(datei "$n").json" 2>/dev/null) || continue
       [[ ${1:-} == alle || $v == "${wer:-vino}" ]] || continue
       z=${z% ✉} da+=$p$'\n'
       if [[ $rang != 4 ]] && ! cut -f1,2 <<<"$alt" | grep -xF -- "$p	$z $zs" >/dev/null; then # working is no news
@@ -980,11 +996,11 @@ wache() {
           neu+=$p$'\t?\t'$n$'\n'
           continue
         fi
-        if [[ $z != fertig ]] || lokal "$o"; then erg=""; fi
+        if [[ $z != fertig ]] || gesperrt "$(datei "$n")" >/dev/null; then erg=""; fi
         aus+="$n: $z${erg:+ ($erg)}"$'\n'
       fi
       neu+="$p	$z $zs	$n"$'\n'
-    done < <(zeilen)
+    done < <(zeilen | awk -F'\t' '{print $1 "\t" $2 "\t" $3 "\t" $6}')
     while IFS=$'\t' read -r p z n; do
       [[ -n $p && $da != *$'\n'"$p"$'\n'* ]] || continue
       if jq -r '.pane' "$sitz"/*.json 2>/dev/null | grep -xF -- "$p" >/dev/null; then # not in the list right now, but there
