@@ -111,7 +111,7 @@ calls() { awk '/^--call$/{if (c) print c; c=""; next} {c = c (c ? " " : "") $0} 
 cat >"$t/bin/fzf" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"$LOG.fzf-args"
-cat >"$LOG.fzf"
+sed 's/\x1b\[[0-9;]*m//g' >"$LOG.fzf" # as --ansi does
 [[ -n ${PICK:-} ]] || exit 130
 grep -m1 "^$PICK"$'\t' "$LOG.fzf"
 FAKE
@@ -427,6 +427,12 @@ for p in alpha plain; do setz "$p" von HEAD; done
 setz my.proj von alpha
 TMUX=x PICK='' a wahl >/dev/null || true
 [[ $(cut -f2 "$LOG.fzf" | awk '{match($0, /^ */); print RLENGTH $1}' | paste -sd' ') == "0HEAD 2plain 2alpha 4my.proj 0beta-repo" ]] || die "rank: $(cat "$LOG.fzf")"
+# the colours of the bar, from the options of tmux: attention, work, quiet
+printf '#!%s\ncase "$*" in *@achtung) echo "#010203" ;; *@sitzung) echo green ;; *@leise) echo "#0a0b0c" ;; *) exec bash "%s" "$@" ;; esac\n' "$BASH" "$t/bin/tmux-attrappe" >"$t/x"
+mv "$t/bin/tmux" "$t/bin/tmux-attrappe"; mv "$t/x" "$t/bin/tmux"; chmod +x "$t/bin/tmux"
+farbig=$(TMUX=x a _auswahl 100 | tr '\033' '~')
+gq -E 'plain +~\[38;2;1;2;3m\? fragt +~\[0m ~\[38;2;10;11;12mjetzt' <<<"$farbig" && gq -E '~\[32m● arbeitet' <<<"$farbig" || die "colours: $farbig"
+mv "$t/bin/tmux-attrappe" "$t/bin/tmux"
 # started by a session that is gone: with the owner's own; two that started each other are not lost
 setz plain von weg; setz alpha von my.proj
 TMUX=x PICK='' a wahl >/dev/null || true
@@ -836,7 +842,7 @@ vino "bash $tool vollmacht alpha 2h" n; [[ ! -s $t/state/vollmacht ]] || die "gr
 vino "bash $tool vollmacht alpha 2h" j; [[ $(a vollmacht) == "alpha "*"noch 2 h" ]] || die "vollmacht: $(a vollmacht)"
 h vollmacht; [[ $rc == 0 && $out == alpha* ]] || die "HEAD cannot see it: $out"
 [[ $(stat -c %a "$t/state/vollmacht") == 600 ]] || die "mode"
-TMUX=x PICK='' a wahl >/dev/null 2>&1 || true; gq -E 'alpha +fragt .*\[Vollmacht 2 h\]' <"$LOG.fzf" || die "picker: $(cat "$LOG.fzf")"
+TMUX=x PICK='' a wahl >/dev/null 2>&1 || true; gq -E 'alpha +[?] fragt .*\[Vollmacht 2 h\]' <"$LOG.fzf" || die "picker: $(cat "$LOG.fzf")"
 # the question in full, then the answer: work goes on, and the log has it
 printf '{"type":"user","message":{"content":"Bau"}}\n' >"$ARBEIT_PROJECTS/p/sid-alpha.jsonl"
 h 'lies alpha'; [[ $out == *"OFFENE FRAGE 1: Welche"*"  2. Blau: ruhig"* ]] || die "lies: $out"
@@ -1123,6 +1129,12 @@ sleep 0.5; aussen eins send-keys C-u; warte 'aussen eins capture-pane -p | gq "b
 aussen eins capture-pane -p | gq "plain " && die "the picker still shows it"
 [[ $(zeigt eins) == drei ]] || die "the picker jumped"
 aussen eins send-keys Escape
+# a phone, 45 columns: name, state and time of a long name fit
+aussen handy kill-server; tmux new-session -d -s "sehr-lang" "sleep 300"
+a my.proj "Noch ein sehr langer Auftrag für das Telefon" >/dev/null; a my.proj "Und ein zweiter ziemlich langer Auftrag" >/dev/null
+aussen handy new-session -d -x 45 -y 30 "env -u TMUX -u TMUX_PANE SHELL=$BASH ARBEIT_STATE=$ARBEIT_STATE bash -c '$BASH $tool wahl'"
+warte 'aussen handy capture-pane -p | gq -E "my.proj/[a-z-]+… (▲ wartet|● arbeitet) +jetzt"' || die "picker at 45 columns"
+aussen handy capture-pane -p | gq -F "Enter springt hin · Strg+X schließt" || die "header at 45 columns: $(aussen handy capture-pane -p)"
 # a Claude gets nothing by it: its stdin is no terminal
 id=$(tmux display -p -t "=drei:" '#{session_id}')
 rc=0; out=$(echo j | TMUX="$t/x/default,1,${id#?}" CLAUDECODE=1 a _zu 2>&1) || rc=$?

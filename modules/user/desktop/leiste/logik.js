@@ -366,7 +366,7 @@ function menueBei(nr, da) {
 }
 
 function menueHinweis(zeile) {
-    return inSitzungen(zeile) ? "0 HEAD · 1–9 Sitzung · Pfeile wählen · Enter springt · Entf schließt sie · Esc zu"
+    return inSitzungen(zeile) ? "0 HEAD · 1–9 Sitzung · Enter springt · Entf schließt · Esc zu"
         : zeile === "b9:monat" ? "← → Monat · Pos1 heute · Zahl öffnet · Esc zu" : "Pfeile wählen · Enter löst aus · Zahl öffnet · M stumm · Esc zu";
 }
 

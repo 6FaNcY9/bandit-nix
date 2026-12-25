@@ -39,6 +39,14 @@ in {
       extraConfig =
         builtins.readFile ../../shared/tmux.conf
         + ''
+          set -g @akzent "${config.look.focus}"
+          set -g @flaeche "${farbe.base01}"
+          # base09, 0B, 0C: as `flaechen` in modules/user/desktop/leiste/konfig.nix
+          set -g @sitzung "${config.look.text.base09}"
+          set -g @fenster "${config.look.text.base0B}"
+          set -g @teilen "${config.look.text.base0C}"
+          set -g @achtung "${config.look.text.base0A}"
+          set -g @leise "${config.look.text.base04}"
           # Left: session name, then the branch of the pane's folder. Right: what the arbeit sessions do, key hints
           # (a terminal has no hover tips), time. tmux cuts off the START of the right side when a line is full, which
           # is where the counters are (owner 2026-12-25, 84 columns). So a narrow terminal gets less: long names are
@@ -61,6 +69,8 @@ in {
           set -g status 2
           set -gu status-format
           run 'tmux set -g "status-format[1]" "$(tmux show -gv "status-format[0]")" \; set -g "status-format[0]" "#[fg=##${config.lib.stylix.colors.base04}]##{R:─,##{client_width}}"'
+          # as at the end of the shared file, now also after the lines above
+          source-file -q ~/.config/tmux/eigen.conf
         '';
     };
 

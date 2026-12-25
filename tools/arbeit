@@ -1415,12 +1415,36 @@ eltern() { # name<TAB>who started it<TAB>time left of vino's authority
     printf '%s\t%s\t%s\n' "$n" "$v" "$r"
   done
 }
-baum() { # zeilen → name<TAB>line: HEAD first, below each session the ones it started, then the owner's own
-  awk -F'\t' '
-    function zeig(n, tiefe,   i) {
+ansi() { # ansi OPTION DEFAULT: the colour in this tmux option (tmux.conf) as the number of an escape sequence
+  local f namen=(black red green yellow blue magenta cyan white) i
+  f=$(tmux show-options -gqv "$1" 2>/dev/null) || f=""
+  if [[ $f =~ ^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$ ]]; then
+    printf '38;2;%d;%d;%d' "0x${BASH_REMATCH[1]}" "0x${BASH_REMATCH[2]}" "0x${BASH_REMATCH[3]}"
+    return
+  fi
+  for i in "${!namen[@]}"; do
+    [[ $f != "${namen[i]}" ]] || { printf '3%d' "$i"; return; }
+  done
+  printf '%s' "$2"
+}
+# baum COLUMNS: zeilen → name<TAB>line, short in a narrow terminal. Signs and colours are those of the bar (leiste/logik.js):
+# ? asks and ▲ waits in the colour of attention, ● works, ○ rests; project and time are quiet. HEAD first, below each session the
+# ones it started, then the owner's own
+baum() {
+  awk -F'\t' -v b="$(($1 < 70 ? 16 : 32))" -v achtung="$(ansi @achtung 33)" -v tut="$(ansi @sitzung 35)" -v leise="$(ansi @leise 2)" '
+    function in_farbe(f, s) {return s == "" ? "" : "\033[" f "m" s "\033[0m"}
+    function zeig(n, tiefe,   i, t, p, f, s) {
       if (n in fertig) return
       fertig[n] = 1
-      printf "%s\t%-32s %-10s %-7s %s%s\n", n, sprintf("%" 2 * tiefe "s", "") n, z[n], seit[n], voll[n], a[n]
+      t = sprintf("%" 2 * tiefe "s", "") n
+      if (b < 32 && length(t) > b) t = substr(t, 1, b - 1) "…"
+      p = index(t, "/")
+      f = leise; s = "○"
+      if (z[n] ~ /^arbeitet/) {f = tut; s = "●"}
+      else if (z[n] ~ /^fragt/) {f = achtung; s = "?"}
+      else if (z[n] ~ /^wartet/ && n != "HEAD") {f = achtung; s = "▲"}
+      printf "%s\t%s%s%" (length(t) < b ? b - length(t) : 0) "s %s %s %s%s\n", n, in_farbe(leise, substr(t, 1, p)), substr(t, p + 1), "",
+        in_farbe(f, s " " sprintf("%-" (b < 32 ? 8 : 10) "s", z[n])), in_farbe(leise, sprintf("%-7s", seit[n])), voll[n], a[n]
       for (i = 1; i <= anz; i++) if (von[name[i]] == n) zeig(name[i], tiefe + 1)
     }
     FNR == NR {von[$1] = $2; if ($3 != "") voll[$1] = "[Vollmacht " $3 "] "; next}
@@ -1434,18 +1458,23 @@ baum() { # zeilen → name<TAB>line: HEAD first, below each session the ones it 
 auswahl() { # the rows of the picker
   local lines
   lines=$(zeilen)
-  [[ -z $lines ]] || baum <<<"$lines"
+  [[ -z $lines ]] || baum "${FZF_COLUMNS:-$1}" <<<"$lines"
 }
 wahl() {
-  local lines pick
-  lines=$(auswahl)
+  local lines pick hoch=40 breit=100 akzent farben=()
+  read -r hoch breit < <(stty size 2>/dev/null) || hoch=40 breit=100
+  lines=$(auswahl "$breit")
   if [[ -z $lines ]]; then
     echo "Keine Sitzungen. Start: arbeit PROJEKT"
     sleep 1
     return 0
   fi
-  pick=$(fzf --prompt 'Sitzung> ' --header 'Enter springt hin · Strg+X schließt die Sitzung' \
-    --bind "ctrl-x:execute($self zu {1})+reload($self _auswahl)" --no-sort --reverse --delimiter '\t' --with-nth 2 --preview "$self _vorschau {1}" --preview-window down:15 <<<"$lines") || return 0
+  # the accent of the tmux menu, only for the focus; the marked row keeps the colours of the states
+  akzent=$(tmux show-options -gqv @akzent 2>/dev/null) || akzent=""
+  [[ ! $akzent =~ ^(#[0-9a-fA-F]{6}|[a-z]+)$ ]] ||
+    farben=(--color "fg+:$akzent:bold,pointer:$akzent,prompt:$akzent,hl:$akzent,hl+:$akzent")
+  pick=$(fzf --prompt 'Sitzung> ' --header 'Enter springt hin · Strg+X schließt' --ansi --pointer '▌' "${farben[@]}" \
+    --bind "ctrl-x:execute($self zu {1})+reload($self _auswahl $breit)" --no-sort --reverse --delimiter '\t' --with-nth 2 --preview "$self _vorschau {1}" --preview-window "down:$((hoch < 30 ? hoch / 3 : 15)):border-top" <<<"$lines") || return 0
   zeigen "$(tname "${pick%%$'\t'*}")" eigner
 }
 vorschau() {
@@ -1569,7 +1598,7 @@ hin)
   hin "$2"
   ;;
 wahl) wahl ;;
-_auswahl) auswahl ;;
+_auswahl) auswahl "${2:-100}" ;;
 _zu) zu_hier ;;
 _vorschau) vorschau "${2:-}" ;;
 _menue) menue "${2:-}" ;;

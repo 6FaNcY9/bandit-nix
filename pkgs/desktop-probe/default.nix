@@ -9,6 +9,7 @@
   bubblewrap,
   dbus,
   foot,
+  fzf,
   coreutils,
   gawk,
   glib,
@@ -101,7 +102,7 @@ in
     name = "desktop-probe";
     # German quotes and a literal ~ are text for the photo; the $ is for awk, jq and sed.
     excludeShellChecks = ["SC1111" "SC2016" "SC2088"];
-    runtimeInputs = [bash bubblewrap coreutils dbus foot gawk getconf glib gnugrep gnused grim hyprland jq labwc libnotify pipewire python quickshell rofi tmux util-linux wireplumber wtype];
+    runtimeInputs = [bash bubblewrap coreutils dbus foot fzf gawk getconf glib gnugrep gnused grim hyprland jq labwc libnotify pipewire python quickshell rofi tmux util-linux wireplumber wtype];
     text =
       ''
           PROBE_LEISTE=''${PROBE_LEISTE:-${../../modules/user/desktop/leiste}}

@@ -90,7 +90,7 @@ auf() { # auf HOME: sessions eins, zwei and drei; the client was in zwei and sho
     env -u WAYLAND_DISPLAY HOME="$1" PATH="$t/stub:$PATH" ARBEIT_STATE="$t/state" ARBEIT_SOCKET=arbeit-test ARBEIT_SESSIONS="$t/keine" CLAUDECODE=1 \
       tmux -L arbeit-test -f "$conf" new-session -d -s "$s" 'sleep 60'
   done
-  tmux -L aussen -f /dev/null new-session -d -x "${2:-100}" -y 40 env -u TMUX tmux -L arbeit-test attach -t zwei
+  tmux -L aussen -f /dev/null new-session -d -x "${2:-100}" -y "${3:-30}" env -u TMUX tmux -L arbeit-test attach -t zwei
   for ((i = 0; i < 50; i++)); do [[ -z $(innen list-clients) ]] || break; sleep 0.1; done
   innen switch-client -c "$(innen list-clients -F '#{client_name}')" -t drei
 }
@@ -111,13 +111,26 @@ druecke M-x; sieht "Sitzung drei schließen? [j/N]"; druecke j; weg drei "eins z
 druecke M-m; sieht "SITZUNG"; druecke x; sieht "Sitzung zwei schließen? [j/N]"; druecke j; weg zwei eins eins
 zu
 # without arbeit (a server), and on the narrow screen of a phone
-auf "$t/ohne" 44
+auf "$t/ohne" 45
 druecke M-m; sieht "Diese Sitzung"
 tmux -L aussen capture-pane -p | grep -E 'HEAD|Andere|wartet' && { echo "FAIL: arbeit rows on a server"; exit 1; }
 druecke x; sieht "schließen? (j/n)"; druecke n; sleep 0.3; innen has-session -t =drei
 druecke M-x; sieht "Sitzung drei schließen? (j/n)"; druecke j; weg drei "eins zwei" "$(innen list-clients -F '#{client_session}')"
 zu
-auf "$t/mit" 44; druecke M-x; sieht "Sitzung drei schließen?"; druecke j; weg drei "eins zwei" zwei; zu
+auf "$t/mit" 45; druecke M-m; sieht "Nach oben blättern (q beendet) (b)"; sieht "│ SITZUNG"; druecke Escape; druecke M-x; sieht "Sitzung drei schließen?"; druecke j; weg drei "eins zwei" zwei; zu
+
+# the colours come from the options, so a palette changes them at once: the accent for frame and marked row, each group its own for
+# heading and keys, attention for what closes something, and the names in the text colour
+auf "$t/mit"; n=0
+for f in akzent flaeche sitzung fenster teilen achtung; do n=$((n + 1)); innen set -g "@$f" "#01020$n"; done
+druecke M-m; sieht SITZUNG; druecke Down; sleep 0.3
+bild=$(tmux -L aussen capture-pane -p -e | tr '\033' '~')
+for z in '2;1;2;1m┌' '2;1;2;3mSITZUNG' '2;1;2;4mFENSTER' '2;1;2;5mTEILEN' '48;2;1;2;2m[^~]*Nächste|2;1;2;2m +Nächste' '  Neues Fenster *(~\[[0-9;]*m)* *~\[38;2;1;2;4m *\(t\)' \
+  'Diese Sitzung schließen *(~\[[0-9;]*m)* *~\[38;2;1;2;6m *\(x\)' 'Fenster schließen *(~\[[0-9;]*m)* *~\[38;2;1;2;6m *\(w\)' 'Darunter *(~\[[0-9;]*m)* *~\[38;2;1;2;5m *\(d\)'; do
+  grep -E "$z" <<<"$bild" >/dev/null || { echo "FAIL: colour '$z'"; echo "$bild"; exit 1; }
+done
+grep -E '~\[(2|2;[^m]*)m[A-Z]' <<<"$bild" && { echo "FAIL: a dim heading"; exit 1; }
+zu
 
 # eigen.conf wins, a change in it needs only Alt+m, and a mistake in it does not cost the menu
 mkdir -p "$t/mit/.config/tmux"

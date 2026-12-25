@@ -13,6 +13,8 @@
         set -g status-left-length 30
         set -g status-left "#[bg=red,fg=black,bold] #h #[default] "
         set -g status-right "Strg+B hier · %H:%M "
+        # as at the end of the shared file, now also after the lines above
+        source-file -q ~/.config/tmux/eigen.conf
       '';
   };
 }
