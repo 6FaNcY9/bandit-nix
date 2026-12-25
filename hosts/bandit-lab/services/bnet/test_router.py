@@ -96,10 +96,12 @@ def make_router(devices, lab_url, agent_tokens=None):
     return r, f"http://127.0.0.1:{srv.server_address[1]}"
 
 
-def call(url, method="GET", token=TOKEN, body=None):
+def call(url, method="GET", token=TOKEN, body=None, batch=False):
     req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None)
     if token:
         req.add_header("Authorization", f"Bearer {token}")
+    if batch:
+        req.add_header("X-Bnet-Batch", "1")
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read() or b"null")
@@ -503,52 +505,158 @@ def test_devices_say_who_is_ready_and_what_a_stick_serves(lab):
     assert view() == {"albert": (False, ["m"]), "slayer": (False, ["m"]), "albert-live": (False, ["m"]), "pong": (False, None)}
 
 
-@pytest.mark.parametrize("lab_status", [200, 500])
-def test_a_vanished_pc_does_not_flood_the_lab(lab_status):
-    lock = threading.Lock()
-    now, peak, full, go = [0], [0], threading.Event(), threading.Event()
+class HoldingLab:
+    """A lab that holds its requests for model m until go is set, and counts how many it has at once."""
 
-    class H(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
+    def __init__(self, status=200):
+        self.now = self.peak = 0
+        self.seen = []
+        self.go = threading.Event()
+        lock = threading.Lock()
+        lab = self
 
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            redone = body["model"] == "m"
-            if redone:
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                model = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["model"]
                 with lock:
-                    now[0] += 1
-                    peak[0] = max(peak[0], now[0])
-                    if now[0] == router.LAB_FALLBACK_MAX:
-                        full.set()
-                go.wait(8)
-                time.sleep(0.1)
+                    lab.seen.append(model)
+                    lab.now += 1
+                    lab.peak = max(lab.peak, lab.now)
+                if model == "m":
+                    lab.go.wait(8)
+                    time.sleep(0.1)
                 with lock:
-                    now[0] -= 1
-            self.send_response(lab_status if redone else 200)
-            self.end_headers()
-            self.wfile.write(b'{"served_by": "bandit-lab"}')
+                    lab.now -= 1
+                self.send_response(status if model == "m" else 200)
+                self.end_headers()
+                self.wfile.write(b'{"served_by": "bandit-lab"}')
 
-    _, lab_url = serve(H)
+        _, self.url = serve(H)
+
+
+def wait_for(cond):
+    until = time.time() + 5
+    while not cond() and time.time() < until:
+        time.sleep(0.02)
+    assert cond()
+
+
+def assert_all_free(r):
+    assert not any(r.inflight.values())
+    n = router.LAB_BATCH_MAX
+    assert [r.batch_slots.acquire(blocking=False) for _ in range(n + 1)] == [True] * n + [False]
+
+
+def post(base, model="m", batch=False):
+    return call(base + "/v1/chat/completions", "POST", body={"model": model}, batch=batch)
+
+
+def vanishing_stick():
     srv, url = fake_llama()
-    pc = Stall(srv)
-    r, base = make_router([stick(url)], lab_url)
+    return Stall(srv), stick(url)
+
+
+ANSWER = (200, {"served_by": "bandit-lab"})
+
+
+@pytest.mark.parametrize("status", [200, 500])
+@pytest.mark.parametrize("pc", ["none", "vanishes", "turns busy"])
+def test_batch_requests_never_flood_the_lab(pc, status):
+    lab = HoldingLab(status)
+    devs = []
+    if pc == "vanishes":
+        stall, dev = vanishing_stick()
+        devs = [dev]
+    elif pc == "turns busy":
+        (_, url), calls = fake_agent("albert", allowed=False)  # refuses /job/start
+        devs = [{"host": "albert", "kind": "pc", "agent": url}]
+    r, base = make_router(devs, lab.url)
     r.poll_once()
-    post = lambda model: call(base + "/v1/chat/completions", "POST", body={"model": model})
+    if pc == "turns busy":
+        r.states["albert"]["job_allowed"] = True  # as the last poll still saw it
     with ThreadPoolExecutor(max_workers=8) as ex:
-        answers = [ex.submit(post, "m") for _ in range(8)]
-        until = time.time() + 5
-        while r.inflight.get("albert-live") != 8 and time.time() < until:
-            time.sleep(0.02)
-        assert r.inflight == {"albert-live": 8}
+        answers = [ex.submit(post, base, batch=True) for _ in range(8)]
+        if pc == "vanishes":
+            wait_for(lambda: r.inflight.get("albert-live") == 8)
+            stall.off()
+            r.poll_once()
+            r.poll_once()
+        wait_for(lambda: lab.now == router.LAB_BATCH_MAX)
+        time.sleep(0.3)  # time for a fourth to slip through
+        lab.go.set()
+        assert [a.result(timeout=8) for a in answers] == [ANSWER if status == 200 else (500, None)] * 8
+    assert lab.peak == router.LAB_BATCH_MAX
+    assert len(lab.seen) == 8
+    if pc == "turns busy":
+        assert ("POST", "/job/start") in calls
+    assert_all_free(r)
+
+
+@pytest.mark.parametrize("vanishes", [False, True])
+def test_requests_without_the_batch_header_never_wait(vanishes):
+    lab = HoldingLab()
+    stall, dev = vanishing_stick()
+    r, base = make_router([dev] if vanishes else [], lab.url)
+    r.poll_once()
+    for _ in range(router.LAB_BATCH_MAX):
+        r.batch_slots.acquire()  # batch work fills its slots
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        answers = [ex.submit(post, base) for _ in range(5)]
+        if vanishes:
+            wait_for(lambda: r.inflight.get("albert-live") == 5)
+            stall.off()
+            r.poll_once()
+            r.poll_once()
+        wait_for(lambda: lab.now == 5)
+        lab.go.set()
+        assert [a.result(timeout=8) for a in answers] == [ANSWER] * 5
+    r.batch_slots.release(router.LAB_BATCH_MAX)
+    assert_all_free(r)
+
+
+def test_client_hanging_up_while_waiting_never_reaches_the_lab():
+    lab = HoldingLab()
+    r, base = make_router([], lab.url)
+    noticed = threading.Event()
+    real = r.open_upstream
+
+    def spy(*a):
+        try:
+            return real(*a)
+        except router.ClientGone:
+            noticed.set()
+            raise
+
+    r.open_upstream = spy
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        answers = [ex.submit(post, base, batch=True) for _ in range(3)]
+        wait_for(lambda: lab.now == 3)
+        host, port = base.removeprefix("http://").split(":")
+        with socket.create_connection((host, int(port))) as c:
+            c.sendall(b"POST /v1/chat/completions HTTP/1.1\r\nX-Bnet-Batch: 1\r\nContent-Length: 17\r\n"
+                      + f"Authorization: Bearer {TOKEN}\r\n\r\n".encode() + b'{"model": "gone"}')
+            time.sleep(0.3)  # it waits for a slot now
+        assert not noticed.is_set()
+        lab.go.set()
+        assert [a.result(timeout=8) for a in answers] == [ANSWER] * 3
+        assert noticed.wait(5)
+    assert lab.seen == ["m"] * 3
+    assert_all_free(r)
+
+
+def test_pc_vanishing_during_job_start_falls_back_quickly(lab):
+    (srv, url), calls = fake_agent("albert", start_delay=30)
+    pc = Stall(srv)
+    r, base = make_router([{"host": "albert", "kind": "pc", "agent": url}], lab)
+    r.poll_once()
+    with ThreadPoolExecutor() as ex:
+        answer = ex.submit(post, base)
+        wait_for(lambda: ("POST", "/job/start") in calls)
         pc.off()
         r.poll_once()
         r.poll_once()
-        assert full.wait(5)
-        assert post("other") == (200, {"served_by": "bandit-lab"})  # no PC tried: does not wait for a slot
-        go.set()
-        want = (200, {"served_by": "bandit-lab"}) if lab_status == 200 else (500, None)
-        assert [a.result(timeout=8) for a in answers] == [want] * 8
-    assert peak[0] == router.LAB_FALLBACK_MAX
-    assert r.inflight == {"albert-live": 0, "bandit-lab": 0}
-    assert [r.fallback.acquire(blocking=False) for _ in range(4)] == [True] * 3 + [False]  # all slots free again
+        assert answer.result(timeout=4) == ANSWER
+    assert_all_free(r)

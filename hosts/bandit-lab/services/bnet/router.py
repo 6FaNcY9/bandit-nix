@@ -16,6 +16,7 @@ import http.server
 import json
 import os
 import select
+import socket
 import subprocess
 import threading
 import time
@@ -32,12 +33,23 @@ RELAY_ERRORS = (urllib.error.URLError, http.client.HTTPException, ConnectionErro
 # /v1 work paths: Ollama on the Windows PCs speaks them too, so it is their turn when no stick serves them.
 LAB = "bandit-lab"
 LAB_MAX_WHILE_PC = 1  # in-flight requests the lab takes while a PC could take them too
-LAB_FALLBACK_MAX = 3  # requests a PC failed on that the lab redoes at once; a vanished PC must not flood it
+LAB_BATCH_MAX = 3  # requests with "X-Bnet-Batch: 1" the lab runs at once, whatever the PCs do; others never wait
 SEND_TIMEOUT = 10  # connect, send the body, read the headers once they start
 RELAY_TIMEOUT = 1800
 JOB_START_TIMEOUT = 30  # > the agent's 20-s ready wait in Start-BnetJob
 WORK_PATHS = ("/api/generate", "/api/chat", "/api/embed", "/api/embeddings",
               "/v1/chat/completions", "/v1/completions", "/v1/embeddings")
+
+
+class ClientGone(Exception):
+    """The client hung up while its request waited for the lab."""
+
+
+def _hung_up(sock):
+    try:
+        return bool(select.select([sock], [], [], 0)[0]) and sock.recv(1, socket.MSG_PEEK) == b""
+    except ConnectionError:
+        return True
 
 
 def _model_key(name):
@@ -82,7 +94,7 @@ class Router:
         self.llama_up = set()
         self.misses = {}  # host -> polls missed in a row
         self.inflight = {}  # host -> requests it works on right now, so parallel requests spread
-        self.fallback = threading.Semaphore(LAB_FALLBACK_MAX)
+        self.batch_slots = threading.Semaphore(LAB_BATCH_MAX)
         self.lock = threading.Lock()
 
     # --- polling -------------------------------------------------------------------------------
@@ -96,16 +108,13 @@ class Router:
         peers = list((st.get("Peer") or {}).values()) + [st.get("Self") or {}]
         return {p.get("HostName", "").lower(): bool(p.get("Online", True)) for p in peers if p.get("HostName")}
 
-    def _agent(self, d, method, path, body=None, timeout=None):
-        req = urllib.request.Request(d["agent"].rstrip("/") + path, method=method, data=body)
-        req.add_header("Authorization", f"Bearer {self.agent_tokens[d['host']]}")
-        if body is not None:
-            req.add_header("Content-Type", "application/json")
-        return urllib.request.urlopen(req, timeout=timeout or self.timeout)
+    def _agent_auth(self, d):
+        return {"Authorization": f"Bearer {self.agent_tokens[d['host']]}"}
 
     def _fetch_state(self, d):
         try:
-            with self._agent(d, "GET", "/state") as r:
+            req = urllib.request.Request(d["agent"].rstrip("/") + "/state", headers=self._agent_auth(d))
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 s = json.loads(r.read())
         except RELAY_ERRORS + (ValueError,):
             return None
@@ -169,21 +178,21 @@ class Router:
             return out
 
     # --- forwarding ----------------------------------------------------------------------------
-    def release(self, host, fallback=False):
-        """The request on host is done (answered or failed); fallback: it held a LAB_FALLBACK_MAX slot."""
-        if fallback:
-            self.fallback.release()
+    def release(self, host, slot=False):
+        """The request on host is done (answered or failed); slot: it held one of the LAB_BATCH_MAX slots."""
+        if slot:
+            self.batch_slots.release()
         with self.lock:
             self.inflight[host] = max(0, self.inflight.get(host, 0) - 1)
 
-    def _relay(self, host, base, method, path, body, headers=None):
+    def _relay(self, host, base, method, path, body, headers=None, limit=RELAY_TIMEOUT):
         """Response from a PC. A PC that loses power never resets the connection, so while waiting for the headers
         this watches the polls and raises ConnectionError once the host is gone. Errors as in RELAY_ERRORS."""
         u = urllib.parse.urlsplit(base)
         headers = {**(headers or {}), "Connection": "close"}
         if body is not None:
             headers["Content-Type"] = "application/json"
-        deadline = time.monotonic() + RELAY_TIMEOUT
+        deadline = time.monotonic() + limit
         conn = http.client.HTTPConnection(u.netloc, timeout=SEND_TIMEOUT)
         try:
             conn.request(method, u.path.rstrip("/") + path, body=body, headers=headers)
@@ -208,13 +217,13 @@ class Router:
             conn.close()
             raise
         up.bnet_host = host
-        up.bnet_fallback = False
+        up.bnet_slot = False
         return up
 
-    def open_upstream(self, method, path, body):
-        """Response from the first worker that takes the request, else from the lab Ollama."""
+    def open_upstream(self, method, path, body, batch=False, client=None):
+        """Response from the first worker that takes the request, else from the lab Ollama. A batch request waits
+        for its slot there and raises ClientGone when client (its socket) has hung up by then."""
         deadline = time.monotonic() + RELAY_TIMEOUT
-        fallback = False  # a PC was tried and failed
         order = [d["host"] for d in self.devices if d.get("agent")] if path in WORK_PATHS else []
         by_host = {d["host"]: d for d in self.devices}
         try:
@@ -236,7 +245,6 @@ class Router:
                     return self._relay(d["host"], d["llama"], method, path, body)
                 except RELAY_ERRORS + (ValueError,):  # ValueError: a path http.client cannot send
                     self.release(d["host"])  # gone mid-request or refused: the next stick, a PC or the lab answers
-                    fallback = True
         tried = set()
         while True:
             with self.lock:
@@ -249,28 +257,29 @@ class Router:
             d = by_host[host]
             try:
                 # The agent answers only once its Ollama listens (up to 20 s on albert), far longer than a /state poll.
-                self._agent(d, "POST", "/job/start", b'{"kind":"ollama"}', timeout=JOB_START_TIMEOUT).close()
-                return self._relay(host, d["agent"], method, "/ollama" + path, body,
-                                   {"Authorization": f"Bearer {self.agent_tokens[host]}"})
+                self._relay(host, d["agent"], "POST", "/job/start", b'{"kind":"ollama"}', self._agent_auth(d),
+                            limit=JOB_START_TIMEOUT).close()
+                return self._relay(host, d["agent"], method, "/ollama" + path, body, self._agent_auth(d))
             except RELAY_ERRORS:
                 # Refused (409), not ready or killed by the user returning (502), model gone (404), bad token:
                 # whatever went wrong on this PC, the next PC or the lab answers instead.
                 self.release(host)
-                fallback = True
         req = urllib.request.Request(self.lab_ollama + path, method=method, data=body)
         if body is not None:
             req.add_header("Content-Type", "application/json")
-        if fallback and not self.fallback.acquire(timeout=max(0, deadline - time.monotonic())):
-            raise TimeoutError("the lab is busy with other requests from a failed PC")
+        if batch and not self.batch_slots.acquire(timeout=max(0, deadline - time.monotonic())):
+            raise TimeoutError("the lab is busy with other batch requests")
         with self.lock:
             self.inflight[LAB] = self.inflight.get(LAB, 0) + 1
         try:
+            if batch and _hung_up(client):
+                raise ClientGone
             up = urllib.request.urlopen(req, timeout=1800)
         except BaseException:
-            self.release(LAB, fallback)
+            self.release(LAB, batch)
             raise
         up.bnet_host = LAB
-        up.bnet_fallback = fallback
+        up.bnet_slot = batch
         return up
 
     def handler(self):
@@ -301,7 +310,10 @@ class Router:
                     n = int(self.headers.get("Content-Length") or 0)
                     body = self.rfile.read(n) if n else None
                     try:
-                        up = router.open_upstream(self.command, self.path, body)
+                        up = router.open_upstream(self.command, self.path, body,
+                                                  self.headers.get("X-Bnet-Batch") == "1", self.connection)
+                    except ClientGone:
+                        return
                     except urllib.error.HTTPError as e:
                         return self._json(e.code, {"error": str(e)})
                     except RELAY_ERRORS as e:
@@ -321,7 +333,7 @@ class Router:
                                 self.wfile.write(chunk)
                                 self.wfile.flush()
                     finally:
-                        router.release(up.bnet_host, up.bnet_fallback)
+                        router.release(up.bnet_host, up.bnet_slot)
                     return
                 return self._json(404, {"error": "not found"})
 
