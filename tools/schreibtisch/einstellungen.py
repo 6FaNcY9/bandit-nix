@@ -9,6 +9,7 @@ import os
 import re
 import signal
 import subprocess
+import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -111,9 +112,9 @@ def P(*a, **k):
 
 
 PUNKTE = [
-    P("fenster.anordnung", "Neue Fläche beginnt mit", "Anordnung für Flächen, auf denen du noch keine gewählt hast.",
+    P("fenster.anordnung", "Neue Fläche", "Anordnung für Flächen, auf denen du noch keine gewählt hast.",
       "wahl", wahl=ANORDNUNGEN, lua="kacheln.standard({})"),
-    P("fenster.luecke", "Lücke zwischen Fenstern", "Abstand zwischen zwei Fenstern.", bis=40, einheit="px", lua="general.gaps_in"),
+    P("fenster.luecke", "Lücke innen", "Abstand zwischen zwei Fenstern.", bis=40, einheit="px", lua="general.gaps_in"),
     P("fenster.rand", "Lücke am Rand", "Abstand zum Bildschirmrand.", bis=80, einheit="px", lua="general.gaps_out"),
     P("fenster.allein", "Allein ohne Lücke", "Ein Fenster allein auf seiner Fläche füllt den ganzen Schirm.",
       "schalter", lua="kacheln.allein({})"),
@@ -122,16 +123,16 @@ PUNKTE = [
     P("fenster.abdunkeln", "Andere abdunkeln", "Fenster ohne Fokus werden etwas dunkler.", "schalter", lua="decoration.dim_inactive"),
     P("fenster.dunkel", "Wie dunkel", "Wie stark die anderen Fenster dunkler werden.", bis=60, schritt=5, einheit="%",
       lua="decoration.dim_strength", teiler=100),
-    P("fenster.hauptbreite", "Breite vom Hauptfenster", "Anteil vom Schirm, bei allen Anordnungen mit Hauptfenster.",
+    P("fenster.hauptbreite", "Hauptfenster", "Anteil vom Schirm, bei allen Anordnungen mit Hauptfenster.",
       von=30, bis=85, schritt=5, einheit="%", lua="master.mfact", teiler=100),
-    P("fenster.spaltenbreite", "Breite einer Spalte", "Anteil vom Schirm in der Anordnung „Spalten zum Schieben“.",
+    P("fenster.spaltenbreite", "Spalte", "Anteil vom Schirm in der Anordnung „Spalten zum Schieben“.",
       von=20, bis=100, schritt=5, einheit="%", lua="scrolling.column_width", teiler=100),
     P("fenster.bewegung", "Bewegung", "Fenster gleiten beim Öffnen und Wechseln, statt sofort da zu sein.", "schalter", lua="animations.enabled"),
 
     P("maus.folgt", "Fokus folgt der Maus", "Das Fenster unter der Maus bekommt den Fokus ohne Klick.", "schalter",
       lua="hl.config({ input = { follow_mouse = {} and 1 or 0 } })"),
     P("maus.tempo", "Tempo", "Wie schnell der Zeiger ist. 0 ist normal.", von=-100, bis=100, schritt=10, einheit="%", lua="input.sensitivity", teiler=100),
-    P("maus.natuerlich", "Touchpad wie am Handy", "Der Inhalt folgt den Fingern.", "schalter", lua="input.touchpad.natural_scroll"),
+    P("maus.natuerlich", "Wischen wie am Handy", "Der Inhalt folgt den Fingern.", "schalter", lua="input.touchpad.natural_scroll"),
     P("maus.tippen", "Tippen klickt", "Kurz aufs Touchpad tippen ist ein Klick.", "schalter", lua="input.touchpad.tap_to_click"),
     P("maus.schreibschutz", "Ruhe beim Schreiben", "Das Touchpad ist aus, solange du tippst.", "schalter", lua="input.touchpad.disable_while_typing"),
     P("maus.rand", "Am Rand ziehen", "Fenster am Rahmen anfassen und größer ziehen.", "schalter", lua="general.resize_on_border"),
@@ -144,8 +145,8 @@ PUNKTE = [
     P("aussehen.farbe", "Farbe", "Farben vom ganzen Desktop. Dauert ein paar Sekunden.", "wahl",
       wahl={f: f.capitalize() for f in FARBEN}, ziel="farbe", enter=True),
     P("aussehen.hintergrund", "Hintergrund", "Gezeichnet in deinen Farben. Eigene Bilder: ~/Pictures/Hintergrund.", "wahl", ziel="bild", enter=True),
-    P("aussehen.rastern", "Eigene Bilder rastern", "Eigene Bilder nur mit den 16 Farben der Palette, wie auf alten Rechnern.", "schalter", ziel="bild"),
-    P("aussehen.schrift", "Schrift im Terminal", "Schriftgröße in kitty.", von=6, bis=32, einheit="pt", ziel="kitty"),
+    P("aussehen.rastern", "Bilder rastern", "Eigene Bilder nur mit den 16 Farben der Palette, wie auf alten Rechnern.", "schalter", ziel="bild"),
+    P("aussehen.schrift", "Terminalschrift", "Schriftgröße in kitty.", von=6, bis=32, einheit="pt", ziel="kitty"),
 
     P("strom.sperren", "Sperren nach", "Minuten ohne Taste und Maus, bis der Schirm sperrt.", bis=120, schritt=5, einheit="min", null="nie", ziel="idle"),
     P("strom.dunkel", "Schirm aus nach", "Minuten ohne Taste und Maus, bis der Schirm ausgeht.", bis=120, schritt=5, einheit="min", null="nie", ziel="idle"),
@@ -328,14 +329,17 @@ class Oberflaeche:
         if self.suche is not None:
             zeilen.append(tui.zeile([(" / ", {"vg": "akzent", "fett": True}), (self.suche + "_", {"fett": True})], b))
         elif schmal:
-            teile = [(" ", {})]
+            eng = sum(tui.breite(BEREICHE[n]) + 2 for n in self.bereiche) > b - 3
+            teile = [] if eng else [(" ", {})]
             for i, n in enumerate(self.bereiche):
                 da = i == self.bereich
-                teile.append((f" {BEREICHE[n]} ", {"vg": "base00", "hg": FARBE_VON[n], "fett": True} if da else tui.LEISE))
+                teile.append((" " if eng else "", {}))
+                teile.append((BEREICHE[n] if eng else f" {BEREICHE[n]} ", {"vg": "base00", "hg": FARBE_VON[n], "fett": True} if da else {"vg": FARBE_VON[n]}))
             zeilen.append(tui.zeile(teile, b))
         if schmal or self.suche is not None:
             zeilen.append(tui.strich(b))
-        platz = h - len(zeilen) - 4
+        text = 2 if schmal else 1  # lines for the help
+        platz = h - len(zeilen) - 3 - text
         self.oben = tui.ausschnitt(len(liste), self.wahl, platz, self.oben)
         titel_breite = min(max((tui.breite(q.titel) for q in PUNKTE), default=0), b - spalte - 24)
         for i in range(platz):
@@ -366,17 +370,16 @@ class Oberflaeche:
             else:
                 zeilen.append(tui.zeile(links, b))
         zeilen.append(tui.strich(b))
-        if self.meldung:
-            zeilen.append(tui.zeile([(" " + self.meldung, {"vg": "base0A"})], b))
-        else:
-            hilfe = p.hilfe if p else ""
-            if p and self.werte.geaendert(p.name):
-                hilfe += f" Standard: {p.anzeige(self.werte.standard.get(p.name, self.werte[p.name]))}."
-            zeilen.append(tui.zeile([(" " + hilfe, {})], b))
+        hilfe, stil = (self.meldung, {"vg": "base0A"}) if self.meldung else (p.hilfe if p else "", {})
+        if p and not self.meldung and self.werte.geaendert(p.name):
+            hilfe += f" Standard: {p.anzeige(self.werte.standard.get(p.name, self.werte[p.name]))}."
+        umbruch = textwrap.wrap(hilfe, b - 4, max_lines=text, placeholder=" …")
+        for i in range(text):
+            zeilen.append(tui.zeile([(" " + umbruch[i], stil)] if i < len(umbruch) else [], b))
         if self.suche is not None:
-            tasten = [("tippen", "sucht"), ("← →", "ändern"), ("Esc", "zurück")]
+            tasten = [("tippen", "sucht"), ("Esc", "zurück"), ("← →", "ändern")]
         else:
-            tasten = [("← →", "ändern"), ("Tab", "Bereich"), ("Entf", "Standard"), ("/", "suchen"), ("Esc", "zu")]
+            tasten = [("← →", "ändern"), ("Tab", "Bereich"), ("Esc", "zu"), ("/", "suchen"), ("Entf", "Standard")]
         zeilen.append(tui.tastenzeile(tasten, b))
         zeilen.append(tui.strich(b, "└", "┘"))
         return zeilen

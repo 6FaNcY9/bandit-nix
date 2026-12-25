@@ -178,6 +178,12 @@ class Oberflaeche(Fall):
                 o.bereich, o.wahl = bereich, 0
                 self.text(o, b, hoch)
 
+    def test_am_handy_ist_nichts_abgeschnitten(self):
+        o = e.Oberflaeche(e.Werte())
+        for o.bereich in range(len(o.bereiche)):
+            for o.wahl in range(len(o.punkte())):
+                self.assertNotIn("…", self.text(o, 44, 26))
+
     def test_am_handy_steht_titel_und_wert_da(self):
         text = self.text(e.Oberflaeche(e.Werte()), 44, 20)
         self.assertIn("Rahmen", text)
