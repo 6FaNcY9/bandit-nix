@@ -661,6 +661,7 @@ testen_sitzungen() {
   bis menue_weg
 
   # Delete: the question in the row; a real tmux session with its claim, closed by the real arbeit
+  # shellcheck disable=SC2329 # used in the eval strings below
   gibt() { tmux has-session -t "=$1" 2>/dev/null; }
   echte laden/kasse wartet
   echte wiki arbeitet
