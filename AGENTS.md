@@ -68,7 +68,7 @@ Follow imports to establish what is active; a directory's presence does not mean
 Select checks based on the changed behavior and affected outputs. Preserve required CI gates; avoid repeating successful checks against unchanged inputs.
 
 - Documentation-only changes: review accuracy, paths, examples, and the diff. Run relevant documentation checks if defined; a full Nix build is unnecessary unless executable/configuration content changed.
-- Nix changes: format changed files and evaluate the affected configuration. Run relevant repository or service tests. Run the full flake check once before finalizing a configuration change, unless unavailable; report any skipped or blocked checks.
+- Nix changes: format changed files and evaluate the affected configuration. Run relevant repository or service tests. Build the checks that cover the change one by one (`ci/`, names in `flake.nix`), never the full `nix flake check` on the laptop; report any skipped or blocked checks.
 - Before deployment: build the affected output and follow its deployment/health procedure. Evaluation or a dry run alone does not establish runtime correctness.
 
 Run from the repository root:
@@ -77,8 +77,8 @@ Run from the repository root:
 # Format only the changed Nix files (substitute actual paths)
 nix fmt -- path/to/changed.nix
 
-# Full flake checks; may build check derivations
-nix flake check --no-update-lock-file
+# One check; the full `nix flake check` runs out of memory on the laptop, CI builds the checks one by one
+nix build .#checks.x86_64-linux.<name> --no-link --no-update-lock-file
 
 # A restructuring must not change what gets built: compares two commits host by host (evaluates only, one at a time)
 tools/gleich origin/main

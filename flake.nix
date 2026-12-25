@@ -296,6 +296,7 @@
           alejandra --check .
           deadnix --fail .
           statix check .
+          bash ci/landkarte.sh
           touch "$out"
         '';
 
