@@ -11,7 +11,9 @@ this is the plain-command equivalent for agents without an MCP client (DSH).
         commands: append (end of note), prepend, replace_section (whole section),
         insert_after_section, insert_before_section, find_replace, set_metadata
         `append --section S` is translated to insert_after_section.
-  bm search <query> [--project P]
+  bm search <query> [--mitschriften] [--project P]
+        ten hits, hand-written notes before session transcripts and messages;
+        --mitschriften shows only those (sessions/, aktiv/, chat/, inbox/, imports/)
   bm find <name> [--project P]             (notes by name)
   bm list [path] [--project P]
   bm context <identifier> [--project P]
@@ -51,7 +53,8 @@ HILFE = """bm – liest und schreibt das gemeinsame Gedächtnis (Notizen auf dem
 
   bm                     zeigt die offenen Aufgaben aus dem lagebild
   bm read NOTIZ          zeigt eine Notiz
-  bm search "Wort"       sucht in allen Notizen
+  bm search "Wort"       sucht in allen Notizen, Mitschriften stehen hinten
+  bm search --mitschriften "Wort"   sucht nur in Mitschriften und Nachrichten
   bm list ORDNER         zeigt die Notizen in einem Ordner
   bm --store firma ...   dasselbe im Firmen-Gedächtnis
   bm help                alle Befehle (englisch)
@@ -113,7 +116,8 @@ def rpc(method, params, rid=2):
         raise
 
 
-def call(tool, arguments):
+def fetch(tool, arguments):
+    """The text of one tool answer; exits with the server's message on an error."""
     if tool in ("bm_read", "bm_write", "bm_edit", "bm_search", "bm_list",
                 "bm_context", "bm_find", "bm_move", "bm_delete"):
         arguments.setdefault("project", PROJECT)
@@ -128,7 +132,39 @@ def call(tool, arguments):
     text = text or json.dumps(result, indent=2)
     if result.get("isError"):
         sys.exit("bm: %s" % text)  # stderr: a filter behind bm must not hide it
-    print(text)
+    return text
+
+
+def call(tool, arguments):
+    print(fetch(tool, arguments))
+
+
+# Written by hooks, one note per session or message: many, and they repeat the words of every question.
+TRANSCRIPTS = ("sessions/", "aktiv/", "chat/", "inbox/", "imports/", "lagebild.md")
+
+
+def ranked(results, transcripts_only=False, limit=10):
+    """The server's order, but hand-written notes before transcripts."""
+    late = [r for r in results if r["file_path"].startswith(TRANSCRIPTS)]
+    if transcripts_only:
+        return late[:limit]
+    return ([r for r in results if not r["file_path"].startswith(TRANSCRIPTS)] + late)[:limit]
+
+
+def search(query, transcripts_only):
+    # 100 is the server's page limit; the first 10 are often transcripts only.
+    results = json.loads(fetch("bm_search", {"query": query, "page_size": 100, "output_format": "json"}))["results"]
+    shown = ranked(results, transcripts_only)
+    if not shown:
+        print("Nothing found for %r." % query)
+    for r in shown:
+        print("- %s | %s | score %.3f" % (r["file_path"], r["title"], r.get("score") or 0))
+        excerpt = " ".join((r.get("matched_chunk") or r.get("content") or "").split())
+        if excerpt:
+            print("    " + excerpt[:200])
+    left = len(ranked(results, True, 100)) - len(ranked(shown, True, 100))
+    if left:
+        print("\n%d more in session transcripts: bm search --mitschriften ..." % left)
 
 
 def take(argv, flag):
@@ -243,7 +279,8 @@ def main():
             arguments["section"] = section
         call("bm_edit", arguments)
     elif cmd == "search":
-        call("bm_search", {"query": " ".join(args_rest)})
+        transcripts_only = "--mitschriften" in args_rest
+        search(" ".join(a for a in args_rest if a != "--mitschriften"), transcripts_only)
     elif cmd == "find":
         call("bm_find", {"name": " ".join(args_rest)})
     elif cmd == "list":

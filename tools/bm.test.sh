@@ -59,6 +59,29 @@ EOF
 ) && { echo "FAIL: exit 0" >&2; exit 1; }
 [[ $err == "bm: page_size too big" ]] || { echo "FAIL: tool error not on stderr: $err" >&2; exit 1; }
 
+# test_search_order: notes before transcripts, transcripts still reachable with --mitschriften
+out=$(python3 -I -B - <<'EOF'
+import importlib.util
+import json
+spec = importlib.util.spec_from_file_location("bm", "bm.py")
+bm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bm)
+paths = ["sessions/a.md", "lagebild.md", "projects/pi.md", "chat/x/b.md", "regeln/r.md"]
+hits = [{"file_path": p, "title": p, "score": 1, "matched_chunk": "one\ntwo"} for p in paths]
+asked = []
+bm.fetch = lambda tool, args: asked.append(args["query"]) or json.dumps({"results": hits})
+for argv in (["search", "netz", "dns"], ["search", "--mitschriften", "netz"]):
+    bm.sys.argv = ["bm"] + argv
+    bm.main()
+assert asked == ["netz dns", "netz"], asked
+many = [{"file_path": "sessions/%d.md" % i} for i in range(20)] + [{"file_path": "projects/pi.md"}]
+assert [r["file_path"] for r in bm.ranked(many)][:2] == ["projects/pi.md", "sessions/0.md"]
+assert len(bm.ranked(many)) == 10
+EOF
+)
+want="projects/pi.md regeln/r.md sessions/a.md lagebild.md chat/x/b.md sessions/a.md lagebild.md chat/x/b.md"
+[[ $(grep -oP '^- \K\S+' <<<"$out" | xargs) == "$want" ]] || { echo "FAIL: search order: $out" >&2; exit 1; }
+
 # test_store_only: "bm --store firma" is the overview, not a traceback. BM_URL wins over --store
 # (as the help says), so this test reaches the closed port and never the real store.
 out=$(python3 -I bm.py --store firma 2>&1 </dev/null) && { echo "FAIL: exit 0" >&2; exit 1; }
