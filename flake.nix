@@ -256,10 +256,10 @@
         updater =
           lib.findFirst (p: p.name or "" == "lab-update") (throw "lab-update package missing from bandit-lab systemPackages")
           self.nixosConfigurations.bandit-lab.config.environment.systemPackages;
-        # The manual history-rewrite override must never be reachable from a
-        # unit (timer or otherwise): unattended runs are fast-forward only.
+        # The manual history-rewrite override and the approval of a Vaultwarden
+        # change must never be reachable from a unit (timer or otherwise).
         # This is a lint (a wrapper script hides its text); the updater itself
-        # also refuses the flag whenever INVOCATION_ID shows a systemd unit.
+        # also refuses both whenever INVOCATION_ID shows a systemd unit.
         unitText = svc:
           lib.concatStringsSep " " (
             lib.concatMap (k: map toString (lib.toList (svc.serviceConfig.${k} or [])))
@@ -269,11 +269,11 @@
           );
         labConfig = self.nixosConfigurations.bandit-lab.config;
         overrideUnits =
-          lib.attrNames (lib.filterAttrs (_: svc: lib.hasInfix "--allow-non-ff" (unitText svc))
+          lib.attrNames (lib.filterAttrs (_: svc: lib.hasInfix "--allow-non-ff" (unitText svc) || lib.hasInfix "lab-update approve" (unitText svc))
             (labConfig.systemd.services // labConfig.systemd.user.services));
       in
         assert nixpkgs.lib.assertMsg (overrideUnits == [])
-        "units must not pass --allow-non-ff to lab-update: ${toString overrideUnits}";
+        "units must not pass --allow-non-ff or approve to lab-update: ${toString overrideUnits}";
         # The build fetches the private bandit-cluster input over SSH as root (git+ssh, in the nix client).
         assert nixpkgs.lib.assertMsg (labConfig.programs.ssh.knownHosts ? "github.com"
           && lib.hasInfix "IdentityFile ${labConfig.sops.secrets.bandit-cluster-deploy-key.path}" labConfig.programs.ssh.extraConfig)
