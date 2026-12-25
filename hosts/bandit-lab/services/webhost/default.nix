@@ -156,6 +156,28 @@ in {
   networking.firewall.extraStopCommands = "iptables ${tailscaleRule "-D"} || true\nip6tables ${tailscaleRule "-D"} || true";
 
   # ── Docker ────────────────────────────────────────────────────────────────
+  # Container list for read-only checks: cat /run/lab-status/container.txt
+  systemd.services.lab-status = {
+    description = "Write the container list to /run/lab-status";
+    startAt = "*:0/5";
+    serviceConfig = {
+      Type = "oneshot";
+      TimeoutStartSec = "1min";
+      RuntimeDirectory = "lab-status";
+      RuntimeDirectoryPreserve = true;
+      ExecStart = pkgs.writeShellScript "lab-status" ''
+        set -eu
+        PATH=${pkgs.coreutils}/bin
+        {
+          date '+as of %F %T'
+          ${config.virtualisation.docker.package}/bin/docker ps -a --format 'docker {{.Names}} {{.Image}} {{.Status}}' || echo 'docker: no answer'
+          ${pkgs.podman}/bin/podman ps -a --format 'podman {{.Names}} {{.Image}} {{.Status}}' || echo 'podman: no answer'
+        } >/run/lab-status/container.txt.new
+        mv /run/lab-status/container.txt.new /run/lab-status/container.txt
+      '';
+    };
+  };
+
   # Every mcbots deploy leaves a 1.5 GB mcbots:<hash> image that prune keeps (tagged, not dangling).
   # Not `prune --all`: hand-built images (artex, aiia-ghost) would go too. rmi refuses images a
   # container still uses; mcbots reloads its own from the Nix store. Build cache only costs rebuild time.
