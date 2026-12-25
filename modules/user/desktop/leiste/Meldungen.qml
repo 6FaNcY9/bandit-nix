@@ -159,7 +159,7 @@ Singleton {
     }
 
     // qmllint disable unresolved-type
-    GlobalShortcut { // Super+` (hyprland/bindings.nix)
+    GlobalShortcut { // Super+^ (hyprland/bindings.nix)
         name: "meldungen"
         description: "Menü bei Meldungen auf und zu"
         onPressed: Daten.menue("meldungen")

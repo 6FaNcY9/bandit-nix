@@ -159,11 +159,12 @@
     (execBinding "F11" "~/.local/bin/hypr-screenshot" "region screenshot")
     (execBinding "${mod} + SHIFT + s" "~/.local/bin/hypr-screenshot" "region screenshot")
 
-    # Notifications: the desktop bar's (leiste/Meldungen.qml) or mako's
+    # Notifications: the desktop bar's (leiste/Meldungen.qml) or mako's. code:49 is the key left of 1: on the layout "at" it is a
+    # dead key, and no key there gives a "grave" without Shift.
     (
       if shellMeldungen
-      then bind "${mod} + grave" ''hl.dsp.global("quickshell:meldungen")'' "Meldungen (Verlauf im Menü)"
-      else execBinding "${mod} + grave" "${pkgs.mako}/bin/makoctl restore" "restore last notification"
+      then bind "${mod} + code:49" ''hl.dsp.global("quickshell:meldungen")'' "Meldungen (Verlauf im Menü)"
+      else execBinding "${mod} + code:49" "${pkgs.mako}/bin/makoctl restore" "restore last notification"
     )
     (execBinding "${mod} + SHIFT + d" (
       if shellMeldungen
@@ -237,8 +238,8 @@
   ];
   prettyKeys =
     builtins.replaceStrings
-    ["SUPER" "SHIFT" "CTRL" "SPACE" "semicolon" "grave" "period" "mouse:272" "mouse:273" "mouse_down" "mouse_up" "XF86"]
-    ["Super" "Shift" "Ctrl" "Space" ";" "`" "." "Maus links" "Maus rechts" "Rad runter" "Rad hoch" ""];
+    ["SUPER" "SHIFT" "CTRL" "SPACE" "semicolon" "code:49" "period" "mouse:272" "mouse:273" "mouse_down" "mouse_up" "XF86"]
+    ["Super" "Shift" "Ctrl" "Space" ";" "^ (links neben der 1)" "." "Maus links" "Maus rechts" "Rad runter" "Rad hoch" ""];
   menuRow = group: b: "${group}\t${prettyKeys (builtins.head b._args)}\t${(builtins.elemAt b._args 2).description}\n";
 in {
   home.file.".local/share/keybinds-menu/hyprland.tsv".text =
