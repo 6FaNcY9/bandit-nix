@@ -305,6 +305,19 @@
         noData = "Alerting";
         window = 600;
       }}
+      ${rule {
+        uid = "bandit-lab-update-failing";
+        title = "Lab update is failing";
+        for = "0m";
+        severity = "critical";
+        summary = "lab-update-apply failed, main is not deployed (journalctl -u lab-update-apply)";
+        # Hourly unit, "failed" only between two runs: 90 minutes bridge the run itself. Not in criticalUnits: that would page every hour.
+        expr = ''max_over_time(node_systemd_unit_state{name="lab-update-apply.service", state="failed"}[90m])'';
+        op = "gt";
+        threshold = 0;
+        noData = "OK";
+        window = 5400;
+      }}
       ${pkgs.lib.optionalString mc (rule {
         uid = "bandit-lab-minecraft-down";
         title = "Minecraft or bot hub not active";
