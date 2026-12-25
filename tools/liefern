@@ -74,7 +74,7 @@ gruppe() {
   printf '%s' "$g"
 }
 # git signs every commit here (commit.gpgsign), so any command that makes one counts, not only -S
-signiert() { grep -qE -- '^[^#]*((^|[[:space:](])-S([[:space:])]|$)|ship-claude|git .*(commit|merge|cherry-pick|rebase|revert|pull))' "$1"; }
+signiert() { grep -qE -- '^[^#]*((^|[[:space:](])-S([[:space:])]|$)|ship-claude|git .*(commit|merge|cherry-pick|rebase|revert|pull|am ))' "$1"; }
 # maske FILE: its text without colours and secrets. Mask first, cut later: half a private key is not recognised.
 # An older zeig would type --maske into the owner's window, so without the filter nothing is shown.
 maske() {
@@ -208,10 +208,10 @@ schau)
   export LIEFERN_NOTIZ=$lauf/notiz
   n=${#q[@]} i=0 gut=0 schlecht=0 abbruch=0 offen=()
   declare -A zu=()
-  # Ctrl-C ends the whole run, also when the running program turns it into a normal error. A trap, not '' (ignore):
-  # the scripts would inherit an ignored signal.
-  trap 'abbruch=1' INT
+  # Ctrl-C ends the whole run, also when the running program turns it into a normal exit. While a script runs it is a
+  # trap, not '' (ignore), which the script would inherit. Afterwards it is ignored until the result is written down.
   for e in "${q[@]}"; do
+    trap 'abbruch=1' INT
     ((abbruch == 0)) || break
     i=$((i + 1))
     s=${skripte[i - 1]} satz=${saetze[i - 1]} g=${gruppen[i - 1]}
@@ -237,17 +237,20 @@ schau)
       exec {aus}> >(exec 9>&- && tee -- "$lauf/$i-$(basename "$s").log")
       tee_pid=$! rc=0
       bash "$kopie" >&"$aus" 2>&1 9>&- {aus}>&- || rc=$?
+      waehrend=$abbruch
       exec {aus}>&-
       for _ in {1..20}; do
         kill -0 "$tee_pid" 2>/dev/null || break
-        sleep 0.1
+        sleep 0.1 || true # Ctrl-C ends it
       done
+      trap '' INT
       case $rc in
       0) status=geliefert ;;
       20) status=verschoben why="geht gerade nicht" ;;
       *) why="Fehler, Exit-Code $rc" ;;
       esac
-      if ((abbruch && rc != 0)); then status=abgebrochen why="von dir abgebrochen"; fi
+      # exit 0 proves nothing here: a script may go on after its interrupted program
+      if ((waehrend)); then status=abgebrochen why="von dir abgebrochen, vielleicht halb fertig"; fi
     fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "$status" "$rc" "$g" "$s" "$satz" >>"$lauf/stand.tsv"
     if [[ $status != geliefert ]]; then

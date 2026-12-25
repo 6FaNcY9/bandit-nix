@@ -167,6 +167,7 @@ out=$(echo j | l 2>&1); [[ $(<"$t/log") == ybleibt && $out == *"Alles geliefert 
 
 # Ctrl-C in a real terminal ends the run, even when the program turns it into exit 1; schau names it.
 # A password typed at the terminal reaches the script and not the log.
+for ende in 'exit 1' 'true'; do
 leer; mk zdanach
 cat >"$HOME/faengt.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -176,6 +177,7 @@ python3 -c 'import signal, sys, time
 signal.signal(signal.SIGINT, lambda *a: sys.exit(1))
 print("BEREIT", flush=True); time.sleep(20)'
 EOF
+echo "$ende" >>"$HOME/faengt.sh"
 l add "$HOME/faengt.sh" "Faengt" >/dev/null; l add "$HOME/zdanach.sh" "Danach" >/dev/null
 cat >"$t/terminal.py" <<'EOF'
 import os, pty, select, sys, time
@@ -202,6 +204,14 @@ EOF
 out=$(python3 "$t/terminal.py" "$here/liefern")
 [[ $out == *"Laenge 9"*"von dir abgebrochen"*"Abgebrochen."* && ! -e $t/log && $(l -n | wc -l) == 2 ]]
 out=$(l schau); [[ $out == *"1. abgebrochen"*"BEREIT"* && $out != *geheim789* ]]
+done
+
+# Ctrl-C after the script is through (something it left running still holds the output): it counts, the next one waits
+leer
+printf '#!/usr/bin/env bash\nread -r -p "Passwort: " _\n(sleep 0.5; echo BEREIT; sleep 5) &\n' >"$HOME/faengt.sh"
+l add "$HOME/faengt.sh" "Faengt" >/dev/null; l add "$HOME/zdanach.sh" "Danach" >/dev/null
+out=$(python3 "$t/terminal.py" "$here/liefern")
+[[ $out == *"Abgebrochen."*"1 von 2"* && ! -e $t/log && $(l -n) == "1. Danach" ]]
 
 leer
 # a script that is gone is reported and stays queued
