@@ -26,12 +26,12 @@
         static_configs:
           - targets: ["${repoConfig.lab.tailscaleIp}:4000"]
 
-      # Public endpoint reachability. Cloudflare Access can return a login
-      # redirect without contacting the tunnel or origin application.
+      # Public endpoint reachability: Cloudflare Access must answer with its login
+      # redirect. It does so without contacting the tunnel or origin application.
       - job_name: blackbox-wan
         metrics_path: /probe
         params:
-          module: [http_wan]
+          module: [http_access_gate]
         static_configs:
           - targets:
               - https://vault.atmosphaere.at

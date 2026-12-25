@@ -100,6 +100,9 @@ in
           assert probe("http_origin", 8081) == "probe_success 0"
           assert probe("http_wan", 8081) == "probe_success 1"
 
+      with subtest("a redirect to anywhere but the Access login fails"):
+          assert probe("http_access_gate", 8081) == "probe_success 0"
+
       with subtest("edge reachability cannot hide stopped origin"):
           machine.succeed("systemctl stop origin-fixture.service")
           assert probe("http_origin", 8080) == "probe_success 0"
