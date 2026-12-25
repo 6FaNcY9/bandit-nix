@@ -10,26 +10,74 @@
 # (tools/wt sweep --apply; back with: wt restore NAME) and runs lab-apply
 # (finger); a refused push keeps the worktree. The dirty tree in
 # --repo cannot leak in because nothing is read from it but the object database.
-# --dry-run skips signing, the signature check, the build and lab-apply (for tests).
+# --push is for every other repository:
+#   tools/ship-claude --push [--merge MSG] [--check CMD] --repo DIR SHA...
+# No lab build, no sweep, no lab-apply. It pushes and then moves the main checkout in --repo forward when that loses
+# nothing; when not, the ship is still done and a note says so ($LIEFERN_NOTIZ). Safe to run again: what is on main
+# already is not shipped twice. --merge MSG makes one signed merge commit of one SHA instead of cherry-picks.
+# --check CMD runs in the worktree before the push (bash -euo pipefail); when it fails, nothing is pushed.
+# --dry-run skips signing, the signature check, the build and lab-apply (for tests). With --push it stops before the
+# push; with --deploy it still pushes to the remote.
 set -euo pipefail
 
-dry=0 deploy=0 repo=. remote=origin
+args=("$@")
+dry=0 deploy=0 push=0 merge='' check='' repo=. remote=origin
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --dry-run) dry=1 ;;
     --deploy) deploy=1 ;;
+    --push) push=1 ;;
+    --merge) merge=${2:?--merge MSG}; shift ;;
+    --check) check=${2:?--check CMD}; shift ;;
     --repo) repo=${2:?--repo DIR}; shift ;;
     --remote) remote=${2:?--remote NAME}; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
-(($#)) || { echo "usage: ship-claude [--deploy] [--dry-run] [--repo DIR] [--remote NAME] SHA..." >&2; exit 2; }
+(($#)) || { echo "usage: ship-claude [--deploy | --push] [--merge MSG] [--check CMD] [--dry-run] [--repo DIR] [--remote NAME] SHA..." >&2; exit 2; }
+((deploy + push < 2)) || { echo "--deploy or --push, not both" >&2; exit 2; }
+[[ -z $merge ]] || (($# == 1)) || { echo "--merge takes exactly one SHA" >&2; exit 2; }
 
 repo=$(realpath "$repo")
 git -C "$repo" fetch -q "$remote" main
-for sha in "$@"; do git -C "$repo" cat-file -e "$sha^{commit}" 2>/dev/null || { echo "not a commit: $sha" >&2; exit 1; }; done
+opts=("${args[@]:0:${#args[@]}-$#}")
+# Full SHAs from here on: HEAD or a branch name means something else in the worktree.
+shas=()
+for sha in "$@"; do
+  full=$(git -C "$repo" rev-parse -q --verify "$sha^{commit}") || { echo "not a commit: $sha" >&2; exit 1; }
+  shas+=("$full")
+done
 
+# A merge that was cut off (2026-12-25: the passphrase window timed out) may go only when nothing is lost with it:
+# one merged commit that is on main by now, no conflicts, no other change to tracked files, exactly git's own result.
+lossless_leftover_merge() {
+  local file head want
+  file=$(git -C "$repo" rev-parse --path-format=absolute --git-path MERGE_HEAD)
+  [[ -f $file && $(wc -l <"$file") -eq 1 ]] || return 1
+  head=$(<"$file")
+  git -C "$repo" merge-base --is-ancestor "$head" "$remote/main" || return 1
+  [[ -z $(git -C "$repo" ls-files -u) ]] || return 1
+  git -C "$repo" diff --quiet || return 1
+  want=$(git -C "$repo" merge-tree --write-tree HEAD "$head") || return 1
+  [[ $(git -C "$repo" write-tree) == "$want" ]]
+}
+# The main checkout follows. The ship is done by then, so nothing here fails it.
+follow() {
+  if [[ $(git -C "$repo" branch --show-current) == main ]]; then
+    if git -C "$repo" merge-base --is-ancestor HEAD "$remote/main" && lossless_leftover_merge &&
+      git -C "$repo" merge --abort; then
+      echo "removed a leftover merge in $repo: it is on main now"
+    fi
+    # git overwrites ignored files without a word otherwise
+    if git -C "$repo" merge --ff-only --no-overwrite-ignore -q "$remote/main"; then return 0; fi
+  fi
+  local note="${repo##*/} ist auf main, dein Ordner $repo wurde aber nicht nachgezogen (offene Änderungen oder anderer Zweig)."
+  echo "$note"
+  [[ -z ${LIEFERN_NOTIZ:-} ]] || echo "$note" >>"$LIEFERN_NOTIZ" || true
+}
+
+base=$(git -C "$repo" rev-parse "$remote/main")
 wt=$(mktemp -u "${TMPDIR:-/tmp}/ship-XXXXXX")
 git -C "$repo" worktree add -q --detach "$wt" "$remote/main"
 ok=0
@@ -37,18 +85,65 @@ trap '((ok)) || git -C "$repo" worktree remove --force "$wt" 2>/dev/null' EXIT
 
 sign=(-S)
 ((dry)) && sign=()
-# --empty=drop: a commit already on main (shipped before, re-signed) is skipped instead of failing
-git -C "$wt" cherry-pick --empty=drop "${sign[@]}" "$@" >/dev/null
+if [[ -n $merge ]]; then
+  git -C "$wt" merge -q --no-ff "${sign[@]}" -m "$merge" "${shas[0]}" >&2 || { echo "the merge failed, nothing pushed" >&2; exit 1; }
+else
+  picks=("${shas[@]}")
+  if ((push)); then
+    # Shipped once is shipped, also when main changed or reverted it since: compare the patch, not the result.
+    picks=()
+    for sha in "${shas[@]}"; do
+      if git -C "$repo" merge-base --is-ancestor "$sha" "$remote/main" ||
+        [[ $(git -C "$repo" cherry "$remote/main" "$sha" "$sha^" 2>/dev/null) == "- "* ]]; then
+        echo "was on main before, skipped: ${sha:0:7}"
+      else
+        picks+=("$sha")
+      fi
+    done
+  fi
+  # --empty=drop: a commit already on main (shipped before, re-signed) is skipped instead of failing
+  ((${#picks[@]} == 0)) || git -C "$wt" cherry-pick --empty=drop "${sign[@]}" "${picks[@]}" >/dev/null
+fi
 n=$(git -C "$wt" rev-list --count "$remote/main..HEAD")
-((n)) || { echo "already on main: nothing to ship"; exit 0; }
+if ((n == 0)); then
+  echo "already on main: nothing to ship"
+  ((push == 0)) || follow
+  exit 0
+fi
 
+# what is verified now is what gets pushed, whatever --check does in the worktree
+rev=$(git -C "$wt" rev-parse HEAD)
 if ((dry)); then
   echo "dry run: skipped signing, signature check and build"
+elif [[ -n $merge ]]; then
+  # only the merge commit is new; the commits in it stay as they are
+  git -C "$wt" verify-commit HEAD || { echo "the merge needs a good signature" >&2; exit 1; }
 else
   sig=$(git -C "$wt" log --show-signature -"$n" | grep -E "^commit|Good signature|BAD" || true)
   echo "$sig"
   [[ $(grep -c "Good signature" <<<"$sig") -eq "$n" ]] || { echo "every commit needs a good signature" >&2; exit 1; }
-  rev=$(git -C "$wt" rev-parse HEAD)
+fi
+[[ -z $check ]] || (cd "$wt" && bash -euo pipefail -c "$check") || { echo "the check failed, nothing pushed" >&2; exit 1; }
+
+if ((push && dry)); then
+  echo "dry run: not pushed"
+  exit 0
+fi
+if ((push)); then
+  if ! git -C "$wt" push "$remote" "$rev:refs/heads/main"; then
+    git -C "$repo" fetch -q "$remote" main
+    [[ -z ${SHIP_AGAIN:-} && $(git -C "$repo" rev-parse "$remote/main") != "$base" ]] || { echo "the push was refused" >&2; exit 1; }
+    # someone else was faster: once more on the new main, never forced
+    echo "main moved meanwhile: once more on the new main"
+    git -C "$repo" worktree remove --force "$wt"
+    SHIP_AGAIN=1 exec "$BASH" "$0" "${opts[@]}" "${shas[@]}"
+  fi
+  echo "pushed: ${rev:0:7} to $remote/main"
+  follow
+  exit 0
+fi
+
+if ((dry == 0)); then
   # ref: the worktree is detached, and without one Nix warns that it cannot read HEAD; rev decides what is built
   nix build "git+file://$wt?rev=$rev&ref=main#nixosConfigurations.bandit-lab.config.system.build.toplevel" --no-link --no-update-lock-file
 fi

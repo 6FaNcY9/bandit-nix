@@ -50,6 +50,108 @@ grep -q "^already on main" <<<"$out"
 [[ $(git -C "$t/origin.git" rev-parse main) == "$before" ]]
 [[ $(git -C "$t/work" worktree list | wc -l) -eq 1 ]]
 
+# ── --push: any other repository ──
+git init -q --bare -b main "$t/o2.git"; git clone -q "$t/o2.git" "$t/w2" 2>/dev/null; cd "$t/w2"
+echo a >f; git add f; git commit -qm base; git push -q origin HEAD
+new() { git checkout -qb "$1" main; echo "$1" >"$1"; git add "$1"; git commit -qm "$1"; git rev-parse HEAD; git checkout -q main; }
+remote_main() { git -C "$t/o2.git" rev-parse main; }
+# fake gpg: signs and verifies without a key; while $t/no-key exists it fails like a passphrase window that timed out
+mkdir "$t/bin"
+cat >"$t/bin/gpg" <<EOF
+#!/usr/bin/env bash
+cat >/dev/null
+[[ ! -e $t/no-key ]] || { echo "Timeout" >&2; exit 2; }
+if [[ " \$* " == *" --verify "* ]]; then
+  echo "[GNUPG:] NEWSIG"; echo "[GNUPG:] GOODSIG 0000000000000000 t"; echo 'gpg: Good signature from "t"' >&2
+else
+  printf '%s\n' "-----BEGIN PGP SIGNATURE-----" "" "x" "-----END PGP SIGNATURE-----"; echo "[GNUPG:] SIG_CREATED " >&2
+fi
+EOF
+chmod +x "$t/bin/gpg"; PATH=$t/bin:$PATH
+s() { "$here/ship-claude" --push --repo "$t/w2" "$@"; }
+clean() { [[ $(git worktree list | wc -l) -eq 1 ]]; }
+fail() { echo "$1" >&2; exit 1; }
+export LIEFERN_NOTIZ=$t/notiz
+
+# a merge commit, checked in the worktree; the checkout follows; a second run ships nothing
+a=$(new a)
+out=$(s --merge "Merge a" --check "[[ \$(cat a) == a && \$PWD != $t/w2 ]]" "$a")
+grep -q "^pushed: " <<<"$out"
+[[ $(git log -1 --format=%s origin/main) == "Merge a" && $(git rev-parse HEAD) == $(remote_main) && ! -e $LIEFERN_NOTIZ ]]; clean
+before=$(remote_main); out=$(s --merge "Merge a" "$a")
+grep -q "^already on main" <<<"$out"; [[ $(remote_main) == "$before" ]]; clean
+
+# a red check pushes nothing
+b=$(new b); if s --check false "$b" >/dev/null 2>&1; then fail "red check pushed"; fi
+[[ $(remote_main) == "$before" ]]; clean
+
+# a leftover half merge of what ships now goes, untracked files stay
+echo mine >loose; git merge -q --no-ff --no-commit b >/dev/null
+out=$(s --merge "Merge b" "$b")
+grep -q "^removed a leftover merge" <<<"$out"
+[[ ! -e .git/MERGE_HEAD && $(git rev-parse HEAD) == $(remote_main) && $(cat loose) == mine ]]; clean
+
+# with one more change in it, unstaged or staged, the half merge stays; the ship counts, a note says so
+c=$(new c); git merge -q --no-ff --no-commit c >/dev/null; echo own >>f
+s --merge "Merge c" "$c" >/dev/null 2>&1
+[[ -e .git/MERGE_HEAD && $(tail -1 f) == own && $(git log -1 --format=%s origin/main) == "Merge c" ]]; clean
+grep -q "nicht nachgezogen" "$LIEFERN_NOTIZ"
+git add f; s --merge "Merge c" "$c" >/dev/null 2>&1; [[ -e .git/MERGE_HEAD && $(tail -1 f) == own ]]
+git show HEAD:f >f; git add f; s --merge "Merge c" "$c" >/dev/null # the change is gone: the next run tidies up
+[[ ! -e .git/MERGE_HEAD && $(git rev-parse HEAD) == $(remote_main) ]]
+
+# a leftover merge of something that is not on main stays
+d=$(new d); e=$(new e); git merge -q --no-ff --no-commit d >/dev/null
+s "$e" >/dev/null 2>&1; [[ $(cat .git/MERGE_HEAD) == "$d" ]]; git merge --abort
+
+# someone else pushes in between: once more on the new main, both land; refused again: stop, never forced
+git clone -q "$t/o2.git" "$t/w3" 2>/dev/null
+cat >"$t/faster" <<EOF
+cd $t/w3 && git pull -q --ff-only && date +%N >>other && git add other && git commit -qm other && git push -q origin HEAD
+EOF
+g=$(new g); out=$(s --check "[[ -n \${SHIP_AGAIN:-} ]] || bash $t/faster" "$g" 2>&1)
+grep -q "^main moved meanwhile" <<<"$out"
+git show origin/main:other >/dev/null; [[ $(git show origin/main:g) == g ]]; clean
+h=$(new h); if s --check "bash $t/faster" "$h" >/dev/null 2>&1; then fail "refused push accepted"; fi
+[[ $(git -C "$t/o2.git" log -1 --format=%s main) == other ]]; clean
+
+# no signature, no push, for a merge and for a pick; a dry run pushes nothing either
+i=$(new i); before=$(remote_main); touch "$t/no-key"
+if s "$i" >/dev/null 2>&1; then fail "unsigned pick pushed"; fi
+if s --merge "Merge i" "$i" >/dev/null 2>&1; then fail "unsigned merge pushed"; fi
+rm "$t/no-key"; s --dry-run "$i" >/dev/null
+[[ $(remote_main) == "$before" ]]; clean
+
+# a failing step in the middle of the check counts, a commit made by the check is not pushed
+if s --check $'false\ntrue' "$i" >/dev/null 2>&1; then fail "half red check pushed"; fi
+s --check 'git commit -q --allow-empty -m sneaked' "$i" >/dev/null 2>&1
+[[ $(git log -1 --format=%s origin/main) == i ]]; clean
+
+# HEAD means the caller's commit
+git merge -q --ff-only origin/main; new j >/dev/null; git checkout -q j
+s HEAD >/dev/null 2>&1; [[ $(git show origin/main:j) == j ]]; git checkout -q main
+
+# an ignored file that main now brings along is not overwritten; the ship counts, a note says so
+git merge -q --ff-only origin/main; k=$(new k); echo k >>.git/info/exclude; echo mywork >k; : >"$LIEFERN_NOTIZ"
+s "$k" >/dev/null 2>&1; [[ $(cat k) == mywork && $(git show origin/main:k) == k ]]; grep -q "nicht nachgezogen" "$LIEFERN_NOTIZ"
+rm k; git merge -q --ff-only origin/main
+
+# shipped, then reverted or changed on main: a rerun leaves that alone
+l=$(new l); s "$l" >/dev/null 2>&1; git revert --no-edit HEAD >/dev/null; git push -q origin HEAD; before=$(remote_main)
+out=$(s "$l"); grep -q "^was on main before" <<<"$out"; [[ $(remote_main) == "$before" ]]
+echo changed >j; git commit -qam "j changed"; git push -q origin HEAD; before=$(remote_main)
+s j >/dev/null; [[ $(remote_main) == "$before" ]]; clean
+
+# a conflicting merge says why it failed
+git checkout -qb m HEAD~1; echo other >j; git commit -qam m; git checkout -q main
+if out=$(s --merge "Merge m" m 2>&1); then fail "conflict pushed"; fi
+grep -q "CONFLICT" <<<"$out"; [[ $(remote_main) == "$before" ]]; clean
+
+# own unpushed commit on main: a leftover merge stays, because the checkout cannot follow anyway
+n=$(new n); git commit -q --allow-empty -m own; git merge -q --no-ff --no-commit n >/dev/null
+s "$n" >/dev/null 2>&1; [[ -e .git/MERGE_HEAD ]]
+cd "$t/work"
+
 # bad sha: fails and leaves no worktree behind
 if "$here/ship-claude" --dry-run --repo "$t/work" deadbeef 2>/dev/null; then echo "bad sha accepted" >&2; exit 1; fi
 [[ $(git -C "$t/work" worktree list | wc -l) -eq 1 ]]
