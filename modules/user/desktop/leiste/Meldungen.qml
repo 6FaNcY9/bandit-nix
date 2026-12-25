@@ -51,10 +51,7 @@ Singleton {
         id: dienst
         keepOnReload: false
         actionsSupported: true
-        onNotification: n => {
-            Daten.streamPruefen();
-            n.tracked = true;
-        }
+        onNotification: n => n.tracked = true
     }
 
     Instantiator {
@@ -68,6 +65,7 @@ Singleton {
                 const n = modelData;
                 if (!n)
                     return;
+                Daten.streamPruefen(); // before every new text, also that of a replaced one
                 meldungen.liste = Logik.meldungRein(meldungen.liste, Logik.meldung({
                     id: nummer,
                     programm: n.appName,
@@ -92,7 +90,8 @@ Singleton {
             readonly property Timer frist: Timer {
                 onTriggered: eine.modelData?.expire()
             }
-            readonly property Timer neuLesen: Timer { // a replaced one changes several properties at once
+            // A replaced one changes several properties at once. Sent again without any change, it reports nothing and keeps its time.
+            readonly property Timer neuLesen: Timer {
                 interval: 0
                 onTriggered: eine.lesen()
             }
@@ -108,6 +107,9 @@ Singleton {
                     eine.neuLesen.start();
                 }
                 function onUrgencyChanged(): void {
+                    eine.neuLesen.start();
+                }
+                function onExpireTimeoutChanged(): void {
                     eine.neuLesen.start();
                 }
                 function onActionsChanged(): void {
