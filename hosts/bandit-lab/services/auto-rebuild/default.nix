@@ -252,6 +252,10 @@
 in {
   environment.systemPackages = [labUpdate];
 
+  # The text of Vaultwarden's environment template (sops placeholders, no secret) as part of the system,
+  # so two built systems can be compared.
+  environment.etc."lab-update/vaultwarden-env".text = config.sops.templates."vaultwarden.env".content;
+
   # The private flake input bandit-cluster (git+ssh): a read-only GitHub deploy key, for root only,
   # used by the self-build above. The owner adds the key to secrets/lab.yaml.
   sops.secrets.bandit-cluster-deploy-key = {};
