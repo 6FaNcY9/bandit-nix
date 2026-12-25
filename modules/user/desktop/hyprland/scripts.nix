@@ -8,8 +8,9 @@
   wie = pkgs.writers.writePython3Bin "wie" {flakeIgnore = ["E501"];} (builtins.readFile ../../../../tools/wie.py);
   liefern = pkgs.writeShellApplication {
     name = "liefern";
-    # gpg, sudo and the rest of the scripts' tools come from the owner's PATH
-    runtimeInputs = [pkgs.coreutils pkgs.gnused pkgs.gnugrep pkgs.git pkgs.util-linux];
+    # The queued scripts inherit this PATH: no util-linux here, its mount and su would hide the system's setuid ones.
+    # flock, git, gpg and sudo come from the system.
+    runtimeInputs = [pkgs.coreutils pkgs.gnused pkgs.gnugrep];
     text = builtins.readFile ../../../../tools/liefern;
   };
   wt = pkgs.writeShellApplication {

@@ -129,6 +129,81 @@ printf 'git merge x\n' >"$HOME/direkt.sh"
 [[ $(l add "$HOME/direkt.sh" "x" 2>&1) == *"Haupt-Ordner direkt"*"Eingestellt als Nr. 1"* ]]
 leer
 
+# many sessions add at once: nothing gets lost
+leer; pids=()
+for k in {1..20}; do mk "p$k"; l add "$HOME/p$k.sh" "P$k" >/dev/null & pids+=($!); done
+for k in "${pids[@]}"; do wait "$k"; done
+[[ $(l -n | wc -l) == 20 ]]
+
+# a git command that signs by config (no -S) unlocks too, also in a big script
+leer
+{ printf '#!/usr/bin/env bash\n: git -C x cherry-pick y\n'; for k in {1..4000}; do echo ": Zeile $k ............................................"; done; } >"$HOME/gross.sh"
+l add "$HOME/gross.sh" "Gross" >/dev/null; echo j | l >/dev/null; [[ -s $t/gpg.log ]]
+
+# a line added to a script while it runs does not run
+leer
+printf '#!/usr/bin/env bash\necho "echo NEU >>%s/log" >>"$HOME/waechst.sh"\nsleep 0.2\necho alt >>"%s/log"\n' "$t" "$t" >"$HOME/waechst.sh"
+l add "$HOME/waechst.sh" "Waechst" >/dev/null; echo j | l >/dev/null; [[ $(<"$t/log") == alt ]]
+
+# schau: a key longer than the shown end and a secret in a note stay hidden
+leer
+cat >"$HOME/leck.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "-----BEGIN TEST PRIVATE KEY-----"
+for k in {1..50}; do echo "SCHLUESSELZEILE$k"; done
+echo "-----END TEST PRIVATE KEY-----"
+for k in {1..20}; do echo "danach $k"; done
+echo "token=geheim456" >>"$LIEFERN_NOTIZ"
+exit 1
+EOF
+l add "$HOME/leck.sh" "Leck" >/dev/null; echo j | l >/dev/null 2>&1 && exit 1
+out=$(l schau); [[ $out == *"danach 20"*"Hinweis: token="* && $out != *SCHLUESSELZEILE* && $out != *geheim456* ]]
+
+# an entry file that vanishes meanwhile does not stop the rest
+leer; mk ybleibt
+printf '#!/usr/bin/env bash\nrm "$LIEFERN_DIR"/warten/*\n' >"$HOME/xweg.sh"
+l add "$HOME/xweg.sh" "Weg" >/dev/null; l add "$HOME/ybleibt.sh" "Bleibt" >/dev/null
+out=$(echo j | l 2>&1); [[ $(<"$t/log") == ybleibt && $out == *"Alles geliefert (2)"*"nicht wegräumen"* ]]
+
+# Ctrl-C in a real terminal ends the run, even when the program turns it into exit 1; schau names it.
+# A password typed at the terminal reaches the script and not the log.
+leer; mk zdanach
+cat >"$HOME/faengt.sh" <<'EOF'
+#!/usr/bin/env bash
+read -r -s -p "Passwort: " p </dev/tty
+echo "Laenge ${#p}"
+python3 -c 'import signal, sys, time
+signal.signal(signal.SIGINT, lambda *a: sys.exit(1))
+print("BEREIT", flush=True); time.sleep(20)'
+EOF
+l add "$HOME/faengt.sh" "Faengt" >/dev/null; l add "$HOME/zdanach.sh" "Danach" >/dev/null
+cat >"$t/terminal.py" <<'EOF'
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", sys.argv[1]])
+out = b""
+schritte = [(b"[j/N]", b"j\n"), (b"Passwort:", b"geheim789\n"), (b"BEREIT", b"\x03"), (b"Enter schlie", b"\n")]
+ende = time.time() + 15
+while time.time() < ende:
+    if select.select([fd], [], [], 0.2)[0]:
+        try:
+            neu = os.read(fd, 4096)
+        except OSError:
+            break
+        if not neu:
+            break
+        out += neu
+    if schritte and schritte[0][0] in out:
+        os.write(fd, schritte.pop(0)[1])
+sys.stdout.buffer.write(out)
+sys.exit(0 if not schritte and os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 1 else 1)
+EOF
+out=$(python3 "$t/terminal.py" "$here/liefern")
+[[ $out == *"Laenge 9"*"von dir abgebrochen"*"Abgebrochen."* && ! -e $t/log && $(l -n | wc -l) == 2 ]]
+out=$(l schau); [[ $out == *"1. abgebrochen"*"BEREIT"* && $out != *geheim789* ]]
+
+leer
 # a script that is gone is reported and stays queued
 mk vier
 l add "$HOME/vier.sh" "Viertes Ding" >/dev/null
