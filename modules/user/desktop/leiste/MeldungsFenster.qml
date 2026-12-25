@@ -76,7 +76,7 @@ PanelWindow { // qmllint disable uncreatable-type
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: if (!ruhig.running) Meldungen.zu(meldung.modelData)
+                    onClicked: if (!ruhig.running) Meldungen.ausloesen(meldung.modelData, "default") // as with mako; without one it only closes
                 }
                 Column {
                     id: inhalt

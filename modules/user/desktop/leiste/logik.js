@@ -652,8 +652,8 @@ function meldung(n, zeit) {
         text: fremdText(n.text, 600, true),
         dringend: n.dringlichkeit === 2,
         leise: n.dringlichkeit === 0,
-        // "default" often has no word of its own
-        aktionen: n.aktionen.slice(0, MAX_AKTIONEN).map(a => ({id: a.id, wort: fremdText(a.wort, 20) || "Öffnen"})),
+        // "default" is the click on the popup itself (Meldungen.ausloesen)
+        aktionen: n.aktionen.filter(a => a.id !== "default").slice(0, MAX_AKTIONEN).map(a => ({id: a.id, wort: fremdText(a.wort, 20) || "Öffnen"})),
         zeit: zeit, neu: !n.fluechtig, offen: true, fluechtig: n.fluechtig === true, gezeigt: false
     };
 }

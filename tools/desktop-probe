@@ -873,6 +873,13 @@ testen_meldungen() {
   pruefe "Klick auf „Ja“ meldet „ja“ zurück" eval '[[ $(cat /probe/antwort) == ja ]]'
   pruefe "und schließt sie" popup_weg
 
+  a=$(melde -A default= -A nein=Nein "Neue Post" >/probe/antwort 2>&1 & echo $!)
+  bis popup_da
+  sleep 0.6
+  klick 1900 70
+  pruefe "Klick auf die Meldung löst ihre Standard-Aktion aus" eval '[[ $(cat /probe/antwort) == default ]]'
+  pruefe "und schließt sie auch" popup_weg
+
   # markup stays text: with "<b>" as a tag the place after the word would be empty in both
   local foto
   melde Test fett && bis popup_da && sleep 0.4

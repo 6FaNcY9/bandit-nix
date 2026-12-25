@@ -546,7 +546,9 @@ test("notifications: odd input", () => {
     assert.equal(post(1, {titel: "a\nb\u202ec\u0007"}).titel, "a b c");
     assert.equal(post(1, {text: "a\r\n\n\nb\u2028c"}).text, "a\nb c");
     assert.equal(L.fremdText("ab😀cd", 4), "ab…"); // no half emoji
-    assert.deepEqual(post(1, {aktionen: [{id: "default", wort: ""}, {id: "ja", wort: "Ja"}]}).aktionen, [{id: "default", wort: "Öffnen"}, {id: "ja", wort: "Ja"}]);
+    // "default" is the click on the popup itself, not a button, and takes no place from the three
+    const alle = ["a", "default", "b", "c", "d"].map(id => ({id, wort: id === "b" ? "" : id}));
+    assert.deepEqual(post(1, {aktionen: alle}).aktionen, [{id: "a", wort: "a"}, {id: "b", wort: "Öffnen"}, {id: "c", wort: "c"}]);
     assert.equal(post(1, {dringlichkeit: 7}).dringend, false);
 });
 
