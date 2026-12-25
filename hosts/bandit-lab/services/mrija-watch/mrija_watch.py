@@ -632,6 +632,9 @@ def run_collect(cfg) -> dict:
 
     meta["instant_count"] = len(report.instant)
     meta["push_failed"] = push_failed
+    if not errors and not push_failed:
+        # The exit code stays 0 either way; monitoring/job-success.nix reads this stamp.
+        Path(cfg["state_path"]).with_name("last-success").touch()
     return meta
 
 

@@ -79,6 +79,7 @@
       fails=${home}/sync-fails
       if mbsync -c ${mbsyncrc} -a; then
         rm -f "$fails"
+        touch ${home}/last-success # monitoring/job-success.nix
         exit 0
       fi
       n=$(( $(cat "$fails" 2>/dev/null || echo 0) + 1 ))
@@ -114,6 +115,8 @@ in {
     [
       "d ${home} 0700 mail-archiv mail-archiv -"
       "d ${home}/index 0700 mail-archiv mail-archiv -"
+      # starts the clock of the "last success" alert on a host where the job never ran
+      "f ${home}/last-success 0600 mail-archiv mail-archiv -"
       # Dovecot's own INBOX is the Maildir root: keep it an empty, valid maildir.
       "d ${home}/Maildir 0700 mail-archiv mail-archiv -"
       "d ${home}/Maildir/cur 0700 mail-archiv mail-archiv -"

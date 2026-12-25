@@ -402,6 +402,29 @@
         threshold = 1800;
         noData = "Alerting";
       }}
+      ${rule {
+        uid = "bandit-lab-mail-archiv-stale";
+        title = "Mail archive not synced for 6 hours";
+        for = "30m";
+        severity = "warning";
+        summary = "mail-archiv has had no run without an error for more than 6 hours: journalctl -u mail-archiv";
+        # The scrape job owns the label "job", so Prometheus stores the metric's own one as exported_job.
+        expr = ''time() - lab_job_last_success_timestamp_seconds{exported_job="mail-archiv"}'';
+        op = "gt";
+        threshold = 21600;
+        noData = "Alerting";
+      }}
+      ${rule {
+        uid = "bandit-lab-mrija-watch-stale";
+        title = "mrija-watch without a clean run for 36 hours";
+        for = "30m";
+        severity = "warning";
+        summary = "mrija-watch has had no run without an error for more than 36 hours: journalctl -u mrija-watch-collect";
+        expr = ''time() - lab_job_last_success_timestamp_seconds{exported_job="mrija-watch"}'';
+        op = "gt";
+        threshold = 129600;
+        noData = "Alerting";
+      }}
                   # Malware spike: at least one client with >= 20 blocked
                   # malware-list hits in 10 min. The query returns a single count
                   # of such clients (a scalar the threshold can read directly; a

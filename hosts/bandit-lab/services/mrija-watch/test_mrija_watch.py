@@ -315,7 +315,9 @@ def test_missing_or_stale_maildir_is_an_error(tmp_path, monkeypatch):
     mail.mkdir(parents=True)
     (mail / "1.M1.host").write_bytes(b"From: a@b\r\nSubject: hi\r\n\r\nx\r\n")
     cfg["maildir"] = tmp_path / "mail"
+    assert not (tmp_path / "last-success").exists()
     assert mw.run_collect(cfg)["errors"] == []
+    assert (tmp_path / "last-success").exists()
     old = time.time() - 80 * 3600
     os.utime(mail / "1.M1.host", (old, old))
     assert any("Mail-Sync" in e for e in mw.run_collect(cfg)["errors"])

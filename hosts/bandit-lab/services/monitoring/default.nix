@@ -23,6 +23,7 @@ in {
     ./alerting.nix
     ./notify.nix
     ./netwatch.nix
+    ./job-success.nix
   ];
 
   # Host-side grafana system user so sops-install-secrets can resolve the
@@ -112,7 +113,7 @@ in {
         exec = [
           "--path.rootfs=/host"
           "--collector.systemd"
-          # *.prom files written by host units (aiia-create-stats)
+          # *.prom files written by host units (aiia-create-stats, lab-job-success)
           "--collector.textfile.directory=/host/var/lib/node-exporter-textfile"
           "--collector.systemd.unit-include=(sshd|docker|containerd|podman|traefik|cloudflared.*|postgresql|smbd|nmbd|ollama|tailscaled|lab-update-.*|restic-backups-lab|restic-backups-peer|restic-check|restic-peer-prune.*|minecraft-server-.*|minecraft-backup|docker-mcbots.*|postgresqlBackup.*|.*-pod|.*-network|prometheus|grafana|blackbox-exporter|node-exporter|nvidia-gpu-exporter|mrija-archive|vaultwarden)\\.(service|timer)"
         ];

@@ -35,6 +35,9 @@
   # IPAddress rules are relaxed to allow outbound traffic.
   sandbox = (import ../haertung.nix).nurEigenes;
 in {
+  # starts the clock of the "last success" alert on a host where the job never ran
+  systemd.tmpfiles.rules = ["f ${stateDir}/last-success 0600 ${username} users -"];
+
   systemd.services = {
     mrija-watch-collect = {
       description = "Collect mrija.org mail/web/dns findings and push alerts";

@@ -72,6 +72,7 @@ in
     export STATE_DIR=$PWD/sy MRIJA_MAILDIR=$PWD/emptymail
     RSYNC_MANIFEST=$PWD/manifest1 mrija-watch collect   # quiet baseline, 0 posts
     test "$(posts)" = 0 || { echo "B: baseline should not post"; exit 1; }
+    test -e sy/last-success || { echo "B: a clean run leaves no success stamp"; exit 1; }
     mrija-watch digest
     test "$(posts)" = 1 || { echo "B: digest must post exactly once"; exit 1; }
     grep -rq 'ruhig' posts-* || { echo "B: digest not quiet"; exit 1; }
@@ -81,8 +82,9 @@ in
     rm -f posts-*
     export STATE_DIR=$PWD/sz MRIJA_MAILDIR=$PWD/emptymail
     RSYNC_MANIFEST=$PWD/manifest1 mrija-watch collect   # baseline -> state = manifest1
-    rm -f posts-*
+    rm -f posts-* sz/last-success
     CURL_EXIT=7 RSYNC_MANIFEST=$PWD/manifest2 mrija-watch collect   # must not crash
+    test ! -e sz/last-success || { echo "C: success stamp despite push failure"; exit 1; }
     grep -q 'mu-plugins' sz/state.json && { echo "C: state advanced despite push failure"; exit 1; }
     grep -q 'wp-content/plugins/elementor' sz/state.json || { echo "C: baseline state lost"; exit 1; }
 
