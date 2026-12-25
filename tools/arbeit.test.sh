@@ -983,6 +983,59 @@ h=$(sitzung altname "$S/beta-repo"); da "$h"; ev "$h" SessionStart d7 "$S/beta-r
 jq 'del(.hand, .titel)' "$t/state/sitzungen/altname.json" >"$t/x" && mv "$t/x" "$t/state/sitzungen/altname.json"
 ev "$h" UserPromptSubmit d7 "$S/beta-repo" "Alles umbauen"; passt "$h" altname
 
+# zeigen: only a tmux client in a window of this desktop is switched. The "windows" are tmux servers of their own, each with a
+# client of the test's server in its pane; the "phone" is one that hyprctl does not know.
+frisch
+cat >"$t/bin/hyprctl" <<'FAKE'
+#!/usr/bin/env bash
+case $1 in
+clients) cat "$HYPR" ;;
+dispatch) printf '%s\n' "$2" >>"$LOG.hypr" ;;
+esac
+FAKE
+chmod +x "$t/bin/hyprctl"
+export HYPR=$t/fenster
+aussen() { "$real" -L "aussen-$1" -f /dev/null "${@:2}"; }
+trap 'for x in handy eins zwei; do aussen "$x" kill-server 2>/dev/null || true; done; tmux kill-server 2>/dev/null || true; kill "${pids[@]}" 2>/dev/null || true; rm -rf "$t"' EXIT
+declare -A fp=()
+for x in eins zwei drei; do tmux new-session -d -s "$x" "sleep 300"; done
+offen() { # WINDOW SESSION: a terminal window that shows it
+  aussen "$1" new-session -d -x 80 -y 20 "env -u TMUX -u TMUX_PANE bash -c 'tmux attach -t =$2; :'"
+  fp[$1]=$(aussen "$1" display -p '#{pid}')
+  warte "[[ -n \$(zeigt $1) ]]"
+}
+zeigt() { # WINDOW → the session its client shows
+  local tty; tty=$(aussen "$1" display -p '#{pane_tty}')
+  tmux list-clients -F '#{client_name} #{session_name}' | awk -v t="$tty" '$1 == t {print $2}'
+}
+fenster() { # PID CLASS FOCUS ...
+  while (($#)); do jq -nc --argjson p "$1" --arg c "$2" --argjson f "$3" '{pid: $p, class: $c, focusHistoryID: $f, address: "0x\($p)"}'; shift 3; done | jq -s . >"$HYPR"
+}
+springe() { rm -f "$LOG.hypr"; : >"$LOG"; (unset TMUX TMUX_PANE; WAYLAND_DISPLAY=x a hin "$1"); }
+fokus() { [[ $(cat "$LOG.hypr" 2>/dev/null) == "hl.dsp.focus({ window = \"address:0x$1\" })" ]] || die "focus: $(cat "$LOG.hypr") instead of $1 (line ${BASH_LINENO[0]})"; }
+sieht() { [[ "$(zeigt handy) $(zeigt eins) $(zeigt zwei)" == "$*" ]] || die "clients: $(zeigt handy) $(zeigt eins) $(zeigt zwei) instead of $* (line ${BASH_LINENO[0]})"; }
+a alpha >/dev/null
+offen handy eins; offen eins eins; offen zwei zwei
+fremd=$$ # a window without any tmux client
+# the phone is the first client; the cockpit window has the second
+fenster "$fremd" firefox 0 "${fp[eins]}" cockpit 1
+springe alpha; sieht eins alpha zwei; fokus "${fp[eins]}"
+# the focused window goes first, whatever its class
+tmux switch-client -c "$(aussen eins display -p '#{pane_tty}')" -t =eins
+fenster "${fp[eins]}" cockpit 1 "${fp[zwei]}" kitty 0
+springe alpha; sieht eins eins alpha; fokus "${fp[zwei]}"
+tmux switch-client -c "$(aussen zwei display -p '#{pane_tty}')" -t =zwei
+# a kitty window in the background is none to take, a cockpit window without a client neither: the next one, or a new one
+fenster "$fremd" cockpit 0 "${fp[zwei]}" kitty 1 "${fp[eins]}" cockpit 2
+springe alpha; sieht eins alpha zwei; fokus "${fp[eins]}"
+tmux switch-client -c "$(aussen eins display -p '#{pane_tty}')" -t =eins
+# only the phone is left, two windows of one process (which one has the client?), the window of `zeig`, no answer: a new window
+fenster "$fremd" cockpit 0; neu_offen() { warte 'grep -q "^kitty --class cockpit tmux attach -t =alpha" "$LOG"'; sieht eins eins zwei; [[ ! -e $LOG.hypr ]] || die "focus: $(cat "$LOG.hypr")"; }
+springe alpha; neu_offen
+fenster "${fp[eins]}" cockpit 0 "${fp[eins]}" cockpit 1; springe alpha; neu_offen
+fenster "${fp[eins]}" claude-zeigt 0; springe alpha; neu_offen
+echo garbage >"$HYPR"; springe alpha; neu_offen
+
 echo "part 2 passed"
 exit 0
 fi

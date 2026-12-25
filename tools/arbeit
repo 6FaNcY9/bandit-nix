@@ -242,10 +242,34 @@ von() {
   n=$(ich)
   printf '%s' "${n:-vino}"
 }
+# The tmux client in a window of this desktop → CLIENT<TAB>ADDRESS of the window: the focused one, else a cockpit window.
+# A client of the phone is in none of them. Two windows of one process: nobody knows whose the client is, so neither counts;
+# the window of `zeig` keeps what it shows.
+fensterklient() {
+  local pid name p st f addr
+  local -A klient=() # process above a client → the client used last
+  while read -r pid name; do
+    p=$pid
+    while [[ $p =~ ^[0-9]+$ ]] && ((p > 1)); do
+      [[ -n ${klient[$p]:-} ]] || klient[$p]=$name
+      st=$(cat "/proc/$p/stat" 2>/dev/null) || break
+      st=${st##*) }
+      read -ra f <<<"$st"
+      p=${f[1]:-0}
+    done
+  done < <(tmux list-clients -F '#{client_activity} #{client_pid} #{client_name}' 2>/dev/null | sort -rn | cut -d' ' -f2-)
+  while read -r p addr; do
+    [[ -n ${klient[$p]:-} ]] || continue
+    printf '%s\t%s' "${klient[$p]}" "$addr"
+    return 0
+  done < <(timeout 2 hyprctl clients -j 2>/dev/null | jq -r '[group_by(.pid)[] | select(length == 1)[0]] | sort_by(.focusHistoryID)[]
+    | select(.class == "cockpit" or (.focusHistoryID == 0 and .class != "claude-zeigt")) | "\(.pid) \(.address)"' 2>/dev/null)
+  return 1
+}
 # zeigen NAME [eigner]: bring the owner's terminal to session NAME. A Claude calling arbeit never takes the
 # owner's screen; "eigner" = the owner picked it (picker, keys): a CLAUDECODE left in tmux's env does not count.
 zeigen() {
-  local n=$1 addr c
+  local n=$1 k
   if [[ -n ${ARBEIT_CLIENT:-} ]]; then # from a tmux key: the client that pressed it
     tmux switch-client -c "$ARBEIT_CLIENT" -t "=$n"
     return 0
@@ -255,11 +279,9 @@ zeigen() {
     tmux switch-client -t "=$n"
     return 0
   fi
-  addr=$(hyprctl clients -j 2>/dev/null | jq -r 'first(.[] | select(.class == "cockpit") | .address) // empty' 2>/dev/null) || addr=""
-  c=$(tmux list-clients -F '#{client_name}' 2>/dev/null | head -n1) || c=""
-  if [[ -n $addr && -n $c ]]; then
-    tmux switch-client -c "$c" -t "=$n"
-    hyprctl dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null 2>&1 || true
+  if k=$(fensterklient); then
+    tmux switch-client -c "${k%%$'\t'*}" -t "=$n"
+    hyprctl dispatch "hl.dsp.focus({ window = \"address:${k##*$'\t'}\" })" >/dev/null 2>&1 || true
   elif [[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
     setsid -f kitty --class cockpit tmux attach -t "=$n" >/dev/null 2>&1
   elif [[ -t 0 && -t 1 ]]; then
