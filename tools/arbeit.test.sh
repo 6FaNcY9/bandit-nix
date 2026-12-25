@@ -612,8 +612,20 @@ ergebnis() { warte "[[ -s $FEED/${1#%}/antwort ]]"; cat "$FEED/${1#%}/antwort"; 
 unberuehrt() { [[ ! -e $FEED/${1#%}/tasten ]] || die "keys arrived (line ${BASH_LINENO[0]}): $(<"$FEED/${1#%}/tasten")"; }
 h() { im "$k" "bash \"\$ARBEIT_TOOL\" $1"; } # a command from HEAD
 nein() { h "$1"; [[ $rc == 2 ]] || die "not refused (line ${BASH_LINENO[0]}): $1: $out"; }
-# vino types in his own shell
-vino() { tmux send-keys -t "$shell" -l "clear; $1; echo ENDE"; tmux send-keys -t "$shell" Enter; [[ -z ${2:-} ]] || { warte 'tmux capture-pane -p -t "$shell" | gq "j/N"'; tmux send-keys -t "$shell" "$2" Enter; }; warte 'tmux capture-pane -p -t "$shell" | gq -x "ENDE"'; out=$(tmux capture-pane -p -t "$shell"); }
+# vino types in his own shell. Screen emptied first, own end word per call: the last command's text must not count for this one
+nr=0
+vino() {
+  nr=$((nr + 1))
+  tmux send-keys -R -t "$shell"
+  tmux send-keys -t "$shell" -l "clear; $1; echo EN''DE$nr"
+  tmux send-keys -t "$shell" Enter
+  if [[ -n ${2:-} ]]; then
+    warte 'tmux capture-pane -p -t "$shell" | gq "j/N"'
+    tmux send-keys -t "$shell" "$2" Enter
+  fi
+  warte 'tmux capture-pane -p -t "$shell" | gq -x "ENDE$nr"'
+  out=$(tmux capture-pane -p -t "$shell")
+}
 
 frisch
 a head >/dev/null; k=$(claim HEAD pane); da "$k"
