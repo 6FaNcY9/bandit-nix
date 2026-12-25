@@ -423,6 +423,11 @@
         farbe = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/farbe".source;
       };
 
+      desktop-vm = import ./ci/desktop-vm.nix {
+        inherit pkgs inputs;
+        bandit = self.nixosConfigurations.bandit-ci;
+      };
+
       output-evaluation = let
         evaluatedPath = builtins.unsafeDiscardStringContext;
       in
