@@ -19,7 +19,7 @@ with=$(keys "$t/mit")
 for k in M-m M-s M-0 M-z M-n M-x; do
   grep -qE "bind-key +-T root +$k " <<<"$with" || { echo "FAIL: $k missing"; exit 1; }
 done
-grep -qE 'M-s +if-shell .*arbeit _menue .*display-popup .*arbeit wahl' <<<"$with"
+grep -qE 'M-s +display-popup .*arbeit wahl' <<<"$with"
 grep -qE 'M-z +switch-client -l' <<<"$with"
 # the older keys stay
 for k in M-t M-w M-Left M-Right M-Enter M-d M-o M-h M-j M-k M-l; do
@@ -46,8 +46,8 @@ zeilen() { HOME=$1 tmux -L arbeit-test -f "$conf" new-session -d \; run-shell 's
 [[ $(zeilen "$t/mit") == da ]]
 [[ $(zeilen "$t/ohne") == weg ]]
 
-# Alt+s, and s in the menu of Alt+m, pressed in a real client: a terminal on the desktop asks the bar, one over SSH or without
-# the bar gets the picker. The real arbeit decides (_menue), hyprctl is a stub; the tmux server itself has no desktop.
+# Alt+s, and s in the menu of Alt+m, pressed in a real client: always the picker in the terminal, also on the desktop while the bar
+# listens (the owner, 2026-12-25; the bar's list is Super+C). hyprctl is a stub; the tmux server itself has no desktop.
 mkdir -p "$t/stub"
 printf '#!/bin/sh\nif [ "$1" = dispatch ]; then echo menue >>"%s/log"; else cat "%s/leiste"; fi\n' "$t" "$t" >"$t/stub/hyprctl"
 printf '#!/bin/sh\n[ "$1" = _menue ] || { echo "$1" >>"%s/log"; exit 0; }\nexec bash "%s" "$@"\n' "$t" "$here/arbeit" >"$t/mit/.local/bin/arbeit"
@@ -72,7 +72,7 @@ taste() { # taste BAR KEYS ENV...: a client with ENV presses KEYS; prints what c
 }
 da="quickshell:sitzungen -> Menü" hier=(WAYLAND_DISPLAY=wayland-1 HYPRLAND_INSTANCE_SIGNATURE=x)
 for k in M-s "M-m s"; do
-  for fall in "menue|$da|" "wahl|none|" "wahl|$da|SSH_CONNECTION=192.0.2.7 1 192.0.2.8 22"; do
+  for fall in "wahl|$da|" "wahl|none|" "wahl|$da|SSH_CONNECTION=192.0.2.7 1 192.0.2.8 22"; do
     IFS='|' read -r soll leiste ssh <<<"$fall"
     ist=$(taste "$leiste" "$k" "${hier[@]}" ${ssh:+"$ssh"})
     [[ $ist == "$soll" ]] || { echo "FAIL: $k with '$leiste' '$ssh': '$ist', expected '$soll'"; exit 1; }

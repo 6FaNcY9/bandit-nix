@@ -240,7 +240,7 @@ Singleton {
         description: "Menü auf und zu"
         onPressed: daten.menue("")
     }
-    GlobalShortcut { // Super+C, and Alt+S in tmux (tools/arbeit _menue)
+    GlobalShortcut { // Super+C (tools/arbeit _taste)
         name: "sitzungen"
         description: "Menü bei Sitzungen auf und zu"
         onPressed: daten.menue("sitzungen")
