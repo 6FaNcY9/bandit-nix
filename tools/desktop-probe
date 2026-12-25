@@ -15,11 +15,12 @@ desktop-probe – zeigt die neue Leiste in einem Käfig, ohne deinen Desktop zu 
 
   desktop-probe foto SZENE [DATEI]  Foto (Standard: ./SZENE.png)
   desktop-probe last [SEKUNDEN]     misst CPU und RAM im Leerlauf (Standard: 60)
-  desktop-probe test                klickt und tippt sich durch und prüft das Ergebnis
+  desktop-probe test [meldungen]    klickt und tippt sich durch und prüft das Ergebnis (oder nur die Meldungen)
 
 Szenen: leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter
         menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus
         menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn
+        meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen
 Andere Leiste zeigen: PROBE_LEISTE=~/src/…/leiste desktop-probe foto alltag
 EOF
 }
@@ -81,7 +82,7 @@ daten() { # invented data, SZENE changes it
   case $szene in
   einsatz | stream | menue*) echo '{"vpn":"198.51.100.7","ziel":"192.0.2.42","netz":true,"lan":"192.0.2.17","tailscale":"198.51.100.23"}' >"$F/netz.json" ;;&
   menue*vpn | menue-stream) sed -i 's/^v-labor:vpn:/&activated/' "$F/vpn" ;;&
-  stream | menue-stream*) : >"$XDG_RUNTIME_DIR/bar-stream-manual" ;;
+  stream | menue-stream* | meldung-stream) : >"$XDG_RUNTIME_DIR/bar-stream-manual" ;;
   frage) jq '.[0].zustand = "fragt" | .[2].zustand = "wartet"' "$F/sitzungen.json" >"$F/s" && mv "$F/s" "$F/sitzungen.json" ;;
   warnungen)
     PROBE_CPU=93 PROBE_RAM=91
@@ -167,6 +168,14 @@ tasten() { # tasten NAME...: one key press each, with the names of xkb
   done
 }
 
+leiste_an() { # sets qs
+  LEISTE_TEMPERATUR=$F/temperatur LEISTE_LICHT=$F/licht quickshell -p /leiste >>/probe/leiste.log 2>&1 &
+  qs=$!
+  bis eval 'hyprctl layers | grep -q "namespace: leiste"'
+  bis dienst_da
+}
+dienst_da() { gdbus call --session -d org.freedesktop.Notifications -o /org/freedesktop/Notifications -m org.freedesktop.Notifications.GetServerInformation; }
+
 starte() { # starte SZENE: the whole fake desktop; sets qs
   local szene=$1
   mkdir -p "$HOME" "$XDG_RUNTIME_DIR" ~/.config/pipewire/pipewire.conf.d
@@ -208,6 +217,8 @@ hl.config({
   cursor = { invisible = true },
 })
 hl.bind("SUPER + i", hl.dsp.global("quickshell:menue"))
+hl.bind("SUPER + grave", hl.dsp.global("quickshell:meldungen"))
+hl.bind("SUPER + SHIFT + period", hl.dsp.global("quickshell:meldungen-zu"))
 LUA
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 labwc >/probe/labwc.log 2>&1 &
   bis test -S "$XDG_RUNTIME_DIR/wayland-0"
@@ -225,9 +236,7 @@ LUA
   szene_fenster "$szene"
 
   : >/probe/aufrufe.log
-  LEISTE_TEMPERATUR=$F/temperatur LEISTE_LICHT=$F/licht quickshell -p /leiste >/probe/leiste.log 2>&1 &
-  qs=$!
-  bis eval 'hyprctl layers | grep -q "namespace: leiste"'
+  leiste_an
   if [[ $szene == warnungen ]]; then wpctl set-mute @DEFAULT_AUDIO_SINK@ 1 2>/dev/null; fi
   sleep 2 # the second CPU sample and the first data
 }
@@ -262,12 +271,15 @@ doppelklick() { # doppelklick X Y: 0.2 s between the two
   sleep 1
 }
 
-testen() {
-  starte alltag
+maus_an() {
   mkfifo /tmp/maus
   exec 8<>/tmp/maus
   python3 /desktop-probe-maus <&8 >/probe/maus.log 2>&1 &
   bis grep -q bereit /probe/maus.log
+}
+testen() {
+  starte alltag
+  maus_an
   wtype -M logo -k i -m logo
   pruefe "Super+I öffnet das Menü" menue_da
   sleep 0.3
@@ -289,7 +301,7 @@ testen() {
   pruefe "Esc schließt" menue_weg
 
   menue_auf
-  tasten Down Down Down Down Down Down Right Right Right Return
+  tasten Down Down Down Down Down Down Down Right Right Right Return
   sleep 0.5
   pruefe "Aus fragt erst und tut nichts" eval 'menue_da && gerufen aus 0'
   tasten Return
@@ -302,7 +314,7 @@ testen() {
   pruefe "das Menü ist danach zu" menue_weg
 
   menue_auf
-  tasten Down Down Down Down Down Down Right Right Return
+  tasten Down Down Down Down Down Down Down Right Right Return
   sleep 0.5
   pruefe "Neu starten fragt erst" eval 'menue_da && gerufen neustart 0'
   tasten Up Escape
@@ -371,10 +383,10 @@ genau() { # genau WAS CALLS: exactly these calls, also a moment later
 bild() { grim -g "$1" -t ppm - | md5sum; }          # bild "X,Y BxH"
 gefuellt() { [[ $(bild "1524,$1 1x1") == "$(bild "1521,$1 1x1")" ]]; } # gefuellt Y: the number there is filled = its section is open
 suchen() { grep -q RequestScan /probe/nm.log; }
-gleich() { # gleich "X,Y BxH|X,Y BxH": the same picture; the smoothed edges of the letters may differ by a hair
-  python3 -c 'import sys; a, b = (open(p, "rb").read() for p in sys.argv[1:]); sys.exit(any(abs(x - y) > 16 for x, y in zip(a, b, strict=True)))' \
-    <(grim -g "${1%|*}" -t ppm -) <(grim -g "${1#*|}" -t ppm -)
+bilder_gleich() { # bilder_gleich FILE FILE: the same picture; the smoothed edges of the letters may differ by a hair
+  python3 -c 'import sys; a, b = (open(p, "rb").read() for p in sys.argv[1:]); sys.exit(len(a) != len(b) or any(abs(x - y) > 16 for x, y in zip(a, b)))' "$1" "$2"
 }
+gleich() { bilder_gleich <(grim -g "${1%|*}" -t ppm -) <(grim -g "${1#*|}" -t ppm -); } # gleich "X,Y BxH|X,Y BxH"
 netz_an() { gdbus call --system -d org.freedesktop.NetworkManager -o /org/freedesktop/NetworkManager/Devices/wlan0 \
   -m org.freedesktop.DBus.Properties.Get org.freedesktop.NetworkManager.Device State | grep -q "uint32 $1"; }
 
@@ -382,26 +394,26 @@ testen_funk() {
   merke
   pruefe "WLAN: keine Suche vor dem Öffnen" eval '! suchen'
   menue_auf
-  pruefe "alles zu beim Öffnen" eval '! gefuellt 230 && ! gefuellt 284 && ! gefuellt 338'
+  pruefe "alles zu beim Öffnen" eval '! gefuellt 284 && ! gefuellt 338 && ! gefuellt 392'
   tasten 3
-  pruefe "3 öffnet Bluetooth" eval 'gefuellt 230'
+  pruefe "3 öffnet Bluetooth" eval 'gefuellt 284'
   tasten 5
-  pruefe "5 öffnet VPN, Bluetooth ist zu" eval '! gefuellt 230 && ! gefuellt 284 && gefuellt 338'
+  pruefe "5 öffnet VPN, Bluetooth ist zu" eval '! gefuellt 284 && ! gefuellt 338 && gefuellt 392'
   pruefe "WLAN: noch keine Suche" eval '! suchen'
   tasten 4
-  pruefe "4 öffnet WLAN, Bluetooth ist zu" eval '! gefuellt 230 && gefuellt 284'
+  pruefe "4 öffnet WLAN, Bluetooth ist zu" eval '! gefuellt 284 && gefuellt 338'
   pruefe "WLAN sucht, solange es offen ist" suchen
   tasten Down Down Down Down Up Left Right 3 Down Down Up 5 Down Down Down Up Up Up Up Return
-  pruefe "Hoch und Enter öffnen WLAN" gefuellt 284
+  pruefe "Hoch und Enter öffnen WLAN" gefuellt 338
   tasten Return
-  pruefe "Enter schließt es" eval '! gefuellt 284'
+  pruefe "Enter schließt es" eval '! gefuellt 338'
   genau "Öffnen und Blättern schaltet nichts" ""
 
   tasten 3 Down Return
   genau "Bluetooth: 3, runter, Enter verbindet, genau einmal" "Connect"
   tasten Return
   genau "Bluetooth: noch einmal Enter trennt, genau einmal" "Disconnect"
-  klick 2160 335
+  klick 2160 389
   genau "Bluetooth: Klick auf Verbinden" "Connect"
   tasten 3 Down Down Down Down Return
   genau "Neues Gerät suchen" "StartDiscovery"
@@ -414,14 +426,14 @@ testen_funk() {
   genau "Bluetooth aus" "Set Powered False"
   tasten Return
   genau "Bluetooth an" "Set Powered True"
-  klick 2160 290
+  klick 2160 344
   genau "Klick auf „an“, wenn schon an: nichts" ""
   tasten 3 Up
   tasten Escape
 
   menue_auf
   tasten 4 Return
-  pruefe "4 und Enter schließt nur" eval '! gefuellt 284'
+  pruefe "4 und Enter schließt nur" eval '! gefuellt 338'
   genau "und schaltet das WLAN nicht aus" ""
   tasten 4 Down Down Return
   genau "WLAN: Trennen" "Disconnect"
@@ -441,32 +453,32 @@ testen_funk() {
 
   menue_auf
   tasten 5 Return
-  pruefe "5 und Enter schließt nur" eval '! gefuellt 338'
+  pruefe "5 und Enter schließt nur" eval '! gefuellt 392'
   genau "und schaltet kein VPN" ""
   tasten 5 Down Down Return
   genau "VPN an, genau einmal" "vpnAn v-buero"
   tasten Return
   genau "VPN aus, genau einmal" "vpnAus v-buero"
-  klick 2148 489
+  klick 2148 543
   genau "VPN: Klick auf „an“" "vpnAn v-labor"
-  klick 2148 489
+  klick 2148 543
   genau "VPN: noch ein Klick auf „an“: nichts" ""
-  klick 2210 489
+  klick 2210 543
   genau "VPN: Klick auf „aus“" "vpnAus v-labor"
   tasten 5 Down Return
   genau "VPN, das nicht geht: ein Versuch, kein zweiter" "vpnAn v-defekt"
   sed -i 's/^v-buero:wireguard:/&activated/' "$F/vpn"
   local vorher
-  vorher=$(bild "1591,430 700x28")
+  vorher=$(bild "1591,484 700x28")
   vpn_meldet
-  pruefe "VPN von außen geschaltet: die Zeile folgt dem Signal" eval '[[ $(bild "1591,430 700x28") != "$vorher" ]]'
+  pruefe "VPN von außen geschaltet: die Zeile folgt dem Signal" eval '[[ $(bild "1591,484 700x28") != "$vorher" ]]'
   genau "und das Menü schaltet nichts dazu" ""
   sed -i 's/^v-buero:wireguard:activated/v-buero:wireguard:/' "$F/vpn"
   vpn_meldet
   sleep 0.6
 
   # hidden names all look alike: the same picture in two lines, which differ without stream mode
-  local -A paar=([5]="1591,384 130x28|1591,430 130x28" [3]="1591,322 130x28|1591,368 130x28" [4]="1591,376 130x28|1591,468 130x28" [ip]="1570,744 160x28|1570,790 160x28")
+  local -A paar=([5]="1591,438 130x28|1591,484 130x28" [3]="1591,376 130x28|1591,422 130x28" [4]="1591,430 130x28|1591,522 130x28" [ip]="1570,798 160x28|1570,844 160x28")
   local b
   for b in 3 4 5; do
     tasten "$b"
@@ -489,7 +501,7 @@ testen_funk() {
   : >~/src/sec/.pentest-session # the shell asks again when the target changes
   sleep 1
   klick 1405 20
-  pruefe "Klick auf „Netz weg“ öffnet das Menü bei WLAN" eval 'menue_da && gefuellt 284'
+  pruefe "Klick auf „Netz weg“ öffnet das Menü bei WLAN" eval 'menue_da && gefuellt 338'
   tasten Escape
   genau "und schaltet nichts" ""
 }
@@ -516,6 +528,184 @@ testen_stream() { # the bar without names; needs the windows of the scene alltag
   rm -f "$XDG_RUNTIME_DIR/bar-stream-manual"
 }
 
+# ── test: notifications, with real notify-send on the cage's own bus ──
+melde() { notify-send -a Beispiel "$@"; }
+popup_hoehe() { hyprctl layers -j | jq '[.. | objects | select(.namespace? == "leiste-meldungen") | .h] | first // 0'; }
+popup_da() { (($(popup_hoehe) > 0)); }
+popup_weg() { ! popup_da; }
+knopf_da() { ! gleich "1140,4 120x34|900,4 120x34"; } # the right half of the bar has grown by one button
+popup_foto() { grim -g "1728,50 520x$(popup_hoehe)" -t ppm "$1"; }
+popup_wie() { # popup_wie FILE: the same words. Letters may sit a part of a pixel beside: each colour is then right there or next to it
+  popup_foto /probe/jetzt.ppm && python3 - /probe/jetzt.ppm "$1" <<'PY'
+import sys
+bilder = []
+for p in sys.argv[1:]:
+    kopf, punkte = open(p, "rb").read().split(b"\n255\n", 1)
+    bilder.append((kopf, punkte))
+(kopf, a), (kopf2, b) = bilder
+if kopf != kopf2:
+    sys.exit(1)
+zeile = 3 * int(kopf.split()[1])
+for x, y in (a, b), (b, a):
+    for i, wert in enumerate(x):
+        if abs(wert - y[i]) > 16:
+            nah = [y[j] for z in (-zeile, 0, zeile) for j in (i + z - 3, i + z, i + z + 3) if 0 <= j < len(y)]
+            if not min(nah) - 16 <= wert <= max(nah) + 16:
+                sys.exit(1)
+PY
+}
+stand_foto() { bild "1760,216 300x28"; } # the words in the closed line "Meldungen"
+im_verlauf() { # im_verlauf N: the open section ends below the switch, N lines and, with any, the button "Alle weg"
+  local ende=$((274 + 46 * (1 + $1 + ($1 > 0)))) offen
+  offen=$(bild "1503,250 1x1")
+  [[ $(bild "1503,$((ende - 6)) 1x1") == "$offen" && $(bild "1503,$((ende + 8)) 1x1") != "$offen" ]]
+}
+
+beispiele() { # beispiele [kurz]: invented notifications, all stay
+  notify-send -t 0 -a Thunderbird "Neue Nachricht von Beispiel" "Hallo, das Paket ist angekommen. Kannst du es morgen abholen?"
+  if [[ ${1:-} != kurz ]]; then
+    notify-send -t 0 -u low -a farbe "Farbe gewechselt" "Gruvbox"
+    notify-send -t 0 -a Vesktop "anna" "Bist du da?"
+    notify-send -t 0 -a liefern "Fertig" "Alle 3 Schritte sind durch."
+  fi
+  notify-send -u critical -a ship-claude "lab-apply: Finger auflegen" "Der Leser wartet."
+}
+
+testen_meldungen() {
+  local keine a b id
+  sleep 2.5 # the sound is shown for a moment
+  pruefe "ohne Meldung kein Knopf in der Leiste" eval '! knopf_da'
+  menue_auf
+  keine=$(stand_foto)
+  tasten Escape
+  bis menue_weg
+
+  melde "Paket ist da" "Es liegt beim Nachbarn."
+  pruefe "notify-send erscheint" popup_da
+  pruefe "Leiste zeigt den Knopf „Meldung“" knopf_da
+  sleep 0.5
+  klick 1900 90
+  pruefe "Klick schließt die Meldung" popup_weg
+  pruefe "weggeklickt ist gelesen: der Knopf ist fort" eval '! knopf_da'
+  melde -t 700 "Kurz da"
+  pruefe "kommt mit eigener Zeit" popup_da
+  pruefe "und geht von selbst" popup_weg
+  pruefe "ist aber noch neu" knopf_da
+  wtype -M logo -k grave -m logo
+  pruefe "Super+\` öffnet das Menü" menue_da
+  sleep 0.4
+  pruefe "bei Meldungen" gefuellt 230
+  pruefe "die Zeile sagt nicht „keine“" eval '[[ $(stand_foto) != "$keine" ]]'
+  tasten Escape
+  pruefe "nach dem Lesen ist der Knopf fort" eval 'menue_weg && ! knopf_da'
+
+  a=$(melde -A ja=Ja -A nein=Nein "Weiter?" "Der Bau ist fertig." >/probe/antwort 2>&1 & echo $!)
+  pruefe "Meldung mit Knöpfen" popup_da
+  sleep 0.6
+  klick 1765 $((50 + $(popup_hoehe) - 30))
+  pruefe "Klick auf „Ja“ meldet „ja“ zurück" eval '[[ $(cat /probe/antwort) == ja ]]'
+  pruefe "und schließt sie" popup_weg
+
+  # markup stays text: with "<b>" as a tag the place after the word would be empty in both
+  local foto
+  melde Test fett && bis popup_da && sleep 0.4
+  foto=$(bild "1810,110 80x40")
+  lua 'hl.dsp.global("quickshell:meldungen-zu")'
+  pruefe "Super+Umschalt+. schließt alle" popup_weg
+  melde Test '<b>fett</b>' && bis popup_da && sleep 0.4
+  pruefe "Auszeichnung bleibt Text" eval '[[ $(bild "1810,110 80x40") != "$foto" ]]'
+  wtype -M logo -M shift -k period -m shift -m logo
+  pruefe "auch mit der Taste" popup_weg
+
+  melde "eins" "x" && bis popup_da && sleep 0.4
+  a=$(popup_hoehe)
+  for b in 2 3 4 5 6 7 8; do melde "Nummer $b" "x"; done
+  sleep 0.6
+  pruefe "acht auf einmal: drei und eine Zeile „5 weitere …“" eval '(($(popup_hoehe) == 3 * a + 3 * 8 + 40))'
+  melde "$(printf 'lang %.0s' {1..2000})" "$(printf 'Zeile\n%.0s' {1..2000})"
+  sleep 0.6
+  pruefe "ein sehr langer Text bleibt klein" eval '(($(popup_hoehe) < 800))'
+  menue_auf
+  sleep 0.4
+  pruefe "neben dem offenen Menü, nicht darüber" eval 'hyprctl layers -j | jq -e "[.. | objects | select(.namespace? == \"leiste-meldungen\") | .x + .w] | first <= 1496"'
+  klick 1200 90
+  pruefe "ein Klick darauf lässt das Menü offen" menue_da
+  tasten 2 Down Up Up Up Up Up Up # nothing happens from moving
+  pruefe "Blättern löst nichts aus" eval 'menue_da && popup_da'
+  tasten 2
+  pruefe "voller Verlauf: zehn Zeilen, die letzte blättert" im_verlauf 10
+  pruefe "und nicht leer" eval '! im_verlauf 0'
+  tasten Down Down Down Down Down Down Down Down Down Down Down Down Return # 14 so far: switch, 9 lines, "5 weitere …", button
+  pruefe "„Alle weg“ schließt die offenen" popup_weg
+  pruefe "keine Zeile mehr im Verlauf" im_verlauf 0
+  tasten Escape
+  bis menue_weg
+  menue_auf
+  pruefe "die Zeile sagt wieder „keine“" eval '[[ $(stand_foto) == "$keine" ]]'
+
+  tasten 2
+  tasten Down Return
+  pruefe "Schalter „Nicht stören“ an" test -e "$XDG_RUNTIME_DIR/bar-ruhe"
+  tasten Escape
+  bis menue_weg
+  melde "Still" "Das wartet im Verlauf."
+  sleep 1
+  pruefe "Nicht stören hält sie zurück" popup_weg
+  menue_auf
+  tasten 2
+  sleep 0.3
+  pruefe "sie steht im Verlauf" im_verlauf 1
+  tasten Escape
+  bis menue_weg
+  id=$(melde -p -t 500 -u critical "Finger auflegen" "Der Leser wartet.")
+  sleep 1.5
+  pruefe "eine dringende kommt durch und bleibt" popup_da
+  gdbus call --session -d org.freedesktop.Notifications -o /org/freedesktop/Notifications -m org.freedesktop.Notifications.CloseNotification "$id" >/dev/null
+  pruefe "ihr Absender kann sie schließen (ship-claude)" popup_weg
+  menue_auf
+  tasten 2 Down Return
+  pruefe "Schalter aus" eval '[[ ! -e $XDG_RUNTIME_DIR/bar-ruhe ]]'
+  tasten Escape
+  bis menue_weg
+  lua 'hl.dsp.global("quickshell:meldungen-zu")'
+  bis popup_weg
+
+  # stream mode: two different texts give the same picture
+  : >"$XDG_RUNTIME_DIR/bar-stream-manual"
+  melde -u critical "Geheim-4711" "Geheim-4711 im Text" -A geheim=Geheim-4711 >/dev/null 2>&1 &
+  bis popup_da
+  sleep 0.4
+  a=/probe/verborgen.ppm
+  popup_foto "$a"
+  lua 'hl.dsp.global("quickshell:meldungen-zu")'
+  bis popup_weg
+  melde -u critical "Ganz anders" "Ein anderer, viel längerer Text, der über mehrere Zeilen gehen würde, wenn man ihn sehen könnte."
+  bis popup_da
+  sleep 0.4
+  pruefe "Stream-Modus: kein Titel, kein Text, kein Knopf" popup_wie "$a"
+  rm -f "$XDG_RUNTIME_DIR/bar-stream-manual"
+  pruefe "danach ist der Text da" eval '! popup_wie "$a"'
+  lua 'hl.dsp.global("quickshell:meldungen-zu")'
+  bis popup_weg
+  melde -u critical "vergessen"
+  bis popup_da
+  sleep 0.4
+  pruefe "ein sichtbares Wort, so lang wie „verborgen“, fällt auf" eval '(($(popup_hoehe) == 96)) && ! popup_wie "$a"'
+  : >"$XDG_RUNTIME_DIR/bar-stream-auto"
+  pruefe "Stream-Modus an: der Text einer offenen Meldung geht weg" popup_wie "$a"
+  kill "$qs"
+  wait "$qs" 2>/dev/null || true
+  leiste_an
+  melde -u critical "Geheim-4711" "Geheim-4711 nach dem Neustart"
+  bis popup_da
+  pruefe "Neustart im Stream-Modus: gleich verborgen" popup_wie "$a"
+  rm -f "$XDG_RUNTIME_DIR/bar-stream-auto"
+  sleep 0.5
+  lua 'hl.dsp.global("quickshell:meldungen-zu")'
+  bis popup_weg
+  pruefe "kein Text auf der Platte oder im Protokoll" eval '! grep -raq -D skip -e Geheim-4711 -e "$(printf "Geheim" | sed "s/./&./g")" /tmp /probe'
+}
+
 innen() {
   local befehl=$1 arg=${2:-} qs
   case $befehl in
@@ -524,13 +714,14 @@ innen() {
     if [[ $arg == menue* ]]; then
       menue_auf
       case $arg in
-      menue-aus) tasten Down Down Down Down Down Down Right Right Right Return ;;
+      menue-aus) tasten Down Down Down Down Down Down Down Right Right Right Return ;;
       menue-stumm) tasten m Down ;;
       menue-bluetooth) tasten 3 Down Down Return Up ;; # the speaker fails
       menue-stream-bluetooth) tasten 3 Down ;;
       menue-suche) tasten 3 Down Down Down Down Return ;;
       menue-wlan2) tasten 4 Down Down Down Down Down Down Down Down Down Return ;;
       menue*-wlan) tasten 4 Down Down Down ;;
+      menue-meldungen | menue-stream-meldungen) beispiele && tasten 2 Down ;;
       menue-vpn) tasten 5 Down Return ;; # this one fails
       menue-stream-vpn) tasten 5 Down ;;
       menue-funkaus) tasten 3 Return 4 Down Return ;;
@@ -543,6 +734,13 @@ innen() {
       bis eval 'hyprctl layers | grep -q "namespace: rofi"'
       sleep 0.5
     fi
+    case $arg in
+    meldung) melde -t 0 -a Thunderbird -A lesen=Lesen -A default= "Neue Nachricht von Beispiel" "Hallo, das Paket ist angekommen. Kannst du es morgen abholen? <b>Danke</b>!" >/dev/null & ;;
+    meldung-viele) beispiele ;;
+    meldung-dringend | meldung-stream) beispiele kurz ;;
+    meldung-ruhe) : >"$XDG_RUNTIME_DIR/bar-ruhe" && sleep 0.3 && beispiele kurz ;;
+    esac
+    if [[ $arg == meldung* ]]; then bis popup_da && sleep 0.7; fi
     grim -o PROBE /probe/foto.png
     ;;
   last)
@@ -550,8 +748,15 @@ innen() {
     messen "$arg"
     ;;
   test)
+    if [[ $arg == meldungen ]]; then # only these, for work on them
+      starte alltag
+      maus_an
+      testen_meldungen
+      return
+    fi
     testen
     testen_stream
+    testen_meldungen
     testen_funk
     ;;
   esac
@@ -577,6 +782,7 @@ befehl=${1:-hilfe} arg="" ziel=""
 szenen=" leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter "
 szenen+="menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus "
 szenen+="menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn "
+szenen+="meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen "
 case $befehl in
 foto)
   arg=${2:-alltag}
@@ -587,7 +793,10 @@ last)
   arg=${2:-60}
   [[ $arg =~ ^[1-9][0-9]*$ ]] || { echo "desktop-probe: Sekunden als Zahl" >&2; exit 2; }
   ;;
-test) ;;
+test)
+  arg=${2:-}
+  [[ -z $arg || $arg == meldungen ]] || { echo "desktop-probe: test oder test meldungen" >&2; exit 2; }
+  ;;
 hilfe | --hilfe | -h | --help) hilfe; exit 0 ;;
 *) hilfe >&2; exit 2 ;;
 esac
