@@ -20,8 +20,9 @@
       # package temperature under the Minecraft/bot load (measured 2026-11-03),
       # while 2.9 GHz sits at 66 C. 90 % (5.1 GHz) still hit 98 C on one core under the RAPL cap;
       # 80 % is really 4.7 GHz and still spiked to 98 C right after CPU+GPU load; 75 % (4.4 GHz)
-      # peaks at 82 C in the same test (stress.sh, 2026-12-04).
-      "w /sys/devices/system/cpu/intel_pstate/max_perf_pct - - - - 75"
+      # peaks at 82 C in the same test (stress.sh, 2026-12-04). Loading a model still reached 94 C at
+      # 75 % on 2026-12-25, like most days since: 55 % (about 3.2 GHz) until the thermal paste is renewed.
+      "w /sys/devices/system/cpu/intel_pstate/max_perf_pct - - - - 55"
     ];
 
     # acpitz hit 100 C and powered the lab off (2026-12-04 15:33). Package power cap, tested live
