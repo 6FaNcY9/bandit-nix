@@ -20,12 +20,14 @@
 in {
   users.users.${name} = {
     isNormalUser = true;
+    group = name;
     description = "Claude Code (read-only operator)";
     extraGroups = ["systemd-journal"];
     # no rootless containers; only vino gets an automatic subuid range (ci/lab-surface.nix)
     autoSubUidGidRange = false;
     openssh.authorizedKeys.keys = map (k: ''from="${lib.concatStringsSep "," addresses}" ${k}'') keys;
   };
+  users.groups.${name} = {};
 
   services.openssh.settings.AllowUsers = map (a: "${name}@${a}") addresses;
 

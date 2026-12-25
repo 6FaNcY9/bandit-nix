@@ -45,6 +45,9 @@
     "${name}: every root SSH key must be bound to one forced command, the laptop's address and restrict (from=, command=, restrict)"; true;
   # The btmon wrapper (bt-log) may only add CAP_NET_RAW for the capture group: no setuid, nothing for others.
   btmon = hosts.bandit.config.security.wrappers.btmon;
+  membersOf = config: g:
+    lib.unique ((config.users.groups.${g}.members or [])
+      ++ lib.attrNames (lib.filterAttrs (_: u: u.group == g || lib.elem g u.extraGroups) config.users.users));
   mcpNames = ["context7-mcp" "firecrawl-mcp"];
   mcpIn = host: lib.filter (p: lib.elem (lib.getName p) mcpNames) hosts.${host}.config.environment.systemPackages;
 in
@@ -55,6 +58,8 @@ in
   "bandit-lab must not ship the laptop's MCP wrappers (it has neither their secrets nor a use for them)";
   assert lib.assertMsg (!btmon.setuid && !btmon.setgid && btmon.group == "wireshark" && btmon.permissions == "u+rx,g+x" && btmon.capabilities == "cap_net_raw+ep")
   "bandit: the btmon wrapper must be cap_net_raw+ep for group wireshark only (no setuid/setgid, no access for others)";
+  assert lib.assertMsg (membersOf hosts.bandit-lab.config "users" == membersOf hosts.bandit-lab.config "wheel")
+  "bandit-lab: group users is for the administrators only; give other accounts their own group";
     pkgs.runCommand "local-privilege" {nativeBuildInputs = [pkgs.gnugrep];} ''
       # The MCP wrappers must run inside the bubblewrap helper and must never
       # fetch code at run time.
