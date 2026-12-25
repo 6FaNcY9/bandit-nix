@@ -383,7 +383,7 @@ function menueTaste(z, taste, da) {
     if (/^[0-9]$/.test(taste)) {
         if (inSitzungen(zeile)) { // here the digits are the sessions
             const ziel = da.bereiche.find(b => b.nr === 1).zeilen.find(s => s.nummer === taste);
-            return ziel ? {z: menueGehe(z, ziel.id, 0), tat: ziel.knoepfe[0].tat} : {z: z, tat: null};
+            return ziel && ziel.knoepfe.length ? {z: menueGehe(z, ziel.id, 0), tat: ziel.knoepfe[0].tat} : {z: z, tat: null}; // none: it has ended
         }
         // 2 is missing while mako shows the notifications
         return {z: da.bereiche.some(b => b.nr === Number(taste)) ? menueBereich(z, Number(taste), true) : z, tat: null};
@@ -559,9 +559,9 @@ function seitWort(seit, jetzt) {
     return s < 60 ? " gerade" : " seit " + (s < 3600 ? Math.floor(s / 60) + " min" : s < 86400 ? Math.floor(s / 3600) + " h" : Math.floor(s / 86400) + " T");
 }
 
-function sitzungsZeile(s, jetzt, verborgen) {
+function sitzungsZeile(id, s, jetzt, verborgen) {
     const kopf = s.art === "head";
-    return zeile(kopf ? "b1:head" : (s.wild ? "b1:w:" : "b1:s:") + sitzungsZiel(s), verborgen ? "Sitzung" : fremdText(s.name, 80) || "ohne Namen", s.zustand + seitWort(s.seit, jetzt),
+    return zeile(id, verborgen ? "Sitzung" : fremdText(s.name, 80) || "ohne Namen", s.zustand + seitWort(s.seit, jetzt),
         // `arbeit head` also starts one that is not there or was closed
         [{wort: "Hin", tat: kopf && s.zustand === "zu" ? ["befehl", "head"] : ["hin", sitzungsZiel(s)]}], {
             punkt: ruft(s) ? rufZeichen(s) : s.zustand === "arbeitet" ? "punkt" : "ring",
@@ -569,15 +569,42 @@ function sitzungsZeile(s, jetzt, verborgen) {
         });
 }
 
-// liste: null = not read yet
-function sitzungen(liste, jetzt, verborgen, seite) {
+// The places of an open list, [{id: of its line, sid, name, wild}]: `reihe` as it was, then the new sessions, sorted. So a digit
+// or a click never hits another session than the one that was there. A session is the same one while its conversation or
+// its name is: `arbeit` names it after its first prompt, and /clear starts a new conversation.
+function sitzungsReihe(reihe, liste) {
+    const frei = (liste || []).filter(s => s.art !== "head");
+    const nimm = passt => {
+        const i = frei.findIndex(passt);
+        return i < 0 ? null : frei.splice(i, 1)[0];
+    };
+    const merke = (id, s) => ({id: id, sid: s.sid, name: s.name, wild: s.wild});
+    const gleich = reihe.map(e => e.sid ? nimm(s => s.sid === e.sid) : null);
+    const neu = reihe.map((e, i) => {
+        const s = gleich[i] || (e.wild ? null : nimm(x => !x.wild && x.name === e.name));
+        return s ? merke(e.id, s) : e;
+    });
+    for (const s of frei.sort(nachBedarf)) {
+        let id = (s.wild ? "b1:w:" : "b1:s:") + sitzungsZiel(s);
+        while (neu.some(e => e.id === id))
+            id += "'";
+        neu.push(merke(id, s));
+    }
+    return neu;
+}
+
+// liste: null = not read yet; reihe: the places so far (sitzungsReihe)
+function sitzungen(liste, jetzt, verborgen, seite, reihe) {
     const da = liste || [];
     const kopf = da.find(s => s.art === "head") || {name: "HEAD", art: "head", wild: false, zustand: liste ? "zu" : "", seit: null, auftrag: liste ? "startet, wenn du hingehst" : ""};
     const ruf = ["fragt", "wartet"].map(z => [da.filter(s => ruft(s) && s.zustand === z).length, z]).filter(r => r[0] > 0);
-    const rest = da.filter(s => s.art !== "head").sort(nachBedarf).map(s => sitzungsZeile(s, jetzt, verborgen));
+    const rest = sitzungsReihe(reihe || [], da).map(e => {
+        const s = da.find(x => x.art !== "head" && x.wild === e.wild && x.sid === e.sid && x.name === e.name);
+        return s ? sitzungsZeile(e.id, s, jetzt, verborgen) : zeile(e.id, "beendet", "", [], {unten: ""});
+    });
     return {
         zustand: !liste ? "noch nicht gelesen" : ruf.length ? ruf.map(r => anzahl(r[0], r[1])).join(", ") : "keine wartet",
-        zeilen: [sitzungsZeile(kopf, jetzt, verborgen)].concat(blaettern(1, rest, MAX_SITZUNGEN, seite))
+        zeilen: [sitzungsZeile("b1:head", kopf, jetzt, verborgen)].concat(blaettern(1, rest, MAX_SITZUNGEN, seite))
             .map((z, i) => z.unten === null ? z : Object.assign(z, {nummer: String(i)}))
     };
 }
@@ -685,7 +712,7 @@ function meldungen(m, verborgen, seite) {
 // Stream mode replaces every name and address by "verborgen"; the ids keep the real ones, they are never shown.
 function bereiche(d, offen, seite) {
     const name = n => d.verborgen ? "verborgen" : einzeilig(n);
-    const inhalt = {1: () => sitzungen(d.sitzungen, d.jetzt, d.verborgen, seite), 2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite)};
+    const inhalt = {1: () => sitzungen(d.sitzungen, d.jetzt, d.verborgen, seite, d.reihe), 2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite)};
     return bereichNummern().filter(nr => nr === 1 ? d.sitzungen !== undefined : nr !== 2 || d.meldungen).map(nr => {
         const b = inhalt[nr]();
         return {nr: nr, titel: BEREICHE[nr].titel, zustand: b.zustand, zeilen: nr === offen ? b.zeilen : []};

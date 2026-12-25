@@ -6,7 +6,7 @@ const path = require("node:path");
 
 // ".pragma library" is QML, not JavaScript
 const quelle = fs.readFileSync(path.join(__dirname, "logik.js"), "utf8").replace(/^\.pragma library/, "");
-const L = new Function(quelle + "; return {kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsZiel, menueBei, menueHinweis};")();
+const L = new Function(quelle + "; return {kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsReihe, sitzungsZiel, menueBei, menueHinweis};")();
 
 const CH = 16 * 4 / 3 * 0.62; // 0xProto at 16 pt
 const sitzung = (name, zustand, seit = 0, mehr = {}) => ({name, tmux: name, zustand, seit, art: name === "HEAD" ? "head" : "projekt", wild: false, sid: "s-" + name, ...mehr});
@@ -630,6 +630,50 @@ test("sessions: a long list has nine lines below HEAD and turns pages, HEAD and 
     assert.deepEqual(ziele(offen(1, mitSitzungen(viele(13)), 1)), ["0 HEAD", "1 s08", "2 s09", "3 s10", "4 s11", "5 s12", " "]);
     assert.deepEqual(drueck("1 " + "runter ".repeat(10) + "enter 1", mitSitzungen(viele(13))), {zeile: "b1:s:s08", offen: 1, seite: 1, taten: ["hin s08"]});
     assert.deepEqual(drueck("1 runter 9", mitSitzungen(viele(13))).taten, []);
+});
+
+test("sessions: an open list keeps its order, only words and states change", () => {
+    const r = L.sitzungsReihe([], sechs);
+    const b = (s, reihe = r) => offen(1, mitSitzungen(s, {reihe}));
+    const kurz = z => [z.nummer, z.text, z.zustand, z.knoepfe.map(k => k.tat[1]).join()].join("|");
+    const neu = (name, mehr) => sechs.map(s => s.name === name ? {...s, ...mehr} : s);
+    assert.deepEqual(ziele(b(sechs)), ziele(offen(1, mitSitzungen(sechs)))); // opens as before
+    // garten asks now and would be second
+    const fragt = neu("garten", {zustand: "fragt", seit: vor(9), frage: "Und?"});
+    assert.deepEqual(ziele(b(fragt)), ziele(b(sechs)));
+    assert.deepEqual([b(fragt).zeilen[3].zustand, b(fragt).zeilen[3].unten], ["fragt seit 9 min", "Und?"]);
+    assert.equal(ziele(offen(1, mitSitzungen(fragt)))[1], "1 garten"); // the next menu sorts again
+    // laden/kasse ends: its digit does nothing, nobody moves up; a new one comes last, however urgent
+    const ohne = sechs.filter(s => s.name !== "laden/kasse").concat(reihe("neu", "fragt", 99));
+    const r2 = L.sitzungsReihe(r, ohne);
+    assert.deepEqual(b(ohne).zeilen.map(kurz), b(ohne, r2).zeilen.map(kurz)); // the order needs no second step
+    assert.deepEqual(b(ohne).zeilen.map(kurz).slice(1), ["1|wiki|fragt seit 2 min|wiki", "2|beendet||", "3|garten|wartet seit 4 min|garten", "4|bau|arbeitet gerade|bau",
+        "5|alt|fertig seit 2 T|alt", "6|labor|zu|s-labor", "7|neu|fragt seit 1 h|neu"]);
+    assert.equal(b(ohne).zustand, "2 fragen, 1 wartet");
+    const drin = (tasten, s, reihe) => drueck(tasten, mitSitzungen(s, {reihe}), L.menueBei(1, {...alles, bereiche: L.bereiche(mitSitzungen(s, {reihe}), 0, 0)}));
+    assert.deepEqual(["2", "3", "7", "runter runter enter"].map(t => drin(t, ohne, r).taten), [[], ["hin garten"], ["hin neu"], []]);
+    // the place stays empty while others come, and is taken again only by the same session
+    const r3 = L.sitzungsReihe(r2, ohne.concat(reihe("neu2", "fragt", 99)));
+    assert.deepEqual(ziele(b(ohne, r3)).slice(-2), ["7 neu", "8 beendet"]);
+    assert.deepEqual(ziele(b(sechs, r3))[2], "2 laden/kasse");
+    assert.equal(L.sitzungsReihe(r, sechs.slice().reverse()).map(e => e.id).join(), r.map(e => e.id).join());
+});
+
+test("sessions: a session keeps its place with a new name or a new conversation", () => {
+    const [a, c] = [reihe("a", "wartet", 9), reihe("c", "wartet", 5)];
+    const nach = (reihe0, ...s) => offen(1, mitSitzungen(s, {reihe: L.sitzungsReihe(reihe0, s)}));
+    const r = L.sitzungsReihe([], [a, c]);
+    const umbenannt = {...a, name: "a/thema"};
+    assert.deepEqual(ziele(nach(r, c, umbenannt)), ["0 HEAD", "1 a/thema", "2 c"]);
+    assert.deepEqual(ziele(nach(r, c, {...a, sid: "s-neu"})), ["0 HEAD", "1 a", "2 c"]); // /clear
+    assert.deepEqual(ziele(nach(L.sitzungsReihe([], [{...a, sid: ""}, c]), a, c)), ["0 HEAD", "1 a", "2 c"]); // its first prompt
+    // the old name goes to another session: a line of its own, with an id of its own
+    const b = nach(L.sitzungsReihe(r, [umbenannt, c]), {...a, sid: "s-zweite"}, umbenannt, c);
+    assert.deepEqual(ziele(b), ["0 HEAD", "1 a/thema", "2 c", "3 a"]);
+    assert.equal(new Set(b.zeilen.map(z => z.id)).size, 4);
+    assert.deepEqual(L.sitzungsReihe([], null), []);
+    // stream mode: nothing about the one that is gone
+    assert.deepEqual(offen(1, mitSitzungen([c], {reihe: r, verborgen: true})).zeilen.map(z => z.text), ["Sitzung", "beendet", "Sitzung"]);
 });
 
 test("sessions: odd names and texts stay one short line of text and reach arbeit as they are", () => {

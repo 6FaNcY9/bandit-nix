@@ -13,7 +13,9 @@ PanelWindow { // qmllint disable uncreatable-type
     id: menue
 
     property var zustand: Logik.menueStart()
-    readonly property var bereiche: Logik.bereiche(Object.assign({sitzungen: Daten.sitzungenDa ? Daten.sitzungen : null, jetzt: Daten.jetzt}, Funk.daten), zustand.offen, zustand.seite)
+    readonly property var sitzungen: Daten.sitzungenDa ? Daten.sitzungen : null
+    property var reihe: null // the places in the list of sessions, from its first opening until the menu closes
+    readonly property var bereiche: Logik.bereiche(Object.assign({sitzungen: sitzungen, reihe: reihe, jetzt: Daten.jetzt}, Funk.daten), zustand.offen, zustand.seite)
     readonly property var da: ({ausgaben: Daten.ausgaben.length, licht: Daten.licht !== null, bereiche: bereiche, bedenkzeit: bedenkzeit.running})
     readonly property var nummern: Logik.bereichNummern().filter(nr => nr !== 2 || Konfig.meldungen)
     readonly property string frage: zustand.frage
@@ -35,7 +37,12 @@ PanelWindow { // qmllint disable uncreatable-type
     }
 
     onFrageChanged: if (frage) bedenkzeit.restart()
-    onZustandChanged: Funk.bereich = zustand.offen
+    onZustandChanged: {
+        Funk.bereich = zustand.offen;
+        if (zustand.offen === 1 && !reihe)
+            reihe = Logik.sitzungsReihe([], sitzungen);
+    }
+    onSitzungenChanged: if (reihe) reihe = Logik.sitzungsReihe(reihe, sitzungen)
     Component.onCompleted: if (Daten.menueStartBereich) zustand = Logik.menueBei(Daten.menueStartBereich, da)
 
     screen: Daten.menueSchirm
