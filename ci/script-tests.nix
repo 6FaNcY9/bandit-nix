@@ -33,7 +33,7 @@
       bash ${name}.test.sh ${name}
     '';
 in {
-  test-ship-claude = scriptTest "ship-claude" ../tools "bash ship-claude.test.sh" [];
+  test-ship-claude = scriptTest "ship-claude" ../tools "CI_WORKFLOW=${../.github/workflows/test-nixos-config.yml} FLAKE_NIX=${../flake.nix} bash ship-claude.test.sh" [];
   test-memory-save = scriptTest "memory-save" ../tools "bash memory-save.test.sh" [];
   test-bm = scriptTest "bm" ../tools "bash bm.test.sh" [];
   test-dns-guard = scriptTest "dns-guard" ../tools "bash dns-guard.test.sh" [];

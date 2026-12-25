@@ -3,7 +3,8 @@
 #   tools/ship-claude [--deploy] [--dry-run] [--repo DIR] [--remote NAME] SHA...
 # Builds a clean detached worktree on <remote>/main, cherry-picks the SHAs
 # (re-signed with your GPG key), checks the signature, builds the committed
-# bandit-lab revision, then PRINTS the push line and stops: a push to main
+# bandit-lab revision and the lab checks CI cannot run (SHIP_SKIP="lab-vm ..."
+# leaves some out), then PRINTS the push line and stops: a push to main
 # deploys to the lab within the hour. With --deploy (you ask for the deploy by
 # typing it) it pushes itself once all that passed, removes the worktree, sweeps
 # the branches that are now on main together with their clean worktrees
@@ -143,16 +144,38 @@ if ((push)); then
   exit 0
 fi
 
+skipped=()
 if ((dry == 0)); then
   # ref: the worktree is detached, and without one Nix warns that it cannot read HEAD; rev decides what is built
   nix build "git+file://$wt?rev=$rev&ref=main#nixosConfigurations.bandit-lab.config.system.build.toplevel" --no-link --no-update-lock-file
+  # The checks CI leaves out (test-nixos-config.yml, private input). One after the other: together they need too much memory.
+  lab_checks=(backup-peer lab-backup lab-containers lab-guests lab-kernel lab-mcbots lab-minecraft lab-reliability
+    lab-surface lab-update lab-vm local-privilege output-evaluation sops-isolation)
+  # the same four as the check output-evaluation in flake.nix; the test compares them
+  outputs=(bandit.config.system.build.toplevel bandit-ci.config.system.build.toplevel bandit-lab.config.system.build.toplevel
+    bandit.config.home-manager.users.vino.home.activationPackage)
+  for c in "${lab_checks[@]}"; do
+    [[ " ${SHIP_SKIP:-} " != *" $c "* ]] || { skipped+=("$c"); continue; }
+    echo "check: $c"
+    if [[ $c == output-evaluation ]]; then
+      # Evaluates four systems. In one process that took over 8 GB (2026-12-25), so here: one process each.
+      for a in "${outputs[@]}"; do
+        nix eval --raw "git+file://$wt?rev=$rev&ref=main#nixosConfigurations.$a.drvPath" --no-update-lock-file >/dev/null
+      done
+      continue
+    fi
+    nix build "git+file://$wt?rev=$rev&ref=main#checks.x86_64-linux.$c" --no-link --no-update-lock-file
+  done
 fi
 
+# next to the last lines, where it is seen: a build prints a lot in between
+not_checked() { ((${#skipped[@]} == 0)) || echo "NOT CHECKED (SHIP_SKIP): ${skipped[*]}"; }
 # shellcheck disable=SC2034 # read by the EXIT trap
 ok=1
 if ((deploy)); then
   git -C "$wt" push "$remote" HEAD:main
   echo "pushed: $(git -C "$wt" rev-parse --short HEAD) to $remote/main"
+  not_checked
   git -C "$repo" worktree remove "$wt"
   # Shipped branches and their clean worktrees go by default. A worktree somebody stands in (often --repo itself)
   # is skipped and goes with the next sweep. A failed sweep never fails the ship.
@@ -176,6 +199,7 @@ if ((deploy)); then
   exec lab-apply
 fi
 echo "ready: $(git -C "$wt" rev-parse --short HEAD) on $remote/main in $wt"
+not_checked
 echo "THIS DEPLOYS (changes restarting docker-minecraft disconnect players). You run:"
 echo "  git -C $wt push $remote HEAD:main"
 echo "afterwards:"

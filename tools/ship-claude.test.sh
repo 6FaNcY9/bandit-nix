@@ -5,6 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null
+unset SHIP_SKIP
 unset SHIP_AGAIN # set when ship-claude itself runs this test in its second try
 git init -q --bare -b main "$t/origin.git"
 git clone -q "$t/origin.git" "$t/work" 2>/dev/null
@@ -158,4 +159,44 @@ cd "$t/work"
 # bad sha: fails and leaves no worktree behind
 if "$here/ship-claude" --dry-run --repo "$t/work" deadbeef 2>/dev/null; then echo "bad sha accepted" >&2; exit 1; fi
 [[ $(git -C "$t/work" worktree list | wc -l) -eq 1 ]]
+
+# the builds before a deploy: a fake nix writes down what it is asked and fails for the word in $t/red;
+# stand-ins for the steps after the push, so that no test ever reaches the real sudo or lab-apply
+cat >"$t/bin/nix" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$t/nix.log"
+[[ ! -s $t/red || "\$*" != *"\$(cat "$t/red")"* ]]
+EOF
+for x in sudo lab-apply notify-send makoctl pw-play; do printf '#!/bin/sh\nexit 0\n' >"$t/bin/$x"; done
+chmod +x "$t"/bin/*
+git checkout -qb feat3; echo d >i; git add i; git commit -qm feature3; sha3=$(git rev-parse HEAD); git checkout -q main
+before=$(git -C "$t/origin.git" rev-parse main)
+# one red build, check or evaluation, early or late in the list: nothing is pushed and no worktree stays
+for red in bandit-lab.config.system.build.toplevel checks.x86_64-linux.lab-vm checks.x86_64-linux.sops-isolation bandit-ci.config.system.build.toplevel; do
+  echo "$red" >"$t/red"
+  if "$here/ship-claude" --deploy --repo "$t/work" "$sha3" >/dev/null 2>&1; then fail "pushed with red $red"; fi
+  [[ $(git -C "$t/origin.git" rev-parse main) == "$before" && $(git worktree list | wc -l) -eq 1 ]]
+done
+: >"$t/red"
+# a skipped check is not run and is named again at the end; the others run
+: >"$t/nix.log"; out=$(SHIP_SKIP="lab-vm" "$here/ship-claude" --repo "$t/work" "$sha3" 2>/dev/null)
+grep -A1 "^ready: " <<<"$out" | grep -qx "NOT CHECKED (SHIP_SKIP): lab-vm"
+if grep -q "lab-vm" "$t/nix.log"; then fail "skipped check ran"; fi
+grep -q "checks.x86_64-linux.lab-update " "$t/nix.log"
+git worktree remove --force "$(sed -n 's/^ready: .* in //p' <<<"$out")"
+# all green: 1 build and 13 checks, 4 evaluations, then the push; nothing about skipping
+: >"$t/nix.log"; out=$("$here/ship-claude" --deploy --repo "$t/work" "$sha3" 2>/dev/null)
+grep -q "^pushed: " <<<"$out"; if grep -q "NOT CHECKED" <<<"$out"; then fail "nothing was skipped"; fi
+[[ $(grep -c "^build " "$t/nix.log") -eq 14 && $(grep -c "^eval " "$t/nix.log") -eq 4 ]]
+[[ $(git -C "$t/origin.git" show main:i) == d ]]
+
+# the lab checks here are exactly the ones the CI workflow leaves out
+ci=$(sed -n '/removeAttrs cs \[/,/\]/p' "${CI_WORKFLOW:-$here/../.github/workflows/test-nixos-config.yml}" | grep -o '"[a-z-]*"' | tr -d '"' | sort)
+ours=$(sed -n '/lab_checks=(/,/)$/p' "$here/ship-claude" | grep -oE '[a-z]+(-[a-z]+)+' | sort)
+[[ -n $ci ]]; diff <(echo "$ci") <(echo "$ours")
+# and the systems evaluated one by one are the ones the check output-evaluation names
+soll=$(sed -n '/ output-evaluation = let/,/});/p' "${FLAKE_NIX:-$here/../flake.nix}" | sed -n 's/.*self\.nixosConfigurations\.\(.*\)\.drvPath;/\1/p' |
+  sed 's/\${repoConfig\.workstation\.username}/vino/' | sort)
+ist=$(sed -n '/ outputs=(/,/)$/p' "$here/ship-claude" | grep -oE 'bandit[a-zA-Z.-]+' | sort)
+[[ $(wc -l <<<"$soll") -eq 4 ]]; diff <(echo "$soll") <(echo "$ist")
 echo ok
