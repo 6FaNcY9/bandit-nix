@@ -44,8 +44,8 @@ world startup. It does not prove that a production replacement is safe.
 
 Decision D7 (2026-10-06; target changed from Backblaze B2 to DigitalOcean Spaces,
 S3-compatible, on 2026-10-22 because the owner has GitHub Student Pack credits there). Module: `hosts/bandit-lab/services/backup/default.nix`,
-disabled until the secrets exist. Evaluated in its enabled form by the
-`lab-backup` flake check.
+enabled in `hosts/bandit-lab/default.nix` (`bandit-lab.backups.enable`). The
+`lab-backup` flake check evaluates it.
 
 | What | How it is captured |
 | --- | --- |
@@ -207,9 +207,9 @@ maildir just to test). restic keeps absolute paths, so the files appear under
 Verify each dataset:
 
 - Vaultwarden: `sudo sqlite3 /root/restore-test/var/backup/restic-staging/vaultwarden/db.sqlite3 'PRAGMA integrity_check; SELECT count(*) FROM users;'` prints `ok` and a plausible count.
-- AiiA database: `zcat /root/restore-test/var/backup/restic-staging/aiia/mysql.sql.gz | head -20` shows a valid dump header, and `zcat ... | grep -c 'CREATE TABLE'` is not zero.
-- AiiA generator Redis: `zcat /root/restore-test/var/backup/restic-staging/aiia/create-redis.rdb.gz | head -c 5` prints `REDIS`.
-- PostgreSQL: `zcat /root/restore-test/var/backup/postgresql/all.sql.gz | head`.
+- AiiA database: `sudo zcat /root/restore-test/var/backup/restic-staging/aiia/mysql.sql.gz | head -20` shows a valid dump header, and `sudo zcat ... | grep -c 'CREATE TABLE'` is not zero.
+- AiiA generator Redis: `sudo zcat /root/restore-test/var/backup/restic-staging/aiia/create-redis.rdb.gz | head -c 5` prints `REDIS`.
+- PostgreSQL: `sudo zcat /root/restore-test/var/backup/postgresql/all.sql.gz | head`.
 - Files: spot-check a Ghost content directory and the Mrija data against the live ones.
 
 When satisfied: `sudo rm -rf /root/restore-test` and note the date of the
@@ -220,17 +220,32 @@ successful drill here.
 Keep the old data (rename it) before putting anything back, stop the affected
 container first, and start it again afterwards.
 
-- **Vaultwarden:** the data comes from `restic-staging/vaultwarden/` (not from
-  `/srv/...`): restore that directory's contents into
-  `/srv/containers/vaultwarden/data/`, then start the container.
+The staging directory depends on the repository: a snapshot from Spaces
+(`restic-lab`) has `/var/backup/restic-staging/`, a peer snapshot from the laptop
+(`backup-peer.md`) has `/var/backup/restic-staging-peer/`. The contents are the
+same; `$staging` below is the one you restored, set it first, for example
+`staging=/root/restore-test/var/backup/restic-staging`.
+
+The imports below have `sudo` on both sides of a pipe. Run `sudo -v` first, so that
+they do not both ask for the password at once, and `set -o pipefail`, so that a
+failed left side does not look like a finished import.
+
+- **Vaultwarden:** the data comes from `$staging/vaultwarden/` (not from
+  `/srv/...`): restore that directory's contents into an empty
+  `/srv/containers/vaultwarden/data/`. No old `db.sqlite3-wal` or `db.sqlite3-shm`
+  may lie next to the restored `db.sqlite3`: SQLite would apply them to it. The
+  database snapshot belongs to root and the container runs as 1000:100, so run
+  `sudo chown -R 1000:100 /srv/containers/vaultwarden/data`, then start
+  `vaultwarden.service`.
 - **AiiA database (SQL dump, must be imported, not copied):** with the MySQL
   container running and empty:
-  `zcat .../aiia/mysql.sql.gz | docker exec -i aiia-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'`.
+  `sudo zcat "$staging/aiia/mysql.sql.gz" | sudo podman exec -i aiia-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'`.
   Ghost content comes back as plain files under `/srv/containers/aiia/content-*`.
 - AiiA generator Redis: stop `aiia-create-api` and `aiia-create-redis`, move `appendonlydir` out of `/srv/containers/aiia-create/redis`, write the unpacked dump there as `dump.rdb` (owner 999:999), start Redis once with `--appendonly no` to check, then `CONFIG SET appendonly yes` and restart the units.
-- **PostgreSQL (SQL dump):** `zcat .../postgresql/all.sql.gz | sudo -u postgres psql`.
+- **PostgreSQL (SQL dump):** the dump is not in `$staging`:
+  `sudo zcat /root/restore-test/var/backup/postgresql/all.sql.gz | sudo -u postgres psql`.
 - **Mrija archive:** restore `maildir/` and the `data/` files; the SQLite index is
-  `restic-staging/mrija/mail_index.sqlite`.
+  `$staging/mrija/mail_index.sqlite`.
 
 Not recoverable from this backup: the Wazuh indexer data and agent keys (agents
 must be enrolled again), Grafana and Prometheus history, and the lab's own sops

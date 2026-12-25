@@ -68,25 +68,33 @@ fails and activation of the new generation fails. So:
 - `systemctl list-timers 'restic-*'` and `systemctl status restic-backups-peer` on both hosts.
 - Snapshots: `sudo restic-peer snapshots` (wrapper created by the module, uses the job's repository and password).
 - Lab alerting: `restic-backups-peer.service` and `restic-peer-prune.service` are in the "Backup job failed" alert; `bandit-lab-health` is unaffected unless a unit is `failed`.
-- Server side, direct: `sudo -u restic restic -r /var/lib/restic-peer/lab --password-file /run/secrets/restic-peer-prune-password check` (laptop; on the lab use `/srv/backup/restic-peer/bandit`).
+- Server side, direct: `sudo nix shell nixpkgs#restic -c restic -r /var/lib/restic-peer/lab --password-file /run/secrets/restic-peer-prune-password --no-lock check` (laptop; on the lab use `/srv/backup/restic-peer/bandit`).
 - Laptop has no alerting: a failed run shows in `bandit-health` (`systemctl --failed`).
 
 ## Restore
 
-From the machine that lost data (the sops secrets, or the owner's copies, give URL and password):
+On the machine that lost data, `restic-peer` knows the repository and the password. Always with
+`sudo`: without root restic cannot restore the file owners. Targets are under `/var/tmp`, because
+`/tmp` is in RAM on both hosts. `--include` restores only that path; without it the whole snapshot
+comes back, so check the free space first (`df -h /var/tmp`).
 ```bash
-# laptop data, from the lab:
+# laptop data, on the laptop:
 sudo restic-peer snapshots
-sudo restic-peer restore latest --target /tmp/restore --include /home/vino/src
-# lab data, from the laptop (lab is gone: export the URL/password from secrets/lab.yaml):
-RESTIC_REPOSITORY=$(sops decrypt --extract '["restic-peer-repository"]' secrets/lab.yaml) \
-RESTIC_PASSWORD=$(sops decrypt --extract '["restic-peer-password"]' secrets/lab.yaml) \
-  restic restore latest --target /tmp/lab-restore
+sudo restic-peer restore latest --target /var/tmp/laptop-restore --include /home/vino/src
+# lab data, on the lab:
+sudo restic-peer restore latest --target /var/tmp/lab-restore --include /var/backup
 ```
-or, if the lab is down, restore straight from the files on the laptop:
-`restic -r /var/lib/restic-peer/lab --password-file <(sops decrypt --extract '["restic-peer-prune-password"]' secrets/bandit.yaml) restore latest --target ...`.
+The lab is gone: restore its data on the laptop, straight from the files there. They
+belong to the user `restic`; `--no-lock`, because a lock left by root would stop the
+weekly prune. Plain `restic` is not on the PATH, so it comes from `nix shell`:
+```bash
+sudo nix shell nixpkgs#restic -c restic -r /var/lib/restic-peer/lab \
+  --password-file /run/secrets/restic-peer-prune-password --no-lock \
+  restore latest --target /var/tmp/lab-restore --include /var/backup
+```
 Restore into a new directory; databases come back as dumps in
-`restic-staging-peer/` (see backup-restore.md for importing them).
+`restic-staging-peer/` (see backup-restore.md for importing them). Afterwards delete the
+`/var/tmp/*-restore` directory: it holds plain copies on disk.
 
 ## Offline behaviour and disk space
 
