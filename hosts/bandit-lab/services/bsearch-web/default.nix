@@ -73,6 +73,9 @@ in {
         RestrictAddressFamilies = ["AF_UNIX" "AF_INET" "AF_INET6"];
         SystemCallArchitectures = "native";
         SystemCallFilter = ["@system-service" "~@privileged"];
+        # No core dumps, also not from a forbidden system call: they would hold search terms.
+        SystemCallErrorNumber = "EPERM";
+        LimitCORE = 0;
         UMask = "0077";
       };
     };
