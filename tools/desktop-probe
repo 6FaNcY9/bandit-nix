@@ -182,6 +182,11 @@ menue_auf() {
   bis menue_da
   sleep 0.3 # the keyboard arrives after the window
 }
+super() { # super KEY [MODIFIERS]: a real key of a keyboard with the layout "at" (maus.py); 64 Super, 65 with Shift
+  local -A code=([i]=23 [zirkumflex]=41 [c]=46 [n]=49 [punkt]=52) # evdev
+  echo "taste ${2:-64} ${code[$1]}" >&8
+  sleep 0.2
+}
 tasten() { # tasten NAME...: one key press each, with the names of xkb
   local t
   for t in "$@"; do
@@ -245,13 +250,13 @@ hl.config({
   dwindle = { preserve_split = true },
   animations = { enabled = false },
   misc = { disable_hyprland_logo = true, disable_splash_rendering = true, background_color = "rgb(${f[3]})" },
-  input = { kb_layout = "at", resolve_binds_by_sym = true }, -- wtype brings its own key codes
+  input = { kb_layout = "at" }, -- as on the laptop: binds go by the real keys, see super()
   cursor = { invisible = true },
 })
 hl.bind("SUPER + i", hl.dsp.global("quickshell:menue"))
 hl.bind("SUPER + c", hl.dsp.exec_cmd("~/.local/bin/arbeit _taste sitzungen"))
 hl.bind("SUPER + n", hl.dsp.exec_cmd("~/.local/bin/arbeit _taste naechste"))
-hl.bind("SUPER + grave", hl.dsp.global("quickshell:meldungen"))
+hl.bind("SUPER + code:49", hl.dsp.global("quickshell:meldungen"))
 hl.bind("SUPER + SHIFT + period", hl.dsp.global("quickshell:meldungen-zu"))
 LUA
   # the real arbeit behind the keys (Super+C, Super+N, Alt+S); only the picker itself is left out
@@ -318,7 +323,7 @@ maus_an() {
 testen() {
   starte alltag
   maus_an
-  wtype -M logo -k i -m logo
+  super i
   pruefe "Super+I öffnet das Menü" menue_da
   sleep 0.3
   tasten Right
@@ -339,7 +344,7 @@ testen() {
   pruefe "Esc schließt" menue_weg
 
   menue_auf
-  tasten Down Down Down Down Down Down Down Down Right Right Right Return
+  tasten Down Down Down Down Down Down Down Down Down Right Right Right Return
   sleep 0.5
   pruefe "Aus fragt erst und tut nichts" eval 'menue_da && gerufen aus 0'
   tasten Return
@@ -352,7 +357,7 @@ testen() {
   pruefe "das Menü ist danach zu" menue_weg
 
   menue_auf
-  tasten Down Down Down Down Down Down Down Down Right Right Return
+  tasten Down Down Down Down Down Down Down Down Down Right Right Return
   sleep 0.5
   pruefe "Neu starten fragt erst" eval 'menue_da && gerufen neustart 0'
   tasten Up Escape
@@ -378,7 +383,7 @@ testen() {
   klick 2060 1470
   sleep 0.5
   pruefe "Klick auf Aus fragt erst" eval 'menue_da && gerufen aus 1'
-  wtype -M logo -k i -m logo
+  super i
   pruefe "Super+I schließt" menue_weg
   local vorher
   while read -r wort befehl x; do
@@ -577,7 +582,6 @@ liste_neu() {
   echo '{}' >~/.local/state/arbeit/sitzungen/"liste$listen.json"
   sleep 1.3
 }
-super() { wtype -M logo -k "$1" -m logo; }
 sprung() { # sprung WAS CALL...: exactly these calls since merke, also a moment later, and the menu is closed
   local was=$1 ist soll
   shift
@@ -727,6 +731,19 @@ testen_sitzungen() {
   super n
   sprung "ein hängendes arbeit gibt nach 15 s auf, dann ist die Liste da" "hin <rezepte>"
 
+  # the clock opens the calendar
+  klick 2120 20
+  pruefe "Klick auf die Uhr öffnet das Menü" menue_da
+  sleep 0.4
+  monat() { grim -g "1564,584 450x228" -t ppm "$1"; } # the days
+  monat /probe/monat.ppm
+  tasten Right
+  pruefe "Pfeil rechts: ein anderer Monat" eval 'monat /probe/jetzt.ppm && ! gleiche_worte /probe/jetzt.ppm /probe/monat.ppm'
+  tasten Home
+  pruefe "Pos1: wieder dieser" eval 'monat /probe/jetzt.ppm && gleiche_worte /probe/jetzt.ppm /probe/monat.ppm'
+  tasten Escape
+  bis menue_weg
+
   # stream mode: other names, steps and questions give the same picture; days, because minutes go by meanwhile
   local tage='.[4].seit -= 200000'
   liste "$tage"
@@ -788,6 +805,7 @@ melde() { notify-send -a Beispiel "$@"; }
 popup_hoehe() { hyprctl layers -j | jq '[.. | objects | select(.namespace? == "leiste-meldungen") | .h] | first // 0'; }
 leisten() { hyprctl layers -j | jq '[.. | objects | select(.namespace? == "leiste")] | length'; }
 popup_auf() { hyprctl layers -j | jq -e --arg m "$1" '[.[$m] | .. | objects | select(.namespace? == "leiste-meldungen" and .h > 1)] | length == 1'; } # popup_auf MONITOR
+waechter() { awk '$0 == "gdbus" || $0 == "grep" {n++} END {print n + 0}' /proc/[0-9]*/comm 2>/dev/null || true; } # those of leiste-vpn.sh
 popup_da() { (($(popup_hoehe) > 0)); }
 popup_weg() { ! popup_da; }
 hinweis_da() { hyprctl layers -j | jq -e '[.. | objects | select(.namespace? == "leiste-hinweis")] | length == 1' >/dev/null; } # the bar's own short answer
@@ -858,8 +876,8 @@ testen_meldungen() {
   pruefe "kommt mit eigener Zeit" popup_da
   pruefe "und geht von selbst" popup_weg
   pruefe "ist aber noch neu" knopf_da
-  wtype -M logo -k grave -m logo
-  pruefe "Super+\` öffnet das Menü" menue_da
+  super zirkumflex
+  pruefe "Super+^ öffnet das Menü" menue_da
   sleep 0.4
   pruefe "bei Meldungen" gefuellt 284
   pruefe "die Zeile sagt nicht „keine“" eval '[[ $(stand_foto) != "$keine" ]]'
@@ -873,7 +891,7 @@ testen_meldungen() {
   pruefe "Klick auf „Ja“ meldet „ja“ zurück" eval '[[ $(cat /probe/antwort) == ja ]]'
   pruefe "und schließt sie" popup_weg
 
-  a=$(melde -A default= -A nein=Nein "Neue Post" >/probe/antwort 2>&1 & echo $!)
+  a=$(melde -A default=Zeigen -A nein=Nein "Neue Post" >/probe/antwort 2>&1 & echo $!)
   bis popup_da
   sleep 0.6
   klick 1900 70
@@ -889,7 +907,7 @@ testen_meldungen() {
   pruefe "Super+Umschalt+. schließt alle" popup_weg
   melde Test '<b>fett</b>' && bis popup_da && sleep 0.4
   pruefe "Auszeichnung bleibt Text" eval '[[ $(bild "1810,110 80x40") != "$foto" ]]'
-  wtype -M logo -M shift -k period -m shift -m logo
+  super punkt 65
   pruefe "auch mit der Taste" popup_weg
 
   melde "eins" "x" && bis popup_da && sleep 0.4
@@ -990,6 +1008,14 @@ testen_meldungen() {
   bis popup_weg
   pruefe "kein Text auf der Platte oder im Protokoll" eval '! grep -raq -D skip -e Geheim-4711 -e "$(printf "Geheim" | sed "s/./&./g")" /tmp /probe'
 
+  # a crash: no report, no second start by itself, no watcher left
+  pruefe "der VPN-Wächter läuft" eval '(($(waechter) == 2))'
+  kill -SEGV "$qs"
+  pruefe "Absturz: die Leiste ist weg und kommt nicht von selbst" eval '(($(leisten) == 0)) && sleep 1 && (($(leisten) == 0))'
+  pruefe "ohne Bericht auf der Platte" test ! -e ~/.cache/quickshell/crashes
+  pruefe "und ihre Wächter sind mit ihr gegangen" eval '(($(waechter) == 0))'
+  leiste_an
+
   # D-Bus starts the bar when somebody sends while it is down. The cage has no systemd: a script stands in for leiste.service.
   export -p >/tmp/umgebung
   printf '%s\n' '. /tmp/umgebung' 'echo $$ >/tmp/qs' 'exec quickshell -p /leiste >>/probe/leiste.log 2>&1' >/tmp/starter
@@ -1033,7 +1059,7 @@ innen() {
     if [[ $arg == menue* ]]; then
       menue_auf
       case $arg in
-      menue-aus) tasten Down Down Down Down Down Down Down Down Right Right Right Return ;;
+      menue-aus) tasten Down Down Down Down Down Down Down Down Down Right Right Right Return ;;
       menue-stumm) tasten m Down ;;
       menue-bluetooth) tasten 3 Down Down Return Up ;; # the speaker fails
       menue-stream-bluetooth) tasten 3 Down ;;
@@ -1043,6 +1069,7 @@ innen() {
       menue-sitzungen-frage) tasten 1 Down Down ;;
       menue*sitzungen*) tasten Escape && bis menue_weg && lua 'hl.dsp.global("quickshell:sitzungen")' && bis menue_da ;;
       menue-meldungen | menue-stream-meldungen) beispiele && tasten 2 Down ;;
+      menue-kalender) tasten 9 ;;
       menue-vpn) tasten 5 Down Return ;; # this one fails
       menue-stream-vpn) tasten 5 Down ;;
       menue-funkaus) tasten 3 Return 4 Down Return ;;
@@ -1056,7 +1083,7 @@ innen() {
       sleep 0.5
     fi
     case $arg in
-    meldung) melde -t 0 -a Thunderbird -A lesen=Lesen -A default= "Neue Nachricht von Beispiel" "Hallo, das Paket ist angekommen. Kannst du es morgen abholen? <b>Danke</b>!" >/dev/null & ;;
+    meldung) melde -t 0 -a Thunderbird -A lesen=Lesen -A default=Zeigen "Neue Nachricht von Beispiel" "Hallo, das Paket ist angekommen. Kannst du es morgen abholen? <b>Danke</b>!" >/dev/null & ;;
     meldung-viele) beispiele ;;
     meldung-dringend | meldung-stream) beispiele kurz ;;
     meldung-ruhe) : >"$XDG_RUNTIME_DIR/bar-ruhe" && sleep 0.3 && beispiele kurz ;;
@@ -1104,7 +1131,7 @@ befehl=${1:-hilfe} arg="" ziel=""
 szenen=" leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter "
 szenen+="menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus "
 szenen+="menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn "
-szenen+="menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen "
+szenen+="menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen menue-kalender "
 szenen+="meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen "
 case $befehl in
 foto)
@@ -1144,7 +1171,7 @@ bwrap --unshare-all --die-with-parent --new-session --clearenv \
   --setenv LANG C.UTF-8 --setenv TZ Europe/Vienna --setenv TZDIR "$PROBE_TZDIR" \
   --setenv FONTCONFIG_FILE "$PROBE_FONTS" --setenv XDG_CURRENT_DESKTOP Hyprland \
   --setenv PROBE_FARBEN "$PROBE_FARBEN" --setenv HYPRLAND_NO_SD_NOTIFY 1 --setenv HYPRLAND_NO_SD_VARS 1 --setenv HYPRLAND_NO_SD_TARGET 1 \
-  --setenv HYPRLAND_NO_CRASHREPORTER 1 --setenv PIPEWIRE_DEBUG 0 --setenv PROBE_FOOT "$PROBE_FOOT" \
+  --setenv HYPRLAND_NO_CRASHREPORTER 1 --setenv QS_DISABLE_CRASH_HANDLER 1 --setenv PIPEWIRE_DEBUG 0 --setenv PROBE_FOOT "$PROBE_FOOT" \
   "$BASH" /desktop-probe _innen "$befehl" "$arg"
 
 if [[ -n $ziel ]]; then
