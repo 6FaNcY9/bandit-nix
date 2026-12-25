@@ -30,7 +30,6 @@ arbeit – startet eine Claude-Sitzung pro Projekt, jede mit Namen in tmux.
   arbeit vollmacht           wer gerade eine Vollmacht hat; "weg" nimmt sie zurück
   arbeit protokoll           was HEAD in anderen Sitzungen getan hat
   arbeit neu NAME            neues Projekt in ~/src
-
 Tasten in tmux: Alt+s Sitzungen, Alt+0 HEAD, Alt+z zurück, Alt+n nächste, Alt+x schließen.
 Beispiel: arbeit bandit-nix "Prüfe den Flake-Check"
 EOF

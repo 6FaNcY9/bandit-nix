@@ -120,7 +120,7 @@ chmod +x "$t/bin/fzf"
 if [[ $teil == 1 ]]; then
 # --hilfe
 out=$(a --hilfe)
-[[ $out == "arbeit "* && $out == *"Beispiel:"* && $(wc -l <<<"$out") -le 18 ]]
+[[ $out == "arbeit "* && $out == *"Beispiel:"* && $(wc -l <<<"$out") -le 15 ]]
 
 # resolve: exact, unique prefix, unique substring, ambiguous, unknown, sec subfolder
 reset
