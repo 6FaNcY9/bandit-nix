@@ -12,11 +12,13 @@ this is the plain-command equivalent for agents without an MCP client (DSH).
         insert_after_section, insert_before_section, find_replace, set_metadata
         `append --section S` is translated to insert_after_section.
   bm search <query> [--project P]
+  bm find <name> [--project P]             (notes by name)
   bm list [path] [--project P]
   bm context <identifier> [--project P]
   bm projects [list|recent]
   bm man [page]
 
+bm <command> --help prints the lines above for one command.
 Without arguments bm prints the open tasks from lagebild: nothing to remember.
 
 Every command takes --store main|firma|albert (default main) and --project <name>.
@@ -159,6 +161,19 @@ def overview():
     print("Tipp: bm read projects/<name> · bm search \"<wort>\" · bm -h zeigt alles")
 
 
+def usage(cmd):
+    """The lines of the module help that belong to one command, or the whole help."""
+    out = []
+    for line in __doc__.splitlines():
+        if line.startswith("  bm "):
+            grab = line.split()[1].rstrip("s") == cmd.rstrip("s")
+        elif not line.startswith("   "):
+            grab = False
+        if grab:
+            out.append(line[2:])
+    return "\n".join(out) or __doc__.strip()
+
+
 def text_or_exit():
     """stdin for commands that replace text: empty input (a failed pipe) must not wipe a note."""
     text = sys.stdin.read()
@@ -172,10 +187,10 @@ def main():
     if not argv:
         overview()
         return
-    if argv[0] in ("--hilfe", "hilfe"):
+    if argv[0] == "hilfe" or "--hilfe" in argv:
         print(HILFE)
         return
-    if argv[0] in ("-h", "--help", "help"):
+    if argv[0] == "help":
         print(__doc__.strip())
         return
     flag_project = take(argv, "--project")
@@ -187,11 +202,20 @@ def main():
             sys.exit("bm: unknown store %r (main, firma, albert)" % store)
         globals()["URL"] = STORES[store]
     section = take(argv, "--section")
+    # Before any command runs: "bm write x --help" must not write.
+    if "-h" in argv or "--help" in argv:
+        print(usage(argv[0]))
+        return
+    if not argv:
+        overview()
+        return
     cmd = argv[0]
     args_rest = argv[1:]
 
     if cmd in ("read", "write", "context") and len(args_rest) < 1:
         sys.exit("bm: %s needs a note" % cmd)
+    if cmd in ("search", "find") and len(args_rest) < 1:
+        sys.exit("bm: %s needs a word to look for" % cmd)
     if cmd == "edit" and len(args_rest) < 2:
         sys.exit("bm: edit needs a note and a command")
 

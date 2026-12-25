@@ -20,4 +20,35 @@ out=$(python3 -I bm.py --hilfe)
 [[ $out == "bm – "* && $out == *"Beispiel: bm read lagebild"* ]] || { echo "FAIL: $out" >&2; exit 1; }
 [[ $(python3 -I bm.py help) == "bm - small stdio"* ]] || { echo "FAIL: bm help" >&2; exit 1; }
 
+# test_missing_arguments: a clear line instead of a traceback, no network
+missing() { # missing <expected line> <bm args...>
+  local want=$1 out; shift
+  out=$(python3 -I bm.py "$@" 2>&1 </dev/null) && { echo "FAIL: exit 0: bm $*" >&2; exit 1; }
+  [[ $out == "$want" ]] || { echo "FAIL: bm $*: $out" >&2; exit 1; }
+}
+for c in read write context; do missing "bm: $c needs a note" "$c"; done
+for c in search find; do missing "bm: $c needs a word to look for" "$c"; done
+missing "bm: edit needs a note and a command" edit
+missing "bm: edit needs a note and a command" edit projects/x
+missing "bm: call needs a tool name" call
+
+# test_help_per_command: every command the code knows explains itself, no network, stdin untouched.
+# The names come from the code, so a new command without a help line fails here.
+cmds=$(grep -P '^    (el)?if cmd (==|in) ' bm.py | grep -oP '"\K\w+(?=")' | sort -u)
+[[ $(wc -w <<<"$cmds") -ge 12 ]] || { echo "FAIL: commands not found: $cmds" >&2; exit 1; }
+for c in $cmds; do
+  for h in --help -h; do
+    out=$(python3 -I bm.py "$c" "$h" 2>&1 </dev/null) || { echo "FAIL: bm $c $h: $out" >&2; exit 1; }
+    [[ $out == "bm ${c%s}"* ]] || { echo "FAIL: bm $c $h: $out" >&2; exit 1; }
+  done
+done
+[[ $(python3 -I bm.py edit --help) == *replace_section* ]] || { echo "FAIL: edit help lacks the commands" >&2; exit 1; }
+# after other arguments and flags too: "bm write x --help" must never write
+[[ $(python3 -I bm.py --store firma write projects/x --help <<<"text") == "bm write "* ]] || { echo "FAIL: late --help" >&2; exit 1; }
+[[ $(python3 -I bm.py read --hilfe) == "bm – "* ]] || { echo "FAIL: read --hilfe" >&2; exit 1; }
+
+# test_store_only: "bm --store firma" is the overview (here: closed port), not a traceback
+out=$(python3 -I bm.py --store firma 2>&1 </dev/null) || true
+[[ $out != *Traceback* ]] || { echo "FAIL: $out" >&2; exit 1; }
+
 echo ok
