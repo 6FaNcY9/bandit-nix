@@ -3,6 +3,7 @@
 # Queue a task: put a POSIX sh script into /var/lib/angie-watch/aufgaben/ (group users).
 # The Mac must trust /var/lib/angie-watch/id_ed25519.pub (generated on first run).
 {pkgs, ...}: let
+  haertung = import ../haertung.nix;
   watch = pkgs.callPackage ./package.nix {};
 in {
   users.users.angie-watch = {
@@ -22,30 +23,19 @@ in {
     description = "Angie's Mac: tasks and health check when it comes online";
     after = ["ntfy-seed.service" "tailscaled.service"];
     requires = ["ntfy-seed.service"];
-    serviceConfig = {
-      Type = "oneshot";
-      User = "angie-watch";
-      Group = "angie-watch";
-      StateDirectory = "angie-watch";
-      StateDirectoryMode = "0751";
-      EnvironmentFile = "/var/lib/mcbots/ntfy/publisher.env";
-      Environment = ["NTFY_URL=http://127.0.0.1:2586" "NTFY_TOPIC=mcbots"];
-      ExecStart = "${watch}/bin/angie-watch";
-      TimeoutStartSec = "10min";
-      NoNewPrivileges = true;
-      CapabilityBoundingSet = "";
-      ProtectSystem = "strict";
-      ProtectHome = true;
-      PrivateTmp = true;
-      ProtectKernelTunables = true;
-      ProtectKernelModules = true;
-      ProtectControlGroups = true;
-      ProtectClock = true;
-      LockPersonality = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
-      RestrictAddressFamilies = ["AF_UNIX" "AF_INET" "AF_INET6"];
-    };
+    serviceConfig =
+      haertung.nurEigenes
+      // {
+        Type = "oneshot";
+        User = "angie-watch";
+        Group = "angie-watch";
+        StateDirectory = "angie-watch";
+        StateDirectoryMode = "0751";
+        EnvironmentFile = "/var/lib/mcbots/ntfy/publisher.env";
+        Environment = ["NTFY_URL=http://127.0.0.1:2586" "NTFY_TOPIC=mcbots"];
+        ExecStart = "${watch}/bin/angie-watch";
+        TimeoutStartSec = "10min";
+      };
   };
 
   systemd.timers.angie-watch = {

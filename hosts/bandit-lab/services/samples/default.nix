@@ -6,6 +6,7 @@
 # copied in by hand: /var/lib/private/samples/albert-samples.db (DynamicUser
 # state dir), then `systemctl restart samples`.
 {pkgs, ...}: let
+  haertung = import ../haertung.nix;
   # asgi-csrf is marked broken with python-multipart >= 0.0.26 (simonw/asgi-csrf#38,
   # form parsing in its POST check). This instance only serves GETs on an
   # immutable DB with no login or write plugins, and datasette's own tests pass.
@@ -31,29 +32,14 @@ in {
     wantedBy = ["multi-user.target"];
     # The DB is copied in by hand; until then the unit stays inactive instead of failing.
     unitConfig.ConditionPathExists = "/var/lib/private/samples/albert-samples.db";
-    serviceConfig = {
-      DynamicUser = true;
-      StateDirectory = "samples";
-      ExecStart = "${datasette}/bin/datasette serve --host 127.0.0.1 --port 8001 --immutable /var/lib/samples/albert-samples.db --metadata ${metadata} --setting sql_time_limit_ms 5000 --setting facet_time_limit_ms 2000";
-      Restart = "on-failure";
-      NoNewPrivileges = true;
-      CapabilityBoundingSet = "";
-      ProtectHome = true;
-      PrivateDevices = true;
-      PrivateTmp = true;
-      ProtectKernelTunables = true;
-      ProtectKernelModules = true;
-      ProtectKernelLogs = true;
-      ProtectControlGroups = true;
-      ProtectClock = true;
-      ProtectHostname = true;
-      LockPersonality = true;
-      RestrictRealtime = true;
-      RestrictNamespaces = true;
-      RestrictAddressFamilies = ["AF_UNIX" "AF_INET" "AF_INET6"];
-      SystemCallArchitectures = "native";
-      SystemCallFilter = ["@system-service" "~@privileged"];
-      UMask = "0077";
-    };
+    serviceConfig =
+      haertung.streng
+      // {
+        DynamicUser = true;
+        StateDirectory = "samples";
+        ExecStart = "${datasette}/bin/datasette serve --host 127.0.0.1 --port 8001 --immutable /var/lib/samples/albert-samples.db --metadata ${metadata} --setting sql_time_limit_ms 5000 --setting facet_time_limit_ms 2000";
+        Restart = "on-failure";
+        PrivateTmp = true;
+      };
   };
 }

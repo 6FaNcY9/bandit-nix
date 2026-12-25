@@ -11,6 +11,7 @@
   pkgs,
   ...
 }: let
+  haertung = import ../haertung.nix;
   home = "/var/lib/mail-archiv";
   cred = name: "/run/credentials/mail-archiv.service/${name}";
   account = {
@@ -127,39 +128,24 @@ in {
     after = ["ntfy-seed.service" "network-online.target"];
     requires = ["ntfy-seed.service"];
     wants = ["network-online.target"];
-    serviceConfig = {
-      Type = "oneshot";
-      User = "mail-archiv";
-      Group = "mail-archiv";
-      LoadCredential = map (a: "mail-archiv-${a.name}:${config.sops.secrets."mail-archiv-${a.name}".path}") accounts;
-      EnvironmentFile = "/var/lib/mcbots/ntfy/publisher.env";
-      Environment = ["NTFY_URL=http://127.0.0.1:2586" "NTFY_TOPIC=mcbots"];
-      ExecStart = "${sync}/bin/mail-archiv-sync";
-      # the first full pull of four mailboxes can take hours
-      TimeoutStartSec = "6h";
-      ReadWritePaths = [home];
-      ProtectSystem = "strict";
-      ProtectHome = true;
-      PrivateTmp = true;
-      PrivateDevices = true;
-      NoNewPrivileges = true;
-      CapabilityBoundingSet = "";
-      ProtectKernelTunables = true;
-      ProtectKernelModules = true;
-      ProtectKernelLogs = true;
-      ProtectControlGroups = true;
-      ProtectClock = true;
-      ProtectHostname = true;
-      LockPersonality = true;
-      MemoryDenyWriteExecute = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
-      RestrictNamespaces = true;
-      RestrictAddressFamilies = ["AF_UNIX" "AF_INET" "AF_INET6"];
-      SystemCallArchitectures = "native";
-      SystemCallFilter = ["@system-service" "~@privileged"];
-      UMask = "0077";
-    };
+    serviceConfig =
+      haertung.streng
+      // {
+        Type = "oneshot";
+        User = "mail-archiv";
+        Group = "mail-archiv";
+        LoadCredential = map (a: "mail-archiv-${a.name}:${config.sops.secrets."mail-archiv-${a.name}".path}") accounts;
+        EnvironmentFile = "/var/lib/mcbots/ntfy/publisher.env";
+        Environment = ["NTFY_URL=http://127.0.0.1:2586" "NTFY_TOPIC=mcbots"];
+        ExecStart = "${sync}/bin/mail-archiv-sync";
+        # the first full pull of four mailboxes can take hours
+        TimeoutStartSec = "6h";
+        ReadWritePaths = [home];
+        ProtectSystem = "strict";
+        PrivateTmp = true;
+        MemoryDenyWriteExecute = true;
+        RestrictSUIDSGID = true;
+      };
   };
 
   systemd.timers.mail-archiv = {

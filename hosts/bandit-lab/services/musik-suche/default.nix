@@ -5,26 +5,7 @@
 # (DynamicUser state dir); without it the rows go to neu-<date>.tsv there.
 # Manual run: systemctl start musik-suche.
 {pkgs, ...}: let
-  hardening = {
-    NoNewPrivileges = true;
-    CapabilityBoundingSet = "";
-    ProtectHome = true;
-    PrivateDevices = true;
-    ProtectKernelTunables = true;
-    ProtectKernelModules = true;
-    ProtectKernelLogs = true;
-    ProtectControlGroups = true;
-    ProtectClock = true;
-    ProtectHostname = true;
-    LockPersonality = true;
-    MemoryDenyWriteExecute = true;
-    RestrictRealtime = true;
-    RestrictNamespaces = true;
-    RestrictAddressFamilies = ["AF_UNIX" "AF_INET" "AF_INET6"];
-    SystemCallArchitectures = "native";
-    SystemCallFilter = ["@system-service" "~@privileged"];
-    UMask = "0077";
-  };
+  hardening = (import ../haertung.nix).streng // {MemoryDenyWriteExecute = true;};
 in {
   systemd.services.musik-suche = {
     description = "Find new song suggestions for Grist Musik";

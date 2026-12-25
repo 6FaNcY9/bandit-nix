@@ -33,21 +33,7 @@
   # Mirrors mrija-archive-sync, but this job must reach the internet (rsync to
   # TheHost, dig to 1.1.1.1, HTTPS to mrija.org), so the archive's localhost-only
   # IPAddress rules are relaxed to allow outbound traffic.
-  sandbox = {
-    NoNewPrivileges = true;
-    CapabilityBoundingSet = "";
-    ProtectSystem = "strict";
-    ProtectHome = true;
-    PrivateTmp = true;
-    ProtectKernelTunables = true;
-    ProtectKernelModules = true;
-    ProtectControlGroups = true;
-    ProtectClock = true;
-    LockPersonality = true;
-    RestrictRealtime = true;
-    RestrictSUIDSGID = true;
-    RestrictAddressFamilies = ["AF_UNIX" "AF_INET" "AF_INET6"];
-  };
+  sandbox = (import ../haertung.nix).nurEigenes;
 in {
   systemd.services = {
     mrija-watch-collect = {
