@@ -8,7 +8,7 @@
 in {
   # Order kept as before so the laptop's evaluation is unchanged.
   imports =
-    lib.optional desktop ./kitty.nix
+    lib.optionals desktop [./kitty.nix ./claude-theme.nix]
     ++ [
       ./starship.nix
       ./tools.nix
