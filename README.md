@@ -27,7 +27,7 @@ Diese Seite ist die Landkarte. Regeln für Agenten stehen in `AGENTS.md`.
 | tmux | `modules/shared/tmux.conf`, `modules/user/terminal/tools.nix` |
 | Shell (zsh) | `modules/user/terminal/zsh.nix`, Kürzel in `modules/user/terminal/aliases.nix` |
 | Editor (nvim) | `modules/user/editor/nixvim/` |
-| Browser | `modules/user/desktop/firefox/`, `modules/user/desktop/librewolf.nix` |
+| Browser | `modules/user/desktop/firefox/`, `modules/user/desktop/librewolf/` |
 | Welche Programme da sind | `modules/user/default.nix`, `modules/user/terminal/tools.nix`, `modules/desktop/` |
 | Strom, Akku, Deckel | `modules/desktop/power.nix` |
 | Netz und DNS | `modules/system/network.nix` |
