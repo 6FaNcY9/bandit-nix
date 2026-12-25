@@ -11,7 +11,7 @@ the full branch is untouched. `bar_focus()` is split so Enter reuses its window 
 
 **Tech Stack:** Python 3 stdlib (writePython3Bin, flake8 with only E501 ignored), bash tests with a fake HOME.
 
-**Spec:** `docs/specs/2026-11-19-lage-cockpit-design.md`
+**Spec:** `docs/archiv/2026-11-19-lage-cockpit-design.md`
 
 ## Global Constraints
 

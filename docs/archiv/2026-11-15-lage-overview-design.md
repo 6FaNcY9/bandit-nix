@@ -1,7 +1,7 @@
 # lage overview — design (short)
 
 Approved by the owner 2026-11-15 (browser mockup, choice A "Ja, so bauen").
-Builds on `docs/specs/2026-11-15-claude-lage-design.md`; its constraints still hold.
+Builds on `docs/archiv/2026-11-15-claude-lage-design.md`; its constraints still hold.
 
 ## Why
 

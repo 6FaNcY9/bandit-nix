@@ -8,7 +8,7 @@
 
 **Tech Stack:** NixOS flake, Home Manager, Stylix (base16), Hyprland 0.56.2 native Lua config, Waybar, rofi, mako, kitty, bash + jq scripts.
 
-**Spec:** `docs/specs/2026-11-11-desktop-retro-design.md` (read it first; this plan argues from it).
+**Spec:** `docs/archiv/2026-11-11-desktop-retro-design.md` (read it first; this plan argues from it).
 
 ## Global Constraints
 
@@ -191,6 +191,6 @@ Run `Hyprland --verify-config` on the built config, `BUILD`, owner switches, the
 
 ### Task 7: Hand-over
 
-- [ ] Update `docs/specs/2026-11-11-desktop-retro-design.md` only where the build differed (e.g. global vs per-workspace Cockpit).
+- [ ] Update `docs/archiv/2026-11-11-desktop-retro-design.md` only where the build differed (e.g. global vs per-workspace Cockpit).
 - [ ] Update the cheatsheet/keys menu if it lists binds by hand (`keybinds-menu.nix`), so `Super+C` shows up.
 - [ ] Run `graphify update .` (AGENTS.md), commit, and tell the owner the merge step is theirs (signed commit, never via GitHub button).

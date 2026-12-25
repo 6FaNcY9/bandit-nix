@@ -250,7 +250,7 @@ Not found in budget: a citable source for pentest engagement folder templates. T
 - Three ways to open a work window: `cockpit` (Mod+C), `werkbank` (Mod+W), plain kitty + `ccraw`. After this plan: `arbeit` starts sessions, `werkbank` only shows code, `cockpit` retires.
 - `session-zahl.sh` (warns over 3 sessions) overlaps with the picker and the status line. Keep it; change nothing now.
 - `idee` vs HEAD: both stay. `idee` = park for later, HEAD = do it now.
-- The old spec `docs/specs/2026-12-11-werkbank-design.md` rejected a tmux-only layout; the owner now asks for tmux. This spec replaces that point only.
+- The old spec `docs/archiv/2026-12-11-werkbank-design.md` rejected a tmux-only layout; the owner now asks for tmux. This spec replaces that point only.
 
 ### 9.3 Risky
 

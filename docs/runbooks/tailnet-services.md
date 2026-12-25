@@ -92,7 +92,7 @@ Notes live in `/srv/containers/memory/data` (in the restic backup).
 
 ### Three stores (`svc:memory`, `svc:memory-albert`, `svc:memory-firma`)
 
-Design: `docs/superpowers/specs/2026-11-14-memory-stores-design.md`. Three
+Design: `docs/archiv/2026-11-14-memory-stores-design.md`. Three
 copies of the same container (store list in `services/memory/default.nix`),
 each with its own data dir, front and Service, all `tag:lab-mem`. Each keeps
 project `main`. Only vino's store has the summariser and `/bnet/devices`.

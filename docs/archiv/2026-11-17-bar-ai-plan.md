@@ -11,7 +11,7 @@ raw scripts with stubs on `PATH`. Stream mode is two flag files in `$XDG_RUNTIME
 
 **Tech Stack:** Nix/Home Manager, Waybar custom modules (JSON), bash + jq + iproute2, Python 3 (lage), mako, Hyprland.
 
-**Spec:** `docs/specs/2026-11-17-bar-ai-design.md`
+**Spec:** `docs/archiv/2026-11-17-bar-ai-design.md`
 
 ## Global Constraints
 
@@ -233,7 +233,7 @@ s=$SECONDS; jq -e '.class == "off"' <<<"$(TS=up GETENT=hang dns)"; (( SECONDS - 
 
 ### Task 8: Owner handoff
 
-**Files:** Create `~/bar-switch.sh` (not in the repo), update `docs/specs/2026-11-17-bar-ai-design.md` only if something changed during the build.
+**Files:** Create `~/bar-switch.sh` (not in the repo), update `docs/archiv/2026-11-17-bar-ai-design.md` only if something changed during the build.
 
 - [ ] **Step 1:** `~/bar-switch.sh`: `cd ~/src/bandit-nix-bar && nh os switch .` (one short command for the owner, laptop, normal terminal; fingerprint/sudo). Never a bare `nh os switch` in `~/src/bandit-nix`.
 - [ ] **Step 2:** Short owner checklist (German, simple) in the session's final message: bars fit; `▲` matches LAGE pane; click jumps; AI % = statusline; `pt` target shows; browser screen share masks + mutes; `Super+Shift+P` toggles; shield teal with Tailscale up, gone with it down.

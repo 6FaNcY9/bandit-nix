@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3 stdlib (flake8 in the build, E501 ignored), bash tests with fixture HOME, Nix/HM (Alejandra).
 
-**Spec:** `docs/specs/2026-11-15-lage-overview-design.md` (builds on `docs/specs/2026-11-15-claude-lage-design.md`).
+**Spec:** `docs/archiv/2026-11-15-lage-overview-design.md` (builds on `docs/archiv/2026-11-15-claude-lage-design.md`).
 
 ## Global Constraints
 

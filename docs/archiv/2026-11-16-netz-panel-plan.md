@@ -8,7 +8,7 @@
 
 **Tech Stack:** NixOS 26.11 flake `bandit-nix`, Blocky, PostgreSQL 16, Grafana OSS 13.0.2 + Prometheus 3.13.2 in the quadlet pod `monitoring`, node-exporter textfile collector, POSIX sh + Python 3 on the phone (Termux, root).
 
-**Spec:** `docs/specs/netz-panel/2026-11-16-netz-panel-design.md` (decisions numbered there; "D2" = decision 2).
+**Spec:** `docs/archiv/2026-11-16-netz-panel-design.md` (decisions numbered there; "D2" = decision 2).
 
 ## Global Constraints
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** bash + gawk (lab service), Python 3 stdlib (`lage`), bash tests.
 
-**Spec:** `docs/specs/2026-11-15-lage-ideen-design.md`
+**Spec:** `docs/archiv/2026-11-15-lage-ideen-design.md`
 
 ## Global Constraints
 

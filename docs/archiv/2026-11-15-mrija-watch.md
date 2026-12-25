@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3 (stdlib + `python3Packages.maxminddb`), `dbip-country-lite` mmdb, rsync, dig, ntfy (curl), NixOS systemd, Nix flake checks.
 
-**Spec:** `docs/superpowers/specs/2026-11-15-mrija-watch-design.md` (approved 2026-11-15). Owner Part 1 steps: `docs/superpowers/specs/2026-11-15-mrija-owner-checklist.md`.
+**Spec:** `docs/archiv/2026-11-15-mrija-watch-design.md` (approved 2026-11-15). Owner Part 1 steps: `docs/archiv/2026-11-15-mrija-owner-checklist.md`.
 
 ## Global Constraints
 

@@ -11,7 +11,7 @@ board carries the steps; the view and the bar only read it. Waybar gets one modu
 
 **Tech Stack:** Python 3 stdlib, bash + jq tests, Nix/Home Manager (Waybar), Hyprland (`hyprctl`).
 
-**Spec:** `docs/specs/2026-11-21-lage-arbeit-design.md` (read it first; this plan does not repeat its rules).
+**Spec:** `docs/archiv/2026-11-21-lage-arbeit-design.md` (read it first; this plan does not repeat its rules).
 
 ## Global Constraints
 

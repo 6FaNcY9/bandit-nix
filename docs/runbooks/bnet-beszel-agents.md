@@ -1,6 +1,6 @@
 # bandit-net: Beszel agents and lab secrets
 
-Spec: `docs/specs/bnet/2026-11-13-device-net-design.md`. Beszel (hub on bandit-lab, `services/beszel`) supplies the
+Spec: `docs/archiv/2026-11-13-device-net-design.md`. Beszel (hub on bandit-lab, `services/beszel`) supplies the
 hardware numbers (CPU, RAM, GPU, temperatures); bandit-net (`services/bnet`) supplies who-is-using-it and the jobs.
 
 ## Secrets on bandit-lab (once, as root; never in git or the shared memory)

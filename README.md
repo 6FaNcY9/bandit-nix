@@ -60,6 +60,7 @@ Wie sie gebaut werden, steht in `tools/default.nix`. Welcher Befehl was kann, sa
 | Eigene Pakete | `pkgs/` |
 | Prüfungen | `ci/`, eingetragen in `flake.nix` |
 | Anleitungen | `docs/runbooks/` |
+| Alte Pläne und Entwürfe | `docs/archiv/` |
 | Übungs-VM für Sicherheit | `labs/security/` |
 
 ## Prüfen und einbauen

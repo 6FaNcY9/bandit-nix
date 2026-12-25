@@ -11,7 +11,7 @@
 
 **Tech Stack:** bash, rofi 2.0 (`-dmenu`, row option `\0display\x1f<markup>`), jq, Home Manager, Hyprland Lua binds.
 
-**Spec:** `docs/specs/2026-11-17-palette-design.md`
+**Spec:** `docs/archiv/2026-11-17-palette-design.md`
 
 ## Global Constraints
 

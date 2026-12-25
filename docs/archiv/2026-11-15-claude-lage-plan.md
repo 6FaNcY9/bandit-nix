@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3 stdlib (`pkgs.writers.writePython3Bin`, the pattern of `modules/user/desktop/keyring-unlock.nix`), bash + jq for `hypr-cockpit`, `memory-save.sh` and all tests. Python instead of bash for `lage` because it needs character-correct wrapping of German text, minute/day time maths and incremental reads of 60 MB transcripts; in bash + jq that is well past the spec's 150-line mark.
 
-**Spec:** `docs/specs/2026-11-15-claude-lage-design.md` (read it first; this plan argues from it).
+**Spec:** `docs/archiv/2026-11-15-claude-lage-design.md` (read it first; this plan argues from it).
 
 ## Global Constraints
 

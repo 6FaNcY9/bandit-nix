@@ -311,7 +311,7 @@ flake.nix                     checks.sysmenu           └ tests/             py
 | Owner's hardware only | real pairing (PIN/confirm), reconnect after suspend, codec/profile switch, battery values, RSSI plausibility, the G309 auto-connect question | checklist per phase below |
 
 Build check used in every phase (full `nix flake check` has run out of memory on the laptop
-before, see `docs/specs/2026-11-17-palette-plan.md`):
+before, see `docs/archiv/2026-11-17-palette-plan.md`):
 `nix build .#nixosConfigurations.bandit.config.system.build.toplevel --no-link --no-update-lock-file`
 plus the single checks touched, e.g. `nix build .#checks.x86_64-linux.local-privilege`.
 
