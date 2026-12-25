@@ -1,0 +1,620 @@
+#!/usr/bin/env bash
+# desktop-probe: runs the new desktop shell (modules/user/desktop/leiste) in a cage, never on the real desktop.
+# bwrap hides the owner's runtime dir, D-Bus, home, network and the display device (only the render node is passed),
+# so nothing in here can reach the running Hyprland, Waybar, mako or sound. Inside: labwc without a screen
+# (Hyprland 0.57 needs a parent when it may not open a graphics card) -> Hyprland -> Quickshell, with an own PipeWire
+# (two silent outputs), a mocked UPower, BlueZ and NetworkManager and invented windows, sessions and IPs (documentation ranges).
+# Env from pkgs/desktop-probe: PROBE_LEISTE (QML folder), PROBE_KONFIG (its JSON), PROBE_FONTS (fontconfig file),
+# PROBE_ROFI (rofi themes, only for the scene starter), PROBE_FARBEN (hex: quiet, accent, border, ground), PROBE_TZDIR, PROBE_DBUS (session.conf), PROBE_FOOT (foot.ini), PROBE_AKKU (the UPower mock),
+# PROBE_FUNK (the BlueZ and NetworkManager mocks), PROBE_MAUS (the mouse).
+set -euo pipefail
+
+hilfe() {
+  cat <<'EOF'
+desktop-probe – zeigt die neue Leiste in einem Käfig, ohne deinen Desktop zu berühren.
+
+  desktop-probe foto SZENE [DATEI]  Foto (Standard: ./SZENE.png)
+  desktop-probe last [SEKUNDEN]     misst CPU und RAM im Leerlauf (Standard: 60)
+  desktop-probe test                klickt und tippt sich durch und prüft das Ergebnis
+
+Szenen: leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter
+        menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus
+        menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn
+Andere Leiste zeigen: PROBE_LEISTE=~/src/…/leiste desktop-probe foto alltag
+EOF
+}
+
+# ── inside the cage ──
+F=/tmp/home/falsch # what the fake commands print and the shell reads
+bis() { # bis COMMAND...: until it succeeds, at most 10 s
+  local i
+  for ((i = 0; i < 100; i++)); do
+    "$@" >/dev/null 2>&1 && return 0
+    sleep 0.1
+  done
+  echo "desktop-probe: kam nicht: $*" >&2
+  tail -n 15 /probe/leiste.log /probe/hyprland.log >&2 || true
+  return 1
+}
+lua() { hyprctl dispatch "$1" >/dev/null; }
+
+attrappe() { # the commands of the shell: data commands print a file, everything is logged
+  local name=$1
+  case $name in
+  netzWaechter) exec sleep infinity ;;
+  sitzungen | netz | warnungen) cat "$F/$name.json" ;;
+  lichtSetzen) awk -v p="${2%\%}" 'BEGIN {printf "%d\n", p * 255 / 100}' >"$F/licht/brightness" ;;
+  streamAus) rm -f "$XDG_RUNTIME_DIR/bar-stream-manual" ;;
+  vpnListe) cat "$F/vpn" ;;
+  vpnAn | vpnAus)
+    sleep 0.3 # nmcli waits for the connection
+    if [[ $2 == *defekt ]]; then echo "$*" >>/probe/aufrufe.log && exit 4; fi
+    awk -F: -v OFS=: -v u="$2" -v z="$([[ $name == vpnAus ]] || echo activated)" '$1 == u {$3 = z} 1' "$F/vpn" >"$F/vpn.neu"
+    mv "$F/vpn.neu" "$F/vpn"
+    vpn_meldet
+    ;;
+  esac
+  echo "$*" >>/probe/aufrufe.log
+}
+
+vpn_meldet() { # the signal of NetworkManager for a changed connection
+  gdbus call --system -d org.freedesktop.NetworkManager -o /org/freedesktop/NetworkManager/ActiveConnection/heim \
+    -m org.freedesktop.DBus.Mock.EmitSignal org.freedesktop.NetworkManager.Connection.Active StateChanged uu '[<uint32 2>, <uint32 1>]' >/dev/null
+}
+
+daten() { # invented data, SZENE changes it
+  local szene=$1 jetzt
+  jetzt=$(date +%s)
+  mkdir -p "$F/licht" ~/.cache/claude-hud ~/src/sec ~/.local/state/arbeit/sitzungen ~/.claude/sessions
+  jq -n --argjson t "$jetzt" 'def s($n; $z; $m; $schritt): {name: $n, tmux: $n, zustand: $z, seit: ($t - $m * 60),
+      auftrag: "", schritt: $schritt, art: (if $n == "HEAD" then "head" else "projekt" end), post: false, wild: false, sid: $n};
+    [s("laden"; "wartet"; 4; "Frage: Darf ich den Test starten?"), s("HEAD"; "arbeitet"; 1; "du redest hier"),
+     s("wiki"; "arbeitet"; 12; "schreibt Abschnitt 3"), s("garten"; "fertig"; 60; "fertig")]' >"$F/sitzungen.json"
+  echo '{"vpn":"","ziel":"","netz":true,"lan":"192.0.2.17","tailscale":"198.51.100.23"}' >"$F/netz.json"
+  printf '%s\n' heim:802-11-wireless:activated:Heimnetz v-labor:vpn::Labor v-buero:wireguard::Büro 'v-defekt:vpn::Alt\: defekt' >"$F/vpn"
+  echo '{"fehler":0,"platte":41,"dns":"ok"}' >"$F/warnungen.json"
+  jq -n '{updated_at: (now | todateiso8601), seven_day: {used_percentage: 62}, five_hour: {used_percentage: 20}}' >~/.cache/claude-hud/usage.json
+  echo 54000 >"$F/temperatur"
+  echo 255 >"$F/licht/max_brightness"
+  echo 179 >"$F/licht/brightness"
+  PROBE_CPU=12 PROBE_RAM=41
+  case $szene in
+  einsatz | stream | menue*) echo '{"vpn":"198.51.100.7","ziel":"192.0.2.42","netz":true,"lan":"192.0.2.17","tailscale":"198.51.100.23"}' >"$F/netz.json" ;;&
+  menue*vpn | menue-stream) sed -i 's/^v-labor:vpn:/&activated/' "$F/vpn" ;;&
+  stream | menue-stream*) : >"$XDG_RUNTIME_DIR/bar-stream-manual" ;;
+  frage) jq '.[0].zustand = "fragt" | .[2].zustand = "wartet"' "$F/sitzungen.json" >"$F/s" && mv "$F/s" "$F/sitzungen.json" ;;
+  warnungen)
+    PROBE_CPU=93 PROBE_RAM=91
+    echo 91000 >"$F/temperatur"
+    echo '{"vpn":"","ziel":"","netz":false}' >"$F/netz.json"
+    echo '{"fehler":2,"platte":92,"dns":"offen"}' >"$F/warnungen.json"
+    echo '[]' >"$F/sitzungen.json"
+    jq '.seven_day.used_percentage = 88' ~/.cache/claude-hud/usage.json >"$F/k" && mv "$F/k" ~/.cache/claude-hud/usage.json
+    ;;
+  esac
+  awk -v p=$PROBE_RAM 'BEGIN {print "MemTotal: 1000000 kB\nMemFree: 1 kB\nMemAvailable: " (100 - p) * 10000 " kB"}' >"$F/meminfo"
+  (
+    n=0
+    while :; do # a /proc/stat whose busy share is PROBE_CPU %
+      n=$((n + 100))
+      echo "cpu $((n * PROBE_CPU / 100)) 0 0 $((n * (100 - PROBE_CPU) / 100)) 0 0 0 0 0 0" >"$F/stat.neu"
+      mv "$F/stat.neu" "$F/stat"
+      sleep 0.2
+    done
+  ) &
+  bis test -s "$F/stat"
+}
+
+rgb() { printf '%d;%d;%d' "0x${1:0:2}" "0x${1:2:2}" "0x${1:4:2}"; }
+fenster_text() { # what the invented terminals show, as in the mockup
+  local -a f
+  read -ra f <<<"$PROBE_FARBEN"
+  local l a
+  l=$'\e[38;2;'$(rgb "${f[0]}")m a=$'\e[1;38;2;'$(rgb "${f[1]}")m
+  local g=$'\e[32m' w=$'\e[33m' b=$'\e[1m' o=$'\e[0m'
+  case $1 in
+  HEAD) printf '%s\n' "${l}du >$o Bau im Laden die neue Kasse und schreib das Wiki neu." "" "${a}HEAD$o  Zwei Aufträge. Ich gebe sie an zwei Sitzungen:" "" \
+    "  $g●$o wiki     läuft     Seite „Start“ wird neu geschrieben" "  $a▲ laden    wartet    Frage: Darf ich den Test starten?$o" "  $l○ garten   ruht      fertig seit 1 h$o" ;;
+  laden) printf '%s\n' "${g}fertig$o  Kasse gebaut, 3 Dateien geändert" "" "${a}Frage: Darf ich den Test starten?$o" "" "  ${b}1  Ja$o" "  2  Ja, und nicht mehr fragen" "  3  Nein" ;;
+  lage) printf '%s\n' "${l}14:21$o  Seite „Start“ gelesen" "${l}14:29$o  ${g}gut$o  Links geprüft, 12 von 12" "${l}14:31$o  $w▲ Achtung$o  Bild „karte.png“ fehlt" ;;
+  *) echo "$1" ;;
+  esac
+  exec sleep infinity
+}
+
+fenster() { # fenster FLÄCHE APP-ID TITEL
+  lua "hl.dsp.focus({ workspace = $1 })"
+  local vorher
+  vorher=$(hyprctl clients -j | jq length)
+  foot -c "$PROBE_FOOT" --app-id "$2" --title "$3" "$BASH" /desktop-probe _text "$3" 2>>/probe/foot.log &
+  bis eval "((\$(hyprctl clients -j | jq length) > $vorher))"
+}
+
+szene_fenster() {
+  case $1 in
+  leer) return 0 ;;
+  esac
+  fenster 1 cockpit HEAD
+  fenster 1 cockpit laden
+  fenster 1 kitty lage
+  fenster 2 librewolf "Beispiel — LibreWolf"
+  fenster 2 org.kde.okular "Handbuch.pdf"
+  fenster 3 thunderbird "Posteingang"
+  fenster 5 kitty "nvim shell.qml"
+  fenster 6 vesktop "Discord"
+  if [[ $1 == zwoelf ]]; then
+    fenster 5 kitty "~/src/laden"
+    fenster 6 org.telegram.desktop "Telegram"
+    fenster 7 pcmanfm "Bilder"
+    fenster 7 "com.example.SehrLangerName" "Unbekanntes Programm"
+  fi
+  lua 'hl.dsp.focus({ workspace = 1 })'
+  lua 'hl.dsp.focus({ window = "title:^HEAD$" })'
+}
+
+menue_da() { hyprctl layers | grep -q "namespace: leiste-menue"; }
+menue_weg() { ! menue_da; }
+menue_auf() {
+  lua 'hl.dsp.global("quickshell:menue")'
+  bis menue_da
+  sleep 0.3 # the keyboard arrives after the window
+}
+tasten() { # tasten NAME...: one key press each, with the names of xkb
+  local t
+  for t in "$@"; do
+    wtype -k "$t"
+    sleep 0.1
+  done
+}
+
+starte() { # starte SZENE: the whole fake desktop; sets qs
+  local szene=$1
+  mkdir -p "$HOME" "$XDG_RUNTIME_DIR" ~/.config/pipewire/pipewire.conf.d
+  chmod 700 "$XDG_RUNTIME_DIR"
+  daten "$szene"
+
+  DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --config-file="$PROBE_DBUS" --fork --print-address)
+  DBUS_SYSTEM_BUS_ADDRESS=$(dbus-daemon --config-file="$PROBE_DBUS" --fork --print-address)
+  export DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
+  python3 /desktop-probe-akku >/probe/akku.log 2>&1 &
+  python3 /desktop-probe-funk >/probe/funk.log 2>&1 &
+  bis grep -q bereit /probe/akku.log
+  bis grep -q bereit /probe/funk.log
+
+  cat >~/.config/pipewire/pipewire.conf.d/probe.conf <<'CONF'
+context.objects = [
+  { factory = adapter args = { factory.name = support.null-audio-sink node.name = "lautsprecher" node.description = "Lautsprecher" media.class = Audio/Sink audio.position = [ FL FR ] monitor.channel-volumes = true object.linger = true } }
+  { factory = adapter args = { factory.name = support.null-audio-sink node.name = "kopfhoerer" node.description = "Kopfhörer" media.class = Audio/Sink audio.position = [ FL FR ] monitor.channel-volumes = true object.linger = true } }
+]
+CONF
+  pipewire >/probe/pipewire.log 2>&1 &
+  bis test -S "$XDG_RUNTIME_DIR/pipewire-0"
+  wireplumber >/probe/wireplumber.log 2>&1 &
+  bis eval 'wpctl inspect @DEFAULT_AUDIO_SINK@ | grep -q lautsprecher || { wpctl set-default "$(wpctl status | sed -n "s/.* \([0-9]*\)\. Lautsprecher.*/\1/p")"; false; }'
+  wpctl set-volume @DEFAULT_AUDIO_SINK@ 45% 2>/dev/null
+
+  local -a f
+  read -ra f <<<"$PROBE_FARBEN"
+  cat >/tmp/hyprland.lua <<LUA
+hl.monitor({ output = "PROBE", mode = "2256x1504@60", position = "0x0", scale = 1 })
+hl.monitor({ output = "WAYLAND-1", disabled = true })
+hl.config({
+  general = { gaps_in = 5, gaps_out = 10, border_size = 2, col = { active_border = "rgb(${f[1]})", inactive_border = "rgb(${f[2]})" } },
+  decoration = { rounding = 4 },
+  dwindle = { preserve_split = true },
+  animations = { enabled = false },
+  misc = { disable_hyprland_logo = true, disable_splash_rendering = true, background_color = "rgb(${f[3]})" },
+  input = { kb_layout = "at", resolve_binds_by_sym = true }, -- wtype brings its own key codes
+  cursor = { invisible = true },
+})
+hl.bind("SUPER + i", hl.dsp.global("quickshell:menue"))
+LUA
+  WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 labwc >/probe/labwc.log 2>&1 &
+  bis test -S "$XDG_RUNTIME_DIR/wayland-0"
+  # the watchdog fd is what start-hyprland passes; without it Hyprland paints a warning over the photo
+  WAYLAND_DISPLAY=wayland-0 Hyprland --config /tmp/hyprland.lua --watchdog-fd 9 9>/dev/null >/probe/hyprland.log 2>&1 &
+  bis test -S "$XDG_RUNTIME_DIR/wayland-1"
+  export WAYLAND_DISPLAY=wayland-1
+  local d=("$XDG_RUNTIME_DIR"/hypr/*/)
+  HYPRLAND_INSTANCE_SIGNATURE=$(basename "${d[0]}")
+  export HYPRLAND_INSTANCE_SIGNATURE
+  bis hyprctl version
+  hyprctl output create headless PROBE >/dev/null
+  # one keyboard stays plugged in: with each wtype alone the seat loses its keyboard, and the menu its focus
+  wtype -s 100000000 -k Shift_L &
+  szene_fenster "$szene"
+
+  : >/probe/aufrufe.log
+  LEISTE_TEMPERATUR=$F/temperatur LEISTE_LICHT=$F/licht quickshell -p /leiste >/probe/leiste.log 2>&1 &
+  qs=$!
+  bis eval 'hyprctl layers | grep -q "namespace: leiste"'
+  if [[ $szene == warnungen ]]; then wpctl set-mute @DEFAULT_AUDIO_SINK@ 1 2>/dev/null; fi
+  sleep 2 # the second CPU sample and the first data
+}
+
+ticks() { sed 's/.*) //' "/proc/$qs/stat" | awk '{print $12 + $13}'; }
+messen() {
+  local a b hz
+  hz=$(getconf CLK_TCK)
+  sleep 5 # the start is not idle
+  a=$(ticks)
+  sleep "$1"
+  b=$(ticks)
+  awk -v t=$((b - a)) -v hz="$hz" -v s="$1" 'BEGIN {printf "CPU: %.3f %% eines Kerns im Schnitt über %d s (%d Ticks)\n", t / hz / s * 100, s, t}'
+  awk '$1 == "Rss:" {printf "RAM: %.0f MB", $2 / 1024} $1 == "Pss:" {printf ", davon eigener Anteil %.0f MB\n", $2 / 1024}' "/proc/$qs/smaps_rollup"
+}
+
+# ── test: the menu with keys and clicks ──
+pruefe() { # pruefe WAS COMMAND...: waits for the command to succeed
+  local was=$1
+  shift
+  if bis "$@"; then echo "ok    $was"; else echo "FEHLT $was" && return 1; fi
+}
+lautstaerke() { [[ $(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) == "Volume: $1" ]]; }
+helligkeit() { [[ $(cat "$F/licht/brightness") == "$1" ]]; }
+gerufen() { [[ $(grep -cx "$1" /probe/aufrufe.log) == "$2" ]]; } # gerufen COMMAND TIMES
+klick() { # klick X Y
+  echo "$1 $2" >&8
+  sleep 0.4
+}
+doppelklick() { # doppelklick X Y: 0.2 s between the two
+  printf '%s\n' "$1 $2" "$1 $2" >&8
+  sleep 1
+}
+
+testen() {
+  starte alltag
+  mkfifo /tmp/maus
+  exec 8<>/tmp/maus
+  python3 /desktop-probe-maus <&8 >/probe/maus.log 2>&1 &
+  bis grep -q bereit /probe/maus.log
+  wtype -M logo -k i -m logo
+  pruefe "Super+I öffnet das Menü" menue_da
+  sleep 0.3
+  tasten Right
+  pruefe "Pfeil rechts: lauter, 45 auf 50" lautstaerke 0.50
+  tasten Left Left
+  pruefe "Pfeil links: leiser, auf 40" lautstaerke 0.40
+  tasten m
+  pruefe "M: stumm" lautstaerke "0.40 [MUTED]"
+  tasten Right
+  pruefe "lauter macht den Ton wieder an" lautstaerke 0.45
+  tasten Down Return
+  pruefe "Ausgabe wechselt" eval 'wpctl inspect @DEFAULT_AUDIO_SINK@ | grep -q kopfhoerer'
+  tasten Down Right
+  pruefe "Hell: 70 auf 75" helligkeit 191
+  tasten Left Left Left Left
+  pruefe "Hell: viermal links, 55" helligkeit 140
+  tasten Escape
+  pruefe "Esc schließt" menue_weg
+
+  menue_auf
+  tasten Down Down Down Down Down Down Right Right Right Return
+  sleep 0.5
+  pruefe "Aus fragt erst und tut nichts" eval 'menue_da && gerufen aus 0'
+  tasten Return
+  sleep 0.5
+  pruefe "Enter auf Nein tut nichts" eval 'menue_da && gerufen aus 0'
+  tasten Return Right
+  sleep 0.6 # before that the question takes no answer
+  tasten Return
+  pruefe "nach dem Ja: Aus, genau einmal" gerufen aus 1
+  pruefe "das Menü ist danach zu" menue_weg
+
+  menue_auf
+  tasten Down Down Down Down Down Down Right Right Return
+  sleep 0.5
+  pruefe "Neu starten fragt erst" eval 'menue_da && gerufen neustart 0'
+  tasten Up Escape
+  pruefe "zurück und Esc: kein Neustart" eval 'menue_weg && gerufen neustart 0'
+
+  klick 2220 20
+  pruefe "Klick auf Menü öffnet" menue_da
+  sleep 0.3
+  klick 2220 20
+  pruefe "Klick auf Menü schließt" menue_weg
+  menue_auf
+  klick 600 700
+  pruefe "Klick daneben schließt" menue_weg
+  menue_auf
+  klick 2160 85
+  pruefe "Klick auf Stumm" eval 'wpctl get-volume @DEFAULT_AUDIO_SINK@ | grep -q MUTED'
+  klick 2180 85
+  pruefe "Klick auf Ton an" eval '! wpctl get-volume @DEFAULT_AUDIO_SINK@ | grep -q MUTED'
+  klick 1822 80
+  pruefe "Klick in die Mitte des Reglers: um 50" eval 'wpctl get-volume @DEFAULT_AUDIO_SINK@ | grep -Eqx "Volume: 0\.(4|5)[0-9]"'
+  klick 1822 176
+  pruefe "Klick in die Mitte bei Hell: um 50" eval '(($(cat "$F/licht/brightness") > 120 && $(cat "$F/licht/brightness") < 135))'
+  klick 2060 1470
+  sleep 0.5
+  pruefe "Klick auf Aus fragt erst" eval 'menue_da && gerufen aus 1'
+  wtype -M logo -k i -m logo
+  pruefe "Super+I schließt" menue_weg
+  local vorher
+  while read -r wort befehl x; do
+    vorher=$(grep -cx "$befehl" /probe/aufrufe.log || true)
+    menue_auf
+    doppelklick "$x" 1470
+    pruefe "Doppelklick auf ${wort/_/ }: nur die Frage" eval 'menue_da && gerufen "$befehl" "$vorher"'
+    klick 2160 1470
+    pruefe "danach Klick auf Ja: genau einmal" eval 'menue_weg && gerufen "$befehl" $((vorher + 1))'
+  done <<<$'Aus aus 2060\nNeu_starten neustart 1930\nAbmelden abmelden 2170'
+  menue_auf
+  lua 'hl.dsp.global("quickshell:menue-zu")'
+  pruefe "Bildschirmfoto-Befehl schließt" menue_weg
+  lua 'hl.dsp.global("quickshell:menue-zu")'
+  sleep 0.3
+  pruefe "und lässt es zu" menue_weg
+}
+
+# ── test: Bluetooth, WLAN, VPN ──
+merke() { # from here on funkrufe counts
+  ab_blau=$(wc -l </probe/bluez.log) ab_nm=$(wc -l </probe/nm.log) ab_rufe=$(wc -l </probe/aufrufe.log)
+}
+funkrufe() { # everything that switches, connects, searches or copies since merke, in one line; reading and scanning WLAN is left out
+  {
+    tail -n +$((ab_blau + 1)) /probe/bluez.log
+    tail -n +$((ab_nm + 1)) /probe/nm.log
+    tail -n +$((ab_rufe + 1)) /probe/aufrufe.log
+  } | sed -E 's/^[0-9]+\.[0-9]+ //; s|/org/freedesktop/NetworkManager/||g; s/^Set [^ ]* org\.(bluez|freedesktop)\.([A-Za-z]*1?\.)?/Set /' |
+    grep -E '^(Connect$|Disconnect$|Pair$|StartDiscovery|StopDiscovery|(AddAnd)?ActivateConnection|DeactivateConnection|Set (Powered|Trusted|WirelessEnabled)|vpnA|.*Mehr$|.*Kopieren$)' | paste -sd ';' || true
+}
+genau() { # genau WAS CALLS: exactly these calls, also a moment later
+  local was=$1 soll=$2
+  bis eval '[[ $(funkrufe) == "$soll" ]]' || true
+  sleep 0.6
+  local ist
+  ist=$(funkrufe)
+  if [[ $ist == "$soll" ]]; then echo "ok    $was"; else echo "FEHLT $was: „$ist“ statt „$soll“" && return 1; fi
+  merke
+}
+bild() { grim -g "$1" -t ppm - | md5sum; }          # bild "X,Y BxH"
+gefuellt() { [[ $(bild "1524,$1 1x1") == "$(bild "1521,$1 1x1")" ]]; } # gefuellt Y: the number there is filled = its section is open
+suchen() { grep -q RequestScan /probe/nm.log; }
+gleich() { # gleich "X,Y BxH|X,Y BxH": the same picture; the smoothed edges of the letters may differ by a hair
+  python3 -c 'import sys; a, b = (open(p, "rb").read() for p in sys.argv[1:]); sys.exit(any(abs(x - y) > 16 for x, y in zip(a, b, strict=True)))' \
+    <(grim -g "${1%|*}" -t ppm -) <(grim -g "${1#*|}" -t ppm -)
+}
+netz_an() { gdbus call --system -d org.freedesktop.NetworkManager -o /org/freedesktop/NetworkManager/Devices/wlan0 \
+  -m org.freedesktop.DBus.Properties.Get org.freedesktop.NetworkManager.Device State | grep -q "uint32 $1"; }
+
+testen_funk() {
+  merke
+  pruefe "WLAN: keine Suche vor dem Öffnen" eval '! suchen'
+  menue_auf
+  pruefe "alles zu beim Öffnen" eval '! gefuellt 230 && ! gefuellt 284 && ! gefuellt 338'
+  tasten 3
+  pruefe "3 öffnet Bluetooth" eval 'gefuellt 230'
+  tasten 5
+  pruefe "5 öffnet VPN, Bluetooth ist zu" eval '! gefuellt 230 && ! gefuellt 284 && gefuellt 338'
+  pruefe "WLAN: noch keine Suche" eval '! suchen'
+  tasten 4
+  pruefe "4 öffnet WLAN, Bluetooth ist zu" eval '! gefuellt 230 && gefuellt 284'
+  pruefe "WLAN sucht, solange es offen ist" suchen
+  tasten Down Down Down Down Up Left Right 3 Down Down Up 5 Down Down Down Up Up Up Up Return
+  pruefe "Hoch und Enter öffnen WLAN" gefuellt 284
+  tasten Return
+  pruefe "Enter schließt es" eval '! gefuellt 284'
+  genau "Öffnen und Blättern schaltet nichts" ""
+
+  tasten 3 Down Return
+  genau "Bluetooth: 3, runter, Enter verbindet, genau einmal" "Connect"
+  tasten Return
+  genau "Bluetooth: noch einmal Enter trennt, genau einmal" "Disconnect"
+  klick 2160 335
+  genau "Bluetooth: Klick auf Verbinden" "Connect"
+  tasten 3 Down Down Down Down Return
+  genau "Neues Gerät suchen" "StartDiscovery"
+  tasten Up Return
+  genau "neues Gerät: koppeln, vertrauen, verbinden" 'Pair;Set Trusted True;Connect'
+  tasten Escape
+  genau "Menü zu beendet die Suche" "StopDiscovery"
+  menue_auf
+  tasten 3 Return
+  genau "Bluetooth aus" "Set Powered False"
+  tasten Return
+  genau "Bluetooth an" "Set Powered True"
+  klick 2160 290
+  genau "Klick auf „an“, wenn schon an: nichts" ""
+  tasten 3 Up
+  tasten Escape
+
+  menue_auf
+  tasten 4 Return
+  pruefe "4 und Enter schließt nur" eval '! gefuellt 284'
+  genau "und schaltet das WLAN nicht aus" ""
+  tasten 4 Down Down Return
+  genau "WLAN: Trennen" "Disconnect"
+  pruefe "WLAN ist getrennt" netz_an 30
+  tasten Return
+  genau "WLAN: bekanntes Netz verbinden, genau einmal" 'ActivateConnection "Settings/heim" "Devices/wlan0" "/"'
+  pruefe "WLAN ist verbunden" netz_an 100
+  tasten Down Down Down Return
+  pruefe "neues Netz mit Passwort: das Menü macht Platz" menue_weg
+  genau "neues Netz mit Passwort: nur „Mehr …“, kein Verbinden" "wlanMehr"
+  menue_auf
+  tasten 4 Down Return
+  genau "WLAN aus" "Set WirelessEnabled False"
+  tasten Return
+  genau "WLAN an" "Set WirelessEnabled True"
+  tasten Escape
+
+  menue_auf
+  tasten 5 Return
+  pruefe "5 und Enter schließt nur" eval '! gefuellt 338'
+  genau "und schaltet kein VPN" ""
+  tasten 5 Down Down Return
+  genau "VPN an, genau einmal" "vpnAn v-buero"
+  tasten Return
+  genau "VPN aus, genau einmal" "vpnAus v-buero"
+  klick 2148 489
+  genau "VPN: Klick auf „an“" "vpnAn v-labor"
+  klick 2148 489
+  genau "VPN: noch ein Klick auf „an“: nichts" ""
+  klick 2210 489
+  genau "VPN: Klick auf „aus“" "vpnAus v-labor"
+  tasten 5 Down Return
+  genau "VPN, das nicht geht: ein Versuch, kein zweiter" "vpnAn v-defekt"
+  sed -i 's/^v-buero:wireguard:/&activated/' "$F/vpn"
+  local vorher
+  vorher=$(bild "1591,430 700x28")
+  vpn_meldet
+  pruefe "VPN von außen geschaltet: die Zeile folgt dem Signal" eval '[[ $(bild "1591,430 700x28") != "$vorher" ]]'
+  genau "und das Menü schaltet nichts dazu" ""
+  sed -i 's/^v-buero:wireguard:activated/v-buero:wireguard:/' "$F/vpn"
+  vpn_meldet
+  sleep 0.6
+
+  # hidden names all look alike: the same picture in two lines, which differ without stream mode
+  local -A paar=([5]="1591,384 130x28|1591,430 130x28" [3]="1591,322 130x28|1591,368 130x28" [4]="1591,376 130x28|1591,468 130x28" [ip]="1570,744 160x28|1570,790 160x28")
+  local b
+  for b in 3 4 5; do
+    tasten "$b"
+    pruefe "Bereich $b zeigt Namen" eval '! gleich "${paar[$b]}"'
+  done
+  tasten 4
+  pruefe "WLAN zeigt IPs" eval '! gleich "${paar[ip]}"'
+  : >"$XDG_RUNTIME_DIR/bar-stream-manual"
+  for b in 3 4 5; do
+    tasten "$b"
+    pruefe "Stream-Modus: Bereich $b zeigt nur „verborgen“" gleich "${paar[$b]}"
+  done
+  tasten 4
+  pruefe "Stream-Modus: IPs verborgen" gleich "${paar[ip]}"
+  tasten Down Down Down Down Down Down Down Down Down Down Return Down Return
+  genau "Stream-Modus: Kopieren geht weiter" "lanKopieren;tailscaleKopieren"
+  rm -f "$XDG_RUNTIME_DIR/bar-stream-manual"
+  tasten Escape
+  jq -c '.netz = false' "$F/netz.json" >"$F/n" && mv "$F/n" "$F/netz.json"
+  : >~/src/sec/.pentest-session # the shell asks again when the target changes
+  sleep 1
+  klick 1405 20
+  pruefe "Klick auf „Netz weg“ öffnet das Menü bei WLAN" eval 'menue_da && gefuellt 284'
+  tasten Escape
+  genau "und schaltet nichts" ""
+}
+
+umbenennen() { # umbenennen OLD NEW: another session name in the data
+  sed -i "s/\"$1\"/\"$2\"/g" "$F/sitzungen.json"
+  echo '{}' >~/.local/state/arbeit/sitzungen/"$2.json" # the shell asks again
+  sleep 1.5
+}
+testen_stream() { # the bar without names; needs the windows of the scene alltag and a closed menu
+  local rechts="1000,4 700x34" vorher
+  sleep 2.5 # the sound is shown for a moment after the last test
+  # the words of two terminals: "HEAD" and "nvim", in stream mode both "Terminal"
+  pruefe "Leiste zeigt Fensternamen" eval '! gleich "37,6 56x28|609,6 56x28"'
+  vorher=$(bild "$rechts")
+  umbenennen laden kasse
+  pruefe "Leiste zeigt den Sitzungsnamen" eval '[[ $(bild "$rechts") != "$vorher" ]]'
+  : >"$XDG_RUNTIME_DIR/bar-stream-manual"
+  sleep 0.6
+  vorher=$(bild "$rechts")
+  umbenennen kasse laden
+  pruefe "Stream-Modus: kein Sitzungsname" eval '[[ $(bild "$rechts") == "$vorher" ]]'
+  pruefe "Stream-Modus: Terminals heißen gleich" gleich "37,6 110x28|752,6 110x28"
+  rm -f "$XDG_RUNTIME_DIR/bar-stream-manual"
+}
+
+innen() {
+  local befehl=$1 arg=${2:-} qs
+  case $befehl in
+  foto)
+    starte "$arg"
+    if [[ $arg == menue* ]]; then
+      menue_auf
+      case $arg in
+      menue-aus) tasten Down Down Down Down Down Down Right Right Right Return ;;
+      menue-stumm) tasten m Down ;;
+      menue-bluetooth) tasten 3 Down Down Return Up ;; # the speaker fails
+      menue-stream-bluetooth) tasten 3 Down ;;
+      menue-suche) tasten 3 Down Down Down Down Return ;;
+      menue-wlan2) tasten 4 Down Down Down Down Down Down Down Down Down Return ;;
+      menue*-wlan) tasten 4 Down Down Down ;;
+      menue-vpn) tasten 5 Down Return ;; # this one fails
+      menue-stream-vpn) tasten 5 Down ;;
+      menue-funkaus) tasten 3 Return 4 Down Return ;;
+      esac
+      sleep 0.7
+    fi
+    if [[ $arg == starter ]]; then # a rofi menu with the look of the launcher (PROBE_ROFI, a folder of .rasi files)
+      printf '%s\n' Firefox Firewall "Firmware-Update" Filelight Wireshark "Feuerwerk (Spiel)" |
+        rofi -dmenu -i -p ">" -filter "fi" -theme /rofi/retro-launcher.rasi 2>>/probe/rofi.log &
+      bis eval 'hyprctl layers | grep -q "namespace: rofi"'
+      sleep 0.5
+    fi
+    grim -o PROBE /probe/foto.png
+    ;;
+  last)
+    starte alltag
+    messen "$arg"
+    ;;
+  test)
+    testen
+    testen_stream
+    testen_funk
+    ;;
+  esac
+  sed 's/\x1b\[[0-9;]*m//g' /probe/leiste.log | grep -E "^ *(WARN|ERROR)" | grep -v "host portal" >&2 || true
+}
+
+case ${1:-} in
+_innen)
+  shift
+  innen "$@"
+  exit
+  ;;
+_text) fenster_text "$2" ;;
+_attrappe)
+  shift
+  attrappe "$@"
+  exit
+  ;;
+esac
+
+# ── outside ──
+befehl=${1:-hilfe} arg="" ziel=""
+szenen=" leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter "
+szenen+="menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus "
+szenen+="menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn "
+case $befehl in
+foto)
+  arg=${2:-alltag}
+  [[ $szenen == *" $arg "* ]] || { echo "desktop-probe: Szenen:$szenen" >&2; exit 2; }
+  ziel=$(realpath -m -- "${3:-$arg.png}")
+  ;;
+last)
+  arg=${2:-60}
+  [[ $arg =~ ^[1-9][0-9]*$ ]] || { echo "desktop-probe: Sekunden als Zahl" >&2; exit 2; }
+  ;;
+test) ;;
+hilfe | --hilfe | -h | --help) hilfe; exit 0 ;;
+*) hilfe >&2; exit 2 ;;
+esac
+
+ordner=$(mktemp -d "${TMPDIR:-/tmp}/desktop-probe.XXXXXX")
+trap 'rm -rf -- "$ordner"' EXIT
+knoten=(/dev/dri/renderD*)
+[[ -e ${knoten[0]} ]] || { echo "desktop-probe: keine Grafik (/dev/dri/renderD*)" >&2; exit 1; }
+echo 00000000000000000000000000000001 >"$ordner/machine-id"
+
+bwrap --unshare-all --die-with-parent --new-session --clearenv \
+  --ro-bind /nix /nix --ro-bind /sys /sys --ro-bind /run/opengl-driver /run/opengl-driver \
+  --ro-bind /etc/passwd /etc/passwd --ro-bind "$ordner/machine-id" /etc/machine-id \
+  --proc /proc --dev /dev --dev-bind "${knoten[0]}" "${knoten[0]}" \
+  --tmpfs /tmp --bind "$ordner" /probe --ro-bind "$(realpath -- "$PROBE_LEISTE")" /leiste \
+  --ro-bind "$(realpath -- "${BASH_SOURCE[0]}")" /desktop-probe --ro-bind "$PROBE_AKKU" /desktop-probe-akku \
+  --ro-bind "$PROBE_MAUS" /desktop-probe-maus --ro-bind "$PROBE_FUNK" /desktop-probe-funk \
+  --ro-bind "$(realpath -- "$PROBE_ROFI")" /rofi \
+  --ro-bind "$(realpath -- "$PROBE_KONFIG")" /konfig.json --setenv LEISTE_KONFIG /konfig.json \
+  --setenv PATH "$PATH" --setenv HOME /tmp/home --setenv XDG_RUNTIME_DIR /tmp/rt \
+  --setenv LANG C.UTF-8 --setenv TZ Europe/Vienna --setenv TZDIR "$PROBE_TZDIR" \
+  --setenv FONTCONFIG_FILE "$PROBE_FONTS" --setenv XDG_CURRENT_DESKTOP Hyprland \
+  --setenv PROBE_FARBEN "$PROBE_FARBEN" --setenv HYPRLAND_NO_SD_NOTIFY 1 --setenv HYPRLAND_NO_SD_VARS 1 --setenv HYPRLAND_NO_SD_TARGET 1 \
+  --setenv HYPRLAND_NO_CRASHREPORTER 1 --setenv PIPEWIRE_DEBUG 0 --setenv PROBE_FOOT "$PROBE_FOOT" \
+  "$BASH" /desktop-probe _innen "$befehl" "$arg"
+
+if [[ -n $ziel ]]; then
+  cp -- "$ordner/foto.png" "$ziel"
+  echo "Foto: $ziel"
+fi

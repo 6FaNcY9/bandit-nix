@@ -1,9 +1,25 @@
 {
+  config,
   pkgs,
   bandit,
   ...
 }: let
-  inherit (import ../../../../tools {inherit pkgs;}) lage pult wie liefern wt aufraeumen arbeit mc auslagern;
+  inherit
+    (import ../../../../tools {
+      inherit pkgs;
+      rofi = config.programs.rofi.package;
+    })
+    lage
+    pult
+    wie
+    liefern
+    wt
+    farbe
+    aufraeumen
+    arbeit
+    mc
+    auslagern
+    ;
   # The Cockpit pane: lage on top, below it the shared tmux session "sicht" (also zeig's) for deploys, sudo,
   # the finger and code Claude shows (kitty splits).
   cockpitSession = pkgs.writeText "cockpit-session" ''
@@ -26,6 +42,13 @@ in {
           set -euo pipefail
           dir="${bandit.workstation.homeDirectory}/Pictures/Screenshots"
           mkdir -p "$dir"
+          # The desktop menu (leiste/Menue.qml) may show private things: close it and wait until it is gone.
+          hyprctl dispatch 'hl.dsp.global("quickshell:menue-zu")' >/dev/null 2>&1 || true
+          for _ in {1..20}; do
+            layers=$(hyprctl layers 2>/dev/null) || break
+            [[ $layers == *"namespace: leiste-menue"* ]] || break
+            sleep 0.05
+          done
           region=$(${pkgs.slurp}/bin/slurp -d) || exit 0 # Esc cancels the selection
           ${pkgs.grim}/bin/grim -g "$region" - |
             ${pkgs.satty}/bin/satty --filename - \
@@ -106,6 +129,8 @@ in {
       };
       # Branch worktrees under <repo>/.worktrees and the sweep of shipped branches (tools/wt), for every repo.
       ".local/bin/wt".source = "${wt}/bin/wt";
+      # One of the palettes for the whole desktop, no sudo and no rebuild (tools/farbe).
+      ".local/bin/farbe".source = "${farbe}/bin/farbe";
       # Loose files out of ~ into ~/Eingang/<date>, dry run by default (tools/aufraeumen).
       ".local/bin/aufraeumen".source = "${aufraeumen}/bin/aufraeumen";
       # Named Claude sessions per project in tmux, HEAD, picker (tools/arbeit; keys in modules/shared/tmux.conf).

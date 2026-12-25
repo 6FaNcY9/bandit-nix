@@ -47,6 +47,11 @@ case ${1:-}:${2:-} in
   mode:-r) awk -v x="$3" '!d && $0 == x {d = 1; next} {print}' "$m" >"$m.new"; mv "$m.new" "$m" ;;
 esac
 EOF
+stub hyprctl <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$BAR_TEST_DIR/hyprctl"
+[[ ${HYPR:-ok} == ok ]]
+EOF
 stub pkill <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$BAR_TEST_DIR/pkill"
@@ -104,14 +109,15 @@ echo 'target=10.10.11.5' >"$t/ps"; [[ $(tg get) == $'10.10.14.7\n10.10.11.5' ]]
 rm "$t/ps"; [[ $(VPN=none tg get | wc -l) == 2 && -z $(VPN=none tg get | tr -d '\n') ]]  # both empty, still 2 lines
 
 # --- waybar-stream: flag files in $XDG_RUNTIME_DIR, mako mode "stream", Waybar signal 8
-fresh() { rm -rf "$t/run"; mkdir "$t/run"; : >"$t/mako"; : >"$t/pkill"; : >"$t/modes"; }
+fresh() { rm -rf "$t/run"; mkdir "$t/run"; : >"$t/mako"; : >"$t/pkill"; : >"$t/modes"; : >"$t/hyprctl"; }
+tabs() { [[ $(tail -n 1 "$t/hyprctl") == "eval hl.config({ group = { groupbar = { render_titles = $1 } } })" ]]; } # tabs true|false: Hyprland's tab titles
 nr() { env -u XDG_RUNTIME_DIR bash "$here/waybar-stream.sh" "$@"; }
 fresh
 if st status; then false; fi                                                       # off at start
-st auto on; st status; grep -qx 'mode -a stream' "$t/mako"
-st toggle; st auto off; st status                                                  # manual keeps it on
+st auto on; st status; grep -qx 'mode -a stream' "$t/mako"; tabs false
+st toggle; st auto off; st status; tabs false                                      # manual keeps it on
 if grep -q 'mode -r stream' "$t/mako"; then false; fi                              # mako not released while a flag is left
-st toggle; if st status; then false; fi; grep -qx 'mode -r stream' "$t/mako"       # both gone: released
+st toggle; if st status; then false; fi; grep -qx 'mode -r stream' "$t/mako"; tabs true   # both gone: released
 grep -qxF -- '-RTMIN+8 -x \.waybar-wrapped|waybar' "$t/pkill"                       # nixpkgs Waybar's comm is .waybar-wrapped; a loose match would hit waybar-privacy
 st auto on; st toggle; st auto off; st status; st toggle; if st status; then false; fi  # auto + manual: either alone keeps it on
 fresh; st auto on; st toggle; [[ $(grep -cx stream "$t/modes") == 1 ]]               # both flags on: one stream entry, not two
@@ -121,11 +127,12 @@ chk '.text == "bandit"' <<<"$(st text bandit)"
 chk '.text == "a\"b\\c"' <<<"$(st text 'a"b\c')"                                   # JSON-escaped
 st toggle; chk '.text == "•••"' <<<"$(st text bandit)"
 fresh; MAKO=fail st toggle; st status; grep -q -- '-RTMIN+8' "$t/pkill"            # makoctl fails: still exit 0, signal still sent
+fresh; HYPR=fail st toggle; st status; grep -qx 'mode -a stream' "$t/mako"          # no Hyprland: the rest still happens
 fresh; rc=0; st bogus 2>/dev/null || rc=$?; [[ $rc == 2 ]]
 if nr status; then false; fi                                                       # no XDG_RUNTIME_DIR: off, text unmasked, changes are a no-op note
 chk '.text == "bandit"' <<<"$(nr text bandit)"
 nr toggle 2>"$t/err"; grep -q XDG_RUNTIME_DIR "$t/err"; nr auto on 2>/dev/null
-[[ ! -s $t/mako && ! -s $t/pkill ]]
+[[ ! -s $t/mako && ! -s $t/pkill && ! -s $t/hyprctl ]]
 
 # --- waybar-dns: shield only while tailscale0 has IPv4; probe 0.0.0.0 = blocked
 chk '.text == ""' <<<"$(TS=none dns)"                                                # not on the tailnet: no shield

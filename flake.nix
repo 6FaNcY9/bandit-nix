@@ -411,6 +411,11 @@
         inherit (nixpkgs) lib;
       };
 
+      farben-vm = import ./ci/farben-vm.nix {
+        inherit pkgs inputs;
+        farbe = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/farbe".source;
+      };
+
       output-evaluation = let
         evaluatedPath = builtins.unsafeDiscardStringContext;
       in
@@ -492,6 +497,7 @@
           hyprCockpit = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/hypr-cockpit".source;
           cockpit = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/cockpit".source;
           hmScript = name: self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.file.".local/bin/${name}".source;
+          tmuxConf = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.xdg.configFile."tmux/tmux.conf".source;
         })
         test-ship-claude
         test-memory-save
@@ -503,10 +509,13 @@
         test-arbeit
         test-tmux-conf
         test-gleich
+        test-tmux-leiste
         test-wie
+        test-farbe
         test-palette
         test-launcher
         test-waybar
+        test-leiste
         test-bnet
         test-auslagern
         test-auslagern-gate
@@ -546,6 +555,8 @@
     };
     packages.${system} = {
       inherit (pkgs) cachix vulnix;
+      # The desktop shell in a cage: nix run .#desktop-probe -- foto
+      desktop-probe = pkgs.callPackage ./pkgs/desktop-probe {};
       mcbots = pkgs.callPackage "${inputs.bandit-craft}/hosts/bandit-lab/services/mcbots/package.nix" {};
       mcbots-worker = pkgs.callPackage "${inputs.bandit-craft}/hosts/bandit-lab/services/mcbots/worker.nix" {
         inherit repoConfig;

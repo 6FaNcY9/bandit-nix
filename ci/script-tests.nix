@@ -8,6 +8,8 @@
   cockpit,
   # hmScript <name>: the laptop's built ~/.local/bin/<name> (a home.file text).
   hmScript,
+  # the laptop's built tmux.conf
+  tmuxConf,
 }: let
   env = "${pkgs.coreutils}/bin/env";
   tools = with pkgs; [bash coreutils findutils gnugrep gnused gawk diffutils procps util-linux jq git python3];
@@ -44,10 +46,25 @@ in {
   test-arbeit = scriptTest "arbeit" ../tools "${pkgs.runtimeShell} arbeit.test.sh" [pkgs.tmux];
   test-tmux-conf = scriptTest "tmux-conf" ../tools "bash tmux-conf.test.sh ${../modules/shared/tmux.conf}" [pkgs.tmux];
   test-gleich = scriptTest "gleich" ../tools "bash gleich.test.sh" [];
+  test-tmux-leiste = scriptTest "tmux-leiste" ../tools "bash tmux-leiste.test.sh ${tmuxConf}" [pkgs.tmux];
   test-wie = scriptTest "wie" ../tools "bash wie.test.sh" [];
+  test-farbe = scriptTest "farbe" ../tools "bash farbe.test.sh" [];
   test-palette = scriptTest "palette" ../tools "bash palette.test.sh" [];
   test-launcher = scriptTest "launcher" ../tools "bash launcher.test.sh" [];
   test-waybar = scriptTest "waybar" ../tools "bash waybar.test.sh" [];
+  # The desktop bar: data scripts, its logic in node, qmllint over the QML (tools/desktop-probe runs it for real).
+  test-leiste =
+    scriptTest "leiste" (pkgs.lib.fileset.toSource {
+      root = ../.;
+      fileset = pkgs.lib.fileset.unions [../modules/user/desktop/leiste ../tools/leiste.test.sh ../tools/leiste-netz.sh ../tools/leiste-vpn.sh ../tools/leiste-warnungen.sh];
+    }) ''
+      bash tools/leiste.test.sh
+      cd modules/user/desktop/leiste
+      node --test logik.test.js
+      # Quickshell finds its singletons by itself; qmllint needs them listed, and the files with full path.
+      printf 'singleton %s 1.0 %s.qml\n' Daten Daten Funk Funk Konfig Konfig >qmldir
+      qmllint --max-warnings 0 -I ${pkgs.quickshell}/lib/qt-6/qml -I ${pkgs.qt6.qtdeclarative}/lib/qt-6/qml "$PWD"/*.qml
+    '' [pkgs.nodejs pkgs.qt6.qtdeclarative];
   test-bnet = scriptTest "bnet" ../tools/bnet "sh test_bnet.sh" [];
   test-auslagern = scriptTest "auslagern" ../tools/auslagern "sh test_auslagern.sh" [pkgs.gnutar];
   test-auslagern-gate = scriptTest "auslagern-gate" ../tools/auslagern "sh test_gate.sh" [pkgs.gnutar pkgs.gzip pkgs.powershell];

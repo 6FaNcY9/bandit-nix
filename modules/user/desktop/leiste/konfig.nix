@@ -1,0 +1,53 @@
+# The JSON the shell reads (Konfig.qml), also while it runs. Shared by the laptop and tools/desktop-probe.
+# schema: the scheme's name as in lib/repository.nix lookRoles; becomes `thema`, "" for a look the menu does not offer.
+# rund: corner radius in px (config.look.rund).
+# farbe: base16 slot name -> "#rrggbb"; focus: the slot of the accent (lib/repository.nix lookRoles).
+# befehle: name -> argv; hin, lichtSetzen, vpnAn and vpnAus get one more argument (session name, "55%", UUID).
+#   data (one JSON line on stdout): sitzungen, netz, warnungen; vpnListe prints nmcli lines (logik.js vpnLesen)
+#   run on, one line per change: netzWaechter vpnWaechter
+#   actions: hin zielKopieren vpnKopieren streamAus fensterSuche tonMehr lichtSetzen
+#     lanKopieren tailscaleKopieren bluetoothMehr wlanMehr vpnAn vpnAus sperren schlafen neustart aus abmelden
+# pfade: a leading ~ and $VAR are expanded by Konfig.qml.
+{
+  schema,
+  farbe,
+  focus,
+  schrift,
+  schriftPt,
+  rund,
+  befehle,
+  pfade ? {},
+}: {
+  # the names `farbe` knows (tools/farbe)
+  thema =
+    if builtins.elem schema ["Gruvbox" "Dracula" "Catppuccin" "Bernstein" "Nachtblau" "Papier"]
+    then builtins.replaceStrings ["G" "D" "C" "B" "N" "P"] ["g" "d" "c" "b" "n" "p"] schema
+    else "";
+  farben = {
+    grund = farbe "base00";
+    flaeche = farbe "base01";
+    text = farbe "base05";
+    leise = farbe "base04";
+    akzent = farbe focus;
+    achtung = farbe "base0A";
+    fehler = farbe "base08";
+    # one fixed colour per workspace, in turn; never red or yellow, those mean error and attention
+    flaechen = map farbe ["base09" "base0B" "base0C" "base0D" "base0E"];
+  };
+  inherit schrift schriftPt rund befehle;
+  pfade =
+    {
+      ki = "~/.cache/claude-hud/usage.json";
+      ziel = "~/src/sec/.pentest-session";
+      sitzungen = "~/.local/state/arbeit/sitzungen";
+      claude = "~/.claude/sessions";
+      streamAuto = "$XDG_RUNTIME_DIR/bar-stream-auto";
+      streamManuell = "$XDG_RUNTIME_DIR/bar-stream-manual";
+      stat = "/proc/stat";
+      speicher = "/proc/meminfo";
+      # set by the start script: the numbers in these sysfs paths change between boots
+      temperatur = "$LEISTE_TEMPERATUR";
+      licht = "$LEISTE_LICHT";
+    }
+    // pfade;
+}

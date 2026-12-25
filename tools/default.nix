@@ -1,6 +1,9 @@
 # The owner's commands: how each script in this folder is built. Installed as ~/.local/bin/<name> by
 # modules/user/desktop/hyprland/scripts.nix and modules/user/terminal/tools.nix; found with `wie` (werkzeuge.txt).
-{pkgs}: {
+{
+  pkgs,
+  rofi ? pkgs.rofi,
+}: {
   lage = pkgs.writers.writePython3Bin "lage" {flakeIgnore = ["E501"];} (builtins.readFile ./lage.py);
   pult = pkgs.writers.writePython3Bin "pult" {flakeIgnore = ["E501"];} (builtins.readFile ./pult.py);
   wie = pkgs.writers.writePython3Bin "wie" {flakeIgnore = ["E501"];} (builtins.readFile ./wie.py);
@@ -15,6 +18,12 @@
     name = "wt";
     runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnugrep];
     text = builtins.readFile ./wt;
+  };
+  # Switches the desktop palette (tools/farbe; the palettes are built in hosts/bandit/farben.nix).
+  farbe = pkgs.writeShellApplication {
+    name = "farbe";
+    runtimeInputs = [rofi pkgs.coreutils pkgs.jq pkgs.util-linux pkgs.libnotify];
+    text = builtins.readFile ./farbe;
   };
   # Home sweep with manifest and undo (tools/aufraeumen, spec docs/specs/2026-12-18-werkbank-arbeit-design.md).
   aufraeumen = pkgs.writeShellApplication {

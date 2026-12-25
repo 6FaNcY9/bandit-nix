@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Stream mode: hides IPs and the hostname on the bar and mutes mako while the screen is shared (auto) or toggled by hand (manual).
+# Stream mode: hides IPs and the hostname on the bar and the titles on Hyprland's tabs (session names), and mutes mako,
+# while the screen is shared (auto) or toggled by hand (manual).
 # State = flag files bar-stream-auto / bar-stream-manual in $XDG_RUNTIME_DIR, on while either exists; this is the only place that touches them.
-# `status` exits 0 when on. `text <value>` prints Waybar JSON. Every other subcommand exits 0: mako or Waybar may not be running.
+# Hyprland's config reads them too (hyprland/settings.nix), so a reload in stream mode does not bring the titles back.
+# `status` exits 0 when on. `text <value>` prints Waybar JSON. Every other subcommand exits 0: mako, Waybar or Hyprland may not be running.
 set -euo pipefail
 
 dir=${XDG_RUNTIME_DIR:-}
@@ -24,6 +26,8 @@ case ${1:-}:${2:-} in
       auto:on) : >"$auto" ;;
       auto:off) rm -f "$auto" ;;
     esac
+    if on; then titles=false; else titles=true; fi
+    timeout 5 hyprctl eval "hl.config({ group = { groupbar = { render_titles = $titles } } })" >/dev/null 2>&1 || true
     # mako leaves stream mode only when both flags are gone; signal 8 makes Waybar redraw its modules.
     # `-a` appends without a duplicate check and `-r` removes one entry, so add only when absent (grep without -q: no SIGPIPE under pipefail).
     if on; then makoctl mode | grep -x stream >/dev/null || makoctl mode -a stream || true; else makoctl mode -r stream || true; fi

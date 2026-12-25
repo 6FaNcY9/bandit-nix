@@ -1,0 +1,117 @@
+# The new desktop shell's bar (Quickshell, plan 2026-12-24) as a user service. "waybar" is the way back: Waybar's top bar
+# and nothing of this. The bottom Waybar stays in both until its parts have moved.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: let
+  schema = config.lib.stylix.colors.scheme;
+  roles = (import ../../../../lib/repository.nix {inherit lib;}).lookRoles.${schema} or {};
+  bin = "${config.home.homeDirectory}/.local/bin";
+  hyprlock = lib.getExe pkgs.hyprlock;
+
+  # Same script as in waybar.nix.
+  waybarDns = pkgs.writeShellApplication {
+    name = "waybar-dns";
+    runtimeInputs = [pkgs.iproute2 pkgs.jq pkgs.coreutils pkgs.getent];
+    text = builtins.readFile ../../../../tools/waybar-dns.sh;
+  };
+  # waybar-target comes from ~/.local/bin (waybar.nix), systemctl from the system.
+  netz = pkgs.writeShellApplication {
+    name = "leiste-netz";
+    runtimeInputs = [pkgs.coreutils pkgs.iproute2 pkgs.jq pkgs.wl-clipboard];
+    text = builtins.readFile ../../../../tools/leiste-netz.sh;
+  };
+  vpnWaechter = pkgs.writeShellApplication {
+    name = "leiste-vpn";
+    runtimeInputs = [pkgs.glib pkgs.gnugrep];
+    text = builtins.readFile ../../../../tools/leiste-vpn.sh;
+  };
+  # C.UTF-8: the states stay English and the names whole. It never asks for a password (that needs --ask).
+  nmcli = ["${pkgs.coreutils}/bin/env" "LC_ALL=C.UTF-8" "${pkgs.networkmanager}/bin/nmcli"];
+  warnungen = pkgs.writeShellApplication {
+    name = "leiste-warnungen";
+    runtimeInputs = [pkgs.coreutils pkgs.gnugrep pkgs.jq waybarDns];
+    text = builtins.readFile ../../../../tools/leiste-warnungen.sh;
+  };
+
+  konfig = pkgs.writeText "leiste.json" (builtins.toJSON (import ./konfig.nix {
+    inherit schema;
+    farbe = slot: config.look.text.${slot};
+    focus = roles.focus or "base0C"; # as in look.nix
+    schrift = config.stylix.fonts.monospace.name;
+    schriftPt = config.stylix.fonts.sizes.desktop;
+    inherit (config.look) rund;
+    befehle = {
+      sitzungen = ["${bin}/arbeit" "zeilen" "--json"];
+      netz = [(lib.getExe netz)];
+      warnungen = [(lib.getExe warnungen)];
+      netzWaechter = ["${pkgs.iproute2}/bin/ip" "-o" "monitor" "link" "address" "route"];
+      vpnListe = nmcli ++ ["-t" "-f" "UUID,TYPE,STATE,NAME" "connection" "show"];
+      vpnWaechter = [(lib.getExe vpnWaechter)];
+      vpnAn = nmcli ++ ["connection" "up" "uuid"];
+      vpnAus = nmcli ++ ["connection" "down" "uuid"];
+      hin = ["${bin}/arbeit" "hin"];
+      zielKopieren = ["${bin}/waybar-target" "copy" "target"];
+      vpnKopieren = ["${bin}/waybar-target" "copy" "vpn"];
+      lanKopieren = [(lib.getExe netz) "kopieren" "lan"];
+      tailscaleKopieren = [(lib.getExe netz) "kopieren" "tailscale"];
+      bluetoothMehr = ["${pkgs.blueman}/bin/blueman-manager"];
+      wlanMehr = ["${pkgs.networkmanagerapplet}/bin/nm-connection-editor"];
+      streamAus = ["${bin}/waybar-stream" "toggle"];
+      fensterSuche = [(lib.getExe config.programs.rofi.package) "-show" "window"];
+      tonMehr = [(lib.getExe pkgs.pavucontrol)];
+      lichtSetzen = [(lib.getExe pkgs.brightnessctl) "set"];
+      sperren = [hyprlock];
+      schlafen = ["${pkgs.runtimeShell}" "-c" "${hyprlock} & systemctl suspend"];
+      neustart = ["systemctl" "reboot"];
+      aus = ["systemctl" "poweroff"];
+      abmelden = ["hyprctl" "dispatch" "hl.dsp.exit()"];
+    };
+  }));
+
+  start = pkgs.writeShellScript "leiste" ''
+    # arbeit, lage and waybar-target live in ~/.local/bin; hyprctl and systemctl come from the system.
+    export PATH="${bin}:/run/wrappers/bin:/etc/profiles/per-user/${config.home.username}/bin:/run/current-system/sw/bin:$PATH"
+    # Not the store path: new colours replace this link and the running bar reads it again, without a restart.
+    export LEISTE_KONFIG="${config.xdg.configHome}/leiste/konfig.json"
+    # k10temp Tctl by PCI path; the numbers in both paths change between boots. No match: the bar shows no heat.
+    for f in /sys/devices/pci0000:00/0000:00:18.3/hwmon/hwmon*/temp1_input; do export LEISTE_TEMPERATUR=$f; break; done
+    for f in /sys/class/backlight/*; do export LEISTE_LICHT=$f; break; done
+    exec ${lib.getExe pkgs.quickshell} -p ${lib.fileset.toSource {
+      root = ./.;
+      fileset = lib.fileset.fileFilter (f: f.hasExt "qml" || f.name == "logik.js") ./.;
+    }}
+  '';
+in {
+  options.desktop.leiste = lib.mkOption {
+    type = lib.types.enum ["neu" "waybar"];
+    default = "neu";
+    description = "The bar on top: the own Quickshell shell or Waybar as before.";
+  };
+
+  config = lib.mkIf (config.desktop.leiste == "neu") {
+    xdg.configFile."leiste/konfig.json".source = konfig;
+
+    systemd.user.services.leiste = {
+      Unit = {
+        Description = "Desktop bar (Quickshell)";
+        PartOf = ["graphical-session.target"];
+        After = ["graphical-session.target"];
+        ConditionEnvironment = "WAYLAND_DISPLAY";
+        # After a crash of Hyprland the bar cannot start until the next one runs, which can take a login. With a start limit
+        # systemd would give up before that and refuse the new session's start too.
+        StartLimitIntervalSec = 0;
+      };
+      Service = {
+        ExecStart = "${start}";
+        Restart = "on-failure";
+        RestartSec = 2;
+        # Windows opened by a click are children of the bar: a restart must not close them.
+        KillMode = "process";
+      };
+      Install.WantedBy = ["graphical-session.target"];
+    };
+  };
+}

@@ -12,6 +12,7 @@
     ./librewolf
     ./thunderbird.nix
     ./waybar.nix
+    ./leiste
     ./libreoffice.nix
     ./powermenu.nix
     ./minecraft-keys.nix

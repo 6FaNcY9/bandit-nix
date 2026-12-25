@@ -1,5 +1,6 @@
 {
   config,
+  lib,
   pkgs,
   bandit,
   ...
@@ -57,6 +58,7 @@
 
   # Stream mode (hides IPs and the hostname, mutes mako). The wrappers that mask call it, so it must be in their runtimeInputs:
   # a missing waybar-stream would silently leave the IPs visible.
+  # hyprctl comes from the system PATH so it matches the running Hyprland.
   barStream = pkgs.writeShellApplication {
     name = "waybar-stream";
     runtimeInputs = [pkgs.coreutils pkgs.mako pkgs.procps];
@@ -181,7 +183,8 @@ in {
   programs.waybar = {
     enable = true;
 
-    settings.mainBar = {
+    # The new bar (leiste/default.nix) replaces this one.
+    settings.mainBar = lib.mkIf (config.desktop.leiste == "waybar") {
       layer = "top";
       position = "top";
       # Text is Stylix's desktop size (pt); the bar is twice the text height.

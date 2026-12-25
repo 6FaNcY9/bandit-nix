@@ -1,0 +1,413 @@
+// Everything the bar shows, once for all screens. Decisions live in logik.js; this file only listens, reads and runs commands.
+pragma Singleton
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Qt.labs.folderlistmodel
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
+import Quickshell.Services.Pipewire
+import Quickshell.Services.UPower
+import Quickshell.Wayland
+import "logik.js" as Logik
+
+// GlobalShortcut: Quickshell does not list its base type; qmllint says so at a line of its own type file (35), so only a
+// comment for the whole file reaches it.
+// qmllint disable import
+
+Singleton {
+    id: daten
+
+    property var sitzungen: []
+    property var netz: ({vpn: "", ziel: "", netz: true, lan: "", tailscale: ""})
+    property var warnungen: ({fehler: 0, platte: 0, dns: ""})
+    property var ki: ({})
+    property var cpuZuletzt: null
+    property var cpu: null
+    property var ram: null
+    property var hitze: null
+    property string kopiert: ""
+
+    readonly property bool verborgen: !(streamAuto.weg && streamManuell.weg)
+
+    // As text: the bars rebuild only what really changed (a new array is always "changed" for QML).
+    readonly property string fenster: JSON.stringify(Logik.fensterListe(Hyprland.toplevels.values.filter(t => t.workspace).map(t => ({
+        adr: t.address,
+        appId: t.wayland?.appId ?? "",
+        title: t.title,
+        alter: parseInt(t.lastIpcObject.stableId ?? "ffffffff", 16),
+        flaeche: t.workspace.id,
+        flaecheName: t.workspace.name,
+        // Hyprland's own answer; it has none before the first focus event
+        aktiv: Hyprland.activeToplevel ? t === Hyprland.activeToplevel : t.wayland !== null && t.wayland === ToplevelManager.activeToplevel
+    })), sitzungen, verborgen))
+
+    readonly property string rechts: JSON.stringify(Logik.rechteZeile({
+        sitzungen: sitzungen,
+        stream: streamAuto.da || streamManuell.da,
+        streamManuell: streamManuell.da,
+        verborgen: verborgen,
+        ziel: netz.ziel,
+        vpn: netz.vpn,
+        netz: netz.netz,
+        kopiert: kopiert,
+        // a recording from an output (level meters) is no microphone; virtual sources have no type of their own
+        // qmllint disable missing-property
+        mikro: Pipewire.linkGroups.values.some(l => l.target?.type === PwNodeType.AudioInStream && l.source && !l.source.isSink && !l.source.isStream),
+        bild: Pipewire.nodes.values.some(n => n.type === PwNodeType.VideoSource && /xdph|xdg-desktop-portal/.test(n.name)),
+        // qmllint enable missing-property
+        stumm: ton.audio?.muted ?? false,
+        ton: ton.prozent,
+        tonZeigen: tonAnzeige.running,
+        dns: warnungen.dns,
+        platte: warnungen.platte,
+        fehler: warnungen.fehler,
+        hitze: hitze,
+        ki: Logik.kiAnteil(ki),
+        cpu: cpu,
+        ram: ram,
+        akku: akku.ready && akku.isPresent ? Math.round(akku.percentage * 100) : null,
+        laedt: akku.state === UPowerDeviceState.Charging,
+        jetzt: uhr.date
+    }))
+    readonly property UPowerDevice akku: UPower.displayDevice
+
+    // ── the menu (Menue.qml) ──
+    property bool menueOffen: false
+    property ShellScreen menueSchirm: null
+    property var leisten: [] // the bar windows, they enter themselves
+    // qmllint disable missing-property
+    readonly property var ausgaben: Pipewire.nodes.values.filter(n => n.isSink && !n.isStream && n.audio)
+    // qmllint enable missing-property
+    readonly property string ausgabe: Pipewire.defaultAudioSink ? Logik.ausgabeName(Pipewire.defaultAudioSink.name, Pipewire.defaultAudioSink.description, verborgen) : "keine"
+    readonly property int tonProzent: ton.prozent
+    readonly property bool tonDa: ton.audio !== null
+    readonly property bool tonStumm: ton.audio?.muted ?? false
+    // in %, null = no display to dim; the wanted value while a command is still on its way
+    readonly property var licht: lichtZiel ?? lichtGelesen
+    property var lichtGelesen: null
+    property var lichtZiel: null
+
+    property int menueStartBereich: 0 // the section it opens with, 0 = everything closed
+
+    // bereich: the section to open, "" for none. Those that do not exist yet do nothing (they come in the next steps of the plan).
+    function menue(bereich: string): void {
+        const nr = Logik.bereichNummer(bereich);
+        if (bereich !== "" && !nr)
+            return;
+        if (!menueOffen) {
+            menueStartBereich = nr;
+            const name = Hyprland.focusedMonitor?.name;
+            menueSchirm = Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0];
+        }
+        menueOffen = !menueOffen;
+    }
+
+    function menueTun(tat: var): void {
+        const [was, wert] = tat;
+        switch (was) {
+        case "ton":
+            tonSetzen(Logik.schritt(tonProzent, wert, 0, 100));
+            break;
+        case "stumm":
+            if (tonDa)
+                ton.audio.muted = !ton.audio.muted;
+            break;
+        case "ausgabe":
+            const name = Logik.naechsteAusgabe(ausgaben.map(n => n.name), Pipewire.defaultAudioSink?.name ?? "");
+            Pipewire.preferredDefaultAudioSink = ausgaben.find(n => n.name === name) ?? null;
+            break;
+        case "hell":
+            lichtSetzen(Logik.schritt(licht, wert, 5, 100));
+            break;
+        case "befehl": // closed first: a lock screen or a new window must not start under the menu
+            menueOffen = false;
+            Quickshell.execDetached(Konfig.befehle[wert]);
+            break;
+        case "kopieren":
+            kopieren(wert);
+            break;
+        default:
+            Funk.tun(was, wert);
+        }
+    }
+
+    function kopieren(was: string): void {
+        Quickshell.execDetached(Konfig.befehle[was + "Kopieren"]);
+        kopiert = was;
+        kopiertEnde.restart();
+    }
+
+    function tonSetzen(prozent: int): void {
+        if (!tonDa)
+            return;
+        if (prozent > tonProzent) // who turns it up wants to hear something
+            ton.audio.muted = false;
+        ton.audio.volume = prozent / 100;
+    }
+
+    // one command at a time, however fast the slider moves; the last value wins
+    function lichtSetzen(prozent: int): void {
+        lichtZiel = prozent;
+        if (!lichtBefehl.running)
+            lichtBefehl.los();
+    }
+
+    // Hyprland calls these: hl.dsp.global("quickshell:menue")
+    // qmllint disable unresolved-type
+    GlobalShortcut { // Super+I (hyprland/bindings.nix)
+        name: "menue"
+        description: "Menü auf und zu"
+        onPressed: daten.menue("")
+    }
+    GlobalShortcut { // hypr-screenshot (hyprland/scripts.nix)
+        name: "menue-zu"
+        description: "Menü zu"
+        onPressed: daten.menueOffen = false
+    }
+    // qmllint enable unresolved-type
+
+    Process {
+        id: lichtBefehl
+        property int wert: 0
+        function los(): void {
+            wert = daten.lichtZiel;
+            command = Konfig.befehle.lichtSetzen.concat(wert + "%");
+            running = true;
+        }
+        onExited: {
+            if (wert !== daten.lichtZiel) {
+                Qt.callLater(los);
+            } else {
+                daten.lichtZiel = null;
+                lichtDatei.reload();
+            }
+        }
+    }
+    FileView {
+        id: lichtMax
+        path: Konfig.pfad("licht") + "/max_brightness"
+        blockLoading: true
+        printErrors: false
+    }
+    FileView {
+        id: lichtDatei
+        path: Konfig.pfad("licht") + "/brightness"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: daten.lichtGelesen = Logik.lichtAnteil(text(), lichtMax.text(), daten.lichtGelesen)
+    }
+
+    function tun(klick: var): void {
+        const [was, a, b] = klick ?? [];
+        if (was !== "menue")
+            menueOffen = false;
+        const fenster = adr => Hyprland.toplevels.values.find(t => t.address === adr)?.wayland;
+        switch (was) {
+        case "fenster":
+            fenster(a)?.activate();
+            break;
+        case "zu":
+            fenster(a)?.close();
+            break;
+        case "flaeche":
+            if (a < 0)
+                Hyprland.dispatch(`hl.dsp.workspace.toggle_special(${JSON.stringify(b.replace("special:", ""))})`);
+            else
+                Hyprland.workspaces.values.find(w => w.id === a)?.activate();
+            break;
+        case "befehl":
+            Quickshell.execDetached(Konfig.befehle[a].concat(b ?? []));
+            break;
+        case "kopieren":
+            kopieren(a);
+            break;
+        case "tonAn":
+            ton.audio.muted = false;
+            break;
+        case "menue":
+            menue(a);
+            break;
+        }
+    }
+
+    Timer {
+        id: kopiertEnde
+        interval: 1000
+        onTriggered: daten.kopiert = ""
+    }
+
+    SystemClock {
+        id: uhr
+        precision: SystemClock.Minutes
+    }
+
+    // ── sessions ──
+    Abfrage {
+        id: sitzungenHolen
+        command: Konfig.befehle.sitzungen
+        onAntwort: text => daten.sitzungen = Logik.jsonOder(text, daten.sitzungen)
+    }
+    Timer { // not restarted by further changes: a busy folder must not starve it
+        id: sitzungenBald
+        interval: 500
+        running: true
+        onTriggered: sitzungenHolen.los()
+    }
+    // The folder reports new, replaced and deleted files, the files report a rewrite in place.
+    component Ordner: Instantiator {
+        id: ordner
+        required property string pfad
+        model: FolderListModel {
+            folder: "file://" + ordner.pfad
+            nameFilters: ["*.json"]
+            showDirs: false
+            onStatusChanged: sitzungenBald.start()
+            onDataChanged: sitzungenBald.start()
+            onCountChanged: sitzungenBald.start()
+        }
+        FileView {
+            required property string filePath
+            path: filePath
+            watchChanges: true
+            printErrors: false
+            onFileChanged: sitzungenBald.start()
+        }
+    }
+    Ordner {
+        pfad: Konfig.pfad("sitzungen")
+    }
+    Ordner {
+        pfad: Konfig.pfad("claude")
+    }
+
+    // ── network, target, stream mode ──
+    Abfrage {
+        id: netzHolen
+        command: Konfig.befehle.netz
+        onAntwort: text => daten.netz = Logik.jsonOder(text, daten.netz)
+    }
+    Timer {
+        id: netzBald
+        interval: 1000
+        running: true
+        onTriggered: netzHolen.los()
+    }
+    Process {
+        id: netzWaechter
+        running: true
+        command: Konfig.befehle.netzWaechter
+        stdout: SplitParser {
+            onRead: netzBald.start()
+        }
+        onRunningChanged: if (!running) netzNeu.start()
+    }
+    Timer { // the watcher died: what happened meanwhile is unknown, so ask too
+        id: netzNeu
+        interval: 10000
+        onTriggered: {
+            netzWaechter.running = true;
+            netzHolen.los();
+        }
+    }
+    FileView {
+        path: Konfig.pfad("ziel")
+        watchChanges: true
+        printErrors: false
+        onFileChanged: {
+            reload();
+            netzHolen.los();
+        }
+    }
+    Merker {
+        id: streamAuto
+        path: Konfig.pfad("streamAuto")
+    }
+    Merker {
+        id: streamManuell
+        path: Konfig.pfad("streamManuell")
+    }
+
+    // ── warnings, AI limit ──
+    Abfrage {
+        id: warnungenHolen
+        command: Konfig.befehle.warnungen
+        onAntwort: text => daten.warnungen = Logik.jsonOder(text, daten.warnungen)
+    }
+    Timer {
+        interval: 120000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: warnungenHolen.los()
+    }
+    FileView {
+        path: Konfig.pfad("ki")
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: daten.ki = Logik.jsonOder(text(), daten.ki)
+    }
+
+    // ── CPU, RAM, heat ──
+    Timer {
+        interval: daten.cpu === null ? 1000 : 10000 // the first value needs two readings
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            stat.reload();
+            speicher.reload();
+            temperatur.reload();
+        }
+    }
+    FileView {
+        id: stat
+        path: Konfig.pfad("stat")
+        onLoaded: {
+            const neu = Logik.cpuLesen(text());
+            daten.cpu = Logik.cpuAnteil(daten.cpuZuletzt, neu) ?? daten.cpu;
+            daten.cpuZuletzt = neu;
+        }
+    }
+    FileView {
+        id: speicher
+        path: Konfig.pfad("speicher")
+        onLoaded: daten.ram = Logik.ramAnteil(text())
+    }
+    FileView {
+        id: temperatur
+        path: Konfig.pfad("temperatur")
+        printErrors: false
+        onLoaded: daten.hitze = Logik.grad(text())
+    }
+
+    // ── sound ──
+    PwObjectTracker {
+        objects: [Pipewire.defaultAudioSink]
+    }
+    QtObject {
+        id: ton
+        readonly property PwNodeAudio audio: Pipewire.defaultAudioSink?.audio ?? null
+        readonly property int prozent: Math.round((audio?.volume ?? 0) * 100)
+        onAudioChanged: tonRuhe.restart()
+        onProzentChanged: {
+            // while a new output connects, its volume jumps: that is not the owner turning the knob
+            if (tonRuhe.running)
+                tonRuhe.restart();
+            else
+                tonAnzeige.restart();
+        }
+    }
+    Timer {
+        id: tonRuhe
+        interval: 1000
+        running: true
+    }
+    Timer {
+        id: tonAnzeige
+        interval: 2000
+    }
+}

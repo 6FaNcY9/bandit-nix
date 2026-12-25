@@ -1,0 +1,541 @@
+.pragma library
+// Every decision of the bar, plain JavaScript without Qt so that logik.test.js can run it in node.
+// A button ("Knopf") is an object: id, art (look), zeichen (drawn sign), wort (dim), wert (bright), links/rechts
+// (padding, border included), nach (gap to the next button, still clickable), klick and mitte (see Daten.tun).
+
+var FENSTER_POLSTER = 10, KNOPF_POLSTER = 12;
+var ZEICHEN = 15, ZEICHEN_ABSTAND = 8, WORT_ABSTAND = 9;
+var RAND = 8; // free space at the left and right end of the bar
+var MIN_ZEICHEN = 4, MAX_ZEICHEN = 12;
+
+function kurz(text, n) {
+    return text.length > n ? text.slice(0, n - 1) + "…" : text;
+}
+
+// width in px; ch: advance of one character of the (monospaced) font
+function breite(k, ch) {
+    return Math.ceil(k.links + (k.zeichen ? ZEICHEN + ZEICHEN_ABSTAND : 0) + (k.wort ? k.wort.length * ch + (k.wert ? WORT_ABSTAND : 0) : 0)
+        + k.wert.length * ch + k.rechts + k.nach);
+}
+
+function summe(knoepfe, ch) {
+    return knoepfe.reduce((s, k) => s + breite(k, ch), 0);
+}
+
+// ── windows ──
+
+var PROGRAMME = [
+    [/^(firefox|librewolf|brave-browser|cockpit-browser)$/, "Web"],
+    [/^thunderbird$/, "Mail"],
+    [/^pcmanfm$/, "Datei"],
+    [/^(okular|obsidian|libreoffice.*|soffice.*)$/, "Doku"],
+    [/^(vesktop|discord|org\.telegram\.desktop)$/, "Chat"],
+    [/^(mpv|spotify)$/, "Musik"],
+    [/^(scrcpy|\.scrcpy-wrapped)$/, "Handy"],
+    [/^(steam|steam_app_.*|prism.*|(com\.mojang\.)?minecraft.*|factorio|gamescope|heroic.*|lutris)$/, "Spiel"]
+];
+
+function istTerminal(appId) {
+    return /^(kitty|cockpit|foot)$/.test(appId);
+}
+
+// the session a terminal shows: tmux sets the window title to the session name
+function sitzungVon(appId, title, sitzungen) {
+    return istTerminal(appId) && title ? sitzungen.find(s => s.tmux === title) : undefined;
+}
+
+function letzterTeil(name) {
+    return name.slice(name.lastIndexOf("/") + 1);
+}
+
+// verborgen: stream mode. A terminal says nothing about its session, folder or file; an unknown program may be a web app
+// with a host in its id.
+function fensterName(appId, title, sitzungen, verborgen) {
+    if (verborgen && istTerminal(appId))
+        return "Terminal";
+    const sitzung = sitzungVon(appId, title, sitzungen);
+    if (sitzung)
+        return letzterTeil(sitzung.tmux);
+    if (istTerminal(appId))
+        return /^nvim/.test(title) ? "nvim" : title === "lage" ? "lage" : "Terminal";
+    if (appId === "claude-zeigt")
+        return "zeigt";
+    const teil = appId.slice(appId.lastIndexOf(".") + 1);
+    const treffer = PROGRAMME.find(p => p[0].test(appId.toLowerCase()) || p[0].test(teil.toLowerCase()));
+    return treffer ? treffer[1] : verborgen ? "Fenster" : kurz(teil || appId || "Fenster", MAX_ZEICHEN);
+}
+
+// HEAD waits for the owner all day, that is not news; a question of HEAD is
+function ruft(s) {
+    return s.zustand === "fragt" || (s.zustand === "wartet" && s.art !== "head");
+}
+
+function rufZeichen(s) {
+    return s.zustand === "fragt" ? "frage" : "dreieck";
+}
+
+// roh: [{adr, appId, title, alter, flaeche, flaecheName, aktiv}] -> the same windows with name and sign, sorted by
+// workspace (scratchpad, id < 0, last) and age
+function fensterListe(roh, sitzungen, verborgen) {
+    const platz = f => f.flaeche < 0 ? 1e9 : f.flaeche;
+    return roh.map(f => {
+        const s = sitzungVon(f.appId, f.title, sitzungen);
+        return {
+            adr: f.adr, alter: f.alter, flaeche: f.flaeche, flaecheName: f.flaecheName, aktiv: f.aktiv,
+            name: fensterName(f.appId, f.title, sitzungen, verborgen),
+            zeichen: s && ruft(s) ? rufZeichen(s) : ""
+        };
+    }).sort((a, b) => platz(a) - platz(b) || a.flaeche - b.flaeche || a.alter - b.alter);
+}
+
+function fensterKnoepfe(liste, n) {
+    const knoepfe = [];
+    liste.forEach((f, i) => {
+        if (i === 0 || liste[i - 1].flaeche !== f.flaeche)
+            knoepfe.push({
+                id: "n" + f.flaeche, art: "flaeche", flaeche: f.flaeche, zeichen: "", wort: "", wert: f.flaeche < 0 ? "G" : String(f.flaeche),
+                links: i === 0 ? 2 : 12, rechts: 6, nach: 0, klick: ["flaeche", f.flaeche, f.flaecheName]
+            });
+        knoepfe.push({
+            id: "f" + f.adr, art: f.aktiv ? "aktiv" : "", flaeche: f.flaeche, zeichen: f.zeichen, wort: "", wert: kurz(f.name, n),
+            links: FENSTER_POLSTER, rechts: FENSTER_POLSTER, nach: 4, klick: ["fenster", f.adr], mitte: ["zu", f.adr]
+        });
+    });
+    return knoepfe;
+}
+
+// the left half: all windows in `platz` px, names cut to 12..4 characters; what still does not fit becomes +N, never the
+// active window
+function fensterZeile(liste, platz, ch) {
+    const plus = weg => weg === 0 ? [] : [{
+        id: "plus", art: "", zeichen: "", wort: "", wert: "+" + weg, links: FENSTER_POLSTER, rechts: FENSTER_POLSTER, nach: 4,
+        klick: ["befehl", "fensterSuche"]
+    }];
+    const da = liste.slice();
+    for (;;) {
+        for (let n = MAX_ZEICHEN; n >= MIN_ZEICHEN; n--) {
+            const knoepfe = fensterKnoepfe(da, n).concat(plus(liste.length - da.length));
+            if (summe(knoepfe, ch) <= platz)
+                return knoepfe;
+        }
+        let i = da.length - 1;
+        while (i >= 0 && da[i].aktiv)
+            i--;
+        if (i < 0)
+            return fensterKnoepfe(da, MIN_ZEICHEN).concat(plus(liste.length - da.length));
+        da.splice(i, 1);
+    }
+}
+
+// ── the right half ──
+
+function knopf(id, wort, wert, klick, art, zeichen) {
+    return {
+        id: id, art: art || "", zeichen: zeichen || "", wort: wort, wert: wert,
+        links: KNOPF_POLSTER, rechts: KNOPF_POLSTER, nach: 6, klick: klick
+    };
+}
+
+function sitzungsKnopf(sitzungen, verborgen) {
+    const alter = s => s.seit === null ? Infinity : s.seit;
+    const rufer = sitzungen.filter(ruft).sort((a, b) => {
+        if (a.zustand !== b.zustand)
+            return a.zustand === "fragt" ? -1 : 1;
+        return alter(a) === alter(b) ? 0 : alter(a) - alter(b);
+    });
+    if (rufer.length > 0) {
+        const s = rufer[0];
+        const rest = rufer.length > 1 ? "+" + (rufer.length - 1) + " warten" : s.zustand;
+        return knopf("sitzung", "", (verborgen ? "Sitzung" : kurz(letzterTeil(s.name), MAX_ZEICHEN)) + " " + rest, ["befehl", "hin", s.wild ? s.sid : s.name], "ruf", rufZeichen(s));
+    }
+    const n = sitzungen.filter(s => s.zustand === "arbeitet" && s.art !== "head").length;
+    return n === 0 ? null : knopf("sitzung", "", n + (n === 1 ? " läuft" : " laufen"), ["menue", "sitzungen"], "leise", "punkt");
+}
+
+function uhrText(d, einsatz) {
+    const zwei = n => String(n).padStart(2, "0");
+    const zeit = zwei(d.getHours()) + ":" + zwei(d.getMinutes());
+    if (einsatz)
+        return zeit;
+    return ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][d.getDay()] + " " + zwei(d.getDate()) + "." + zwei(d.getMonth() + 1) + ". " + zeit;
+}
+
+// z: what Daten.qml knows; null = not known (yet), such a button is left out
+function rechteZeile(z) {
+    const system = ["menue", "system"];
+    const einsatz = z.ziel !== "" || z.vpn !== "";
+    const reihe = [];
+    const warnung = (id, wort, wert, art) => reihe.push(knopf(id, wort, wert, system, art || "achtung", "dreieck"));
+    const last = (id, wort, wert) => {
+        if (wert >= 80)
+            warnung(id, wort, wert + "%");
+        else if (wert !== null && !einsatz)
+            reihe.push(knopf(id, wort, wert + "%", system));
+    };
+    const adresse = (id, wort, wert) => {
+        if (wert !== "")
+            reihe.push(knopf(id, wort, z.kopiert === id ? "kopiert" : z.verborgen ? "verborgen" : wert, ["kopieren", id]));
+    };
+
+    const sitzung = sitzungsKnopf(z.sitzungen, z.verborgen);
+    if (sitzung)
+        reihe.push(sitzung);
+    if (z.stream)
+        reihe.push(knopf("stream", "", "Stream", z.streamManuell ? ["befehl", "streamAus"] : []));
+    adresse("ziel", "Ziel", z.ziel);
+    adresse("vpn", "VPN", z.vpn);
+    if (z.mikro)
+        reihe.push(knopf("mikro", "", "MIC an", system));
+    if (z.bild)
+        reihe.push(knopf("bild", "", "Bild geteilt", system));
+    if (z.stumm)
+        reihe.push(knopf("ton", "", "Stumm", ["tonAn"]));
+    else if (z.tonZeigen)
+        reihe.push(knopf("ton", "Ton", z.ton + "%", []));
+    if (!z.netz)
+        reihe.push(knopf("netz", "", "Netz weg", ["menue", "wlan"]));
+    if (z.dns === "offen")
+        reihe.push(knopf("dns", "", "DNS offen", system));
+    if (z.hitze >= 85)
+        warnung("hitze", "Heiß", z.hitze + "°");
+    if (z.platte >= 90)
+        warnung("platte", "Platte", z.platte + "%");
+    if (z.fehler === null || z.fehler > 0) // null: systemd did not answer
+        warnung("fehler", "Fehler", z.fehler === null ? "?" : String(z.fehler), "fehler");
+    if (z.ki !== null)
+        reihe.push(z.ki >= 85 ? knopf("ki", "KI", z.ki + "%", ["menue", "arbeit"], "achtung", "dreieck") : knopf("ki", "KI", z.ki + "%", ["menue", "arbeit"]));
+    last("cpu", "CPU", z.cpu);
+    last("ram", "RAM", z.ram);
+    if (z.akku !== null) {
+        if (z.akku < 20 && !z.laedt)
+            warnung("akku", "Akku", z.akku + "%");
+        else
+            reihe.push(knopf("akku", "Akku", z.akku + "%" + (z.laedt ? " lädt" : ""), system));
+    }
+    reihe.push(knopf("uhr", "", uhrText(z.jetzt, einsatz), ["menue", "kalender"]));
+    const menue = knopf("menue", "", "Menü", ["menue", ""], "aktiv");
+    menue.nach = RAND; // the corner pixel belongs to the button
+    reihe.push(menue);
+    return reihe;
+}
+
+// ── parsing ──
+
+// /proc/stat -> {ruhe, alles} in ticks (guest time is already part of user time)
+function cpuLesen(text) {
+    const z = text.split("\n")[0].trim().split(/\s+/).slice(1, 9).map(Number);
+    return {ruhe: z[3] + z[4], alles: z.reduce((a, b) => a + b, 0)};
+}
+
+// busy share in % between two readings; null without a difference
+function cpuAnteil(alt, neu) {
+    const alles = alt ? neu.alles - alt.alles : 0;
+    return alles > 0 ? Math.round(100 * (1 - (neu.ruhe - alt.ruhe) / alles)) : null;
+}
+
+function ramAnteil(text) {
+    const wert = name => Number((new RegExp("^" + name + ":\\s+(\\d+)", "m").exec(text) || [])[1]);
+    const anteil = Math.round(100 * (1 - wert("MemAvailable") / wert("MemTotal")));
+    return isNaN(anteil) ? null : anteil;
+}
+
+function grad(text) {
+    const wert = parseInt(text, 10);
+    return isNaN(wert) ? null : Math.round(wert / 1000);
+}
+
+// the parsed JSON when it has the type of `alt`, else `alt`: a broken answer keeps the old value
+function jsonOder(text, alt) {
+    try {
+        const neu = JSON.parse(text);
+        return neu !== null && typeof neu === "object" && Array.isArray(neu) === Array.isArray(alt) ? neu : alt;
+    } catch (e) {
+        return alt;
+    }
+}
+
+function kiAnteil(daten) {
+    const p = daten.seven_day ? daten.seven_day.used_percentage : null;
+    return typeof p === "number" ? Math.round(p) : null;
+}
+
+// ── the menu ──
+// Its state is {zeile, spalte, frage, offen, seite}: the focused line, the focused button in it, the command that waits for
+// a yes ("" = none), the number of the open section (0 = all closed) and the page of its list.
+
+var FUSS = [
+    {wort: "Sperren", befehl: "sperren"},
+    {wort: "Schlafen", befehl: "schlafen"},
+    {wort: "Neu starten", befehl: "neustart", frage: "Wirklich neu starten?", ja: "Ja, neu starten"},
+    {wort: "Aus", befehl: "aus", frage: "Wirklich ausschalten?", ja: "Ja, ausschalten"},
+    {wort: "Abmelden", befehl: "abmelden", frage: "Wirklich abmelden?", ja: "Ja, abmelden"}
+];
+
+function menueStart() {
+    return {zeile: "ton", spalte: 0, frage: "", offen: 0, seite: 0};
+}
+
+// the same state with the focus on another line; an open question is taken back
+function menueGehe(z, zeile, spalte) {
+    return {zeile: zeile, spalte: spalte, frage: "", offen: z.offen, seite: z.seite};
+}
+
+function bereichsZeile(bereiche, id) {
+    return bereiche.reduce((s, b) => s || b.zeilen.find(z => z.id === id), undefined);
+}
+
+// the buttons of a line, each with what it does (Daten.menueTun); ausgaben: number of sound outputs
+function menueKnoepfe(zeile, frage, ausgaben, bereiche) {
+    const inBereich = bereichsZeile(bereiche || [], zeile);
+    if (inBereich)
+        return inBereich.knoepfe;
+    if (zeile === "ausgabe")
+        return (ausgaben > 1 ? [{wort: "Wechseln", tat: ["ausgabe"]}] : []).concat([{wort: "Mehr …", tat: ["befehl", "tonMehr"]}]);
+    if (zeile !== "fuss")
+        return [];
+    const gefragt = FUSS.find(k => k.befehl === frage);
+    if (gefragt) // "Nein" comes first and has the focus: a second Enter by accident does nothing
+        return [{wort: "Nein", tat: ["frage", ""]}, {wort: gefragt.ja, tat: ["befehl", gefragt.befehl]}];
+    return FUSS.map(k => ({wort: k.wort, tat: k.frage ? ["frage", k.befehl] : ["befehl", k.befehl]}));
+}
+
+function menueFrage(frage) {
+    return (FUSS.find(k => k.befehl === frage) || {frage: ""}).frage;
+}
+
+// ["frage", x] only changes the state: asks for x, or takes the question back when x is ""
+function menueFragen(z, befehl) {
+    const neu = menueGehe(z, "fuss", befehl ? 0 : FUSS.findIndex(k => k.befehl === z.frage));
+    neu.frage = befehl;
+    return neu;
+}
+
+function menueZeilen(da) {
+    return ["ton", "ausgabe"].concat(da.licht ? ["hell"] : [], ...da.bereiche.map(b => ["b" + b.nr].concat(b.zeilen.map(z => z.id))), ["fuss"]);
+}
+
+// The focused line. A device or network can vanish while it has the focus: then the head of its section has it, where a
+// stray Enter only closes the section.
+function menueFokus(z, da) {
+    return menueZeilen(da).includes(z.zeile) ? z.zeile : z.offen ? "b" + z.offen : "ton";
+}
+
+// Opens a section (0: closes it). For Bluetooth the number key puts the focus in front of the first entry of its list, so "3, down,
+// Enter" connects the first device. Elsewhere it stays on the section's own line: "4, Enter" closes and never cuts the WLAN by accident.
+function menueBereich(z, nr, mitListe) {
+    return {zeile: nr && mitListe && BEREICHE[nr].aufSchalter ? "b" + nr + ":schalter" : "b" + (nr || z.offen), spalte: 0, frage: "", offen: nr, seite: 0};
+}
+
+// one key: {z: the new state, tat: what to do or null}
+// taste: links rechts hoch runter enter stumm 1..9, and an/aus for a click on one half of a switch
+// da: {ausgaben: number of outputs, licht: is there a brightness, bereiche: see bereiche(), bedenkzeit: the question has just
+// appeared: the second half of a double-click lands on "Ja", so the footer takes no answer yet}
+function menueTaste(z, taste, da) {
+    const zeilen = menueZeilen(da);
+    const zeile = menueFokus(z, da);
+    const inBereich = bereichsZeile(da.bereiche, zeile);
+    const knoepfe = menueKnoepfe(zeile, z.frage, da.ausgaben, da.bereiche);
+    const spalte = Math.min(z.spalte, Math.max(0, knoepfe.length - 1)); // an output can vanish while the menu is open
+    const richtung = {links: -1, rechts: 1, hoch: -1, runter: 1}[taste];
+    if (taste === "stumm")
+        return {z: z, tat: ["stumm"]};
+    if (/^[1-9]$/.test(taste))
+        return {z: BEREICHE[taste] ? menueBereich(z, Number(taste), true) : z, tat: null};
+    if (taste === "hoch" || taste === "runter") {
+        const i = Math.max(0, Math.min(zeilen.length - 1, zeilen.indexOf(zeile) + richtung));
+        return {z: zeilen[i] === z.zeile ? z : menueGehe(z, zeilen[i], 0), tat: null};
+    }
+    if (inBereich && inBereich.schalter !== null) { // [an, aus]: Enter turns it over, a click asks for one of them
+        const wahl = taste === "enter" ? (inBereich.schalter ? 1 : 0) : ["an", "aus"].indexOf(taste);
+        return {z: z, tat: wahl < 0 || (wahl === 0) === inBereich.schalter ? null : knoepfe[wahl].tat};
+    }
+    if (taste === "enter") {
+        if (z.frage && da.bedenkzeit)
+            return {z: z, tat: null};
+        const kopf = /^b(\d)$/.exec(zeile);
+        if (kopf)
+            return {z: menueBereich(z, Number(kopf[1]) === z.offen ? 0 : Number(kopf[1]), false), tat: null};
+        const tat = zeile === "ton" ? ["stumm"] : knoepfe.length ? knoepfe[spalte].tat : null;
+        if (tat && tat[0] === "frage")
+            return {z: menueFragen(z, tat[1]), tat: null};
+        if (tat && tat[0] === "blaettern") {
+            const weiter = menueGehe(z, zeile, 0);
+            weiter.seite++;
+            return {z: weiter, tat: null};
+        }
+        return {z: z, tat: tat};
+    }
+    if (zeile === "ton" || zeile === "hell")
+        return {z: z, tat: [zeile, richtung * 5]};
+    const seitlich = menueGehe(z, zeile, Math.max(0, Math.min(knoepfe.length - 1, spalte + richtung)));
+    seitlich.frage = z.frage;
+    return {z: seitlich, tat: null};
+}
+
+// a click on button i of a line is the same as going there and pressing Enter
+function menueKlick(z, zeile, i, da) {
+    const dort = menueGehe(z, zeile, i);
+    if (zeile === "fuss") {
+        if (z.frage && da.bedenkzeit) // "Nein" keeps the focus
+            return {z: z, tat: null};
+        dort.frage = z.frage;
+    }
+    return menueTaste(dort, "enter", da);
+}
+
+// ── the sections of the menu ──
+// The numbers are fixed (plan, section 3); the missing ones come in the next steps. aufSchalter: its number key goes to its switch.
+
+var BEREICHE = {
+    3: {name: "bluetooth", titel: "Bluetooth", aufSchalter: true},
+    4: {name: "wlan", titel: "WLAN", aufSchalter: false},
+    5: {name: "vpn", titel: "VPN", aufSchalter: false}
+};
+var MAX_ZEILEN = 12; // lines in an open section
+
+function bereichNummern() {
+    return Object.keys(BEREICHE).map(Number);
+}
+
+function bereichNummer(name) {
+    return bereichNummern().find(nr => BEREICHE[nr].name === name) || 0;
+}
+
+// A name from outside (a network, a device) in one line: no line breaks and no signs that turn the writing direction.
+function einzeilig(name) {
+    return name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, " ").trim() || "ohne Namen";
+}
+
+function staerkeWort(anteil) {
+    return anteil >= 0.6 ? "gut" : anteil >= 0.35 ? "mittel" : "schwach";
+}
+
+// The ids: "b4:mehr" and the like are the menu's own lines. A network can have any name, so its id is "b4:netz:" + name;
+// a Bluetooth device ("b3:/org/bluez/…") and a VPN ("b5:" + UUID) never look like one of them.
+// A line of a section. punkt: null or the sign in front; schalter: null or on/off, its buttons are then [an, aus].
+function zeile(id, text, zustand, knoepfe, mehr) {
+    return Object.assign({id: id, punkt: "", text: text, zustand: zustand, fehler: false, schalter: null, knoepfe: knoepfe}, mehr);
+}
+
+function schalterZeile(id, text, an, tat, zustand, mehr) {
+    return zeile(id, text, zustand, [{wort: "an", tat: tat(true)}, {wort: "aus", tat: tat(false)}], Object.assign({schalter: an}, mehr));
+}
+
+// `platz` lines of a list; a longer list ends with "5 weitere …", which shows the next page
+function blaettern(nr, zeilen, platz, seite) {
+    if (zeilen.length <= platz)
+        return zeilen;
+    const n = platz - 1;
+    const ab = seite % Math.ceil(zeilen.length / n) * n;
+    const rest = zeilen.length - ab - n;
+    return zeilen.slice(ab, ab + n).concat([zeile("b" + nr + ":weitere", "", "", [{wort: rest > 0 ? rest + " weitere …" : "Von vorn …", tat: ["blaettern"]}])]);
+}
+
+var nachName = (a, b) => a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : a.id < b.id ? -1 : 1;
+
+// One device, network or VPN: what a failed or a running attempt looks like is the same for all.
+// d: {name, lauf: "" | "verbindet" | "trennt", verbunden, fehler}
+function verbindungsZeile(id, d, name, zustand, knopf) {
+    return zeile(id, name, d.lauf ? d.lauf + " …" : d.fehler ? "klappt nicht" : zustand, d.lauf ? [] : [knopf], {
+        punkt: d.fehler && !d.lauf ? "dreieck" : d.verbunden ? "punkt" : "ring", fehler: d.fehler && !d.lauf
+    });
+}
+
+function bluetooth(bt, name, seite) {
+    if (!bt)
+        return {zustand: "kein Gerät", zeilen: []};
+    const verbunden = bt.geraete.filter(g => g.verbunden);
+    const mehr = {wort: "Mehr …", tat: ["befehl", "bluetoothMehr"]};
+    // Sorted by name and not by state: a line that jumps away under the mouse makes the second click hit another device.
+    const liste = bt.geraete.filter(g => g.gekoppelt || g.verbunden || g.lauf || g.fehler || (bt.sucht && g.name !== ""))
+        .sort((a, b) => a.gekoppelt !== b.gekoppelt ? (a.gekoppelt ? -1 : 1) : nachName(a, b))
+        .map(g => verbindungsZeile("b3:" + g.id, g, name(g.name),
+            g.verbunden ? "verbunden" + (g.akku === null ? "" : ", Akku " + g.akku + "%") : g.gekoppelt ? "nicht verbunden" : "neu",
+            g.verbunden ? {wort: "Trennen", tat: ["btAus", g.id]} : {wort: "Verbinden", tat: ["btAn", g.id]}));
+    return {
+        zustand: bt.gesperrt ? "gesperrt" : !bt.an ? "aus" : verbunden.length > 1 ? verbunden.length + " Geräte verbunden"
+            : verbunden.length ? name(verbunden[0].name) + " verbunden" : "an, nichts verbunden",
+        zeilen: (bt.gesperrt ? [] : [schalterZeile("b3:schalter", "Bluetooth", bt.an, an => ["btSchalter", an], bt.sucht ? "sucht …" : "")])
+            .concat(bt.an ? blaettern(3, liste, MAX_ZEILEN - 2, seite) : [])
+            .concat([zeile("b3:mehr", "", "", (bt.an ? [{wort: bt.sucht ? "Suche beenden" : "Neues Gerät suchen", tat: ["btSuche", !bt.sucht]}] : []).concat([mehr]))])
+    };
+}
+
+function wlan(w, d, name, seite) {
+    if (!w)
+        return {zustand: "kein Gerät", zeilen: []};
+    const rang = n => ["gut", "mittel", "schwach"].indexOf(staerkeWort(n.staerke));
+    const jetzt = w.netze.find(n => n.verbunden) || w.netze.find(n => n.lauf === "verbindet");
+    const mehr = {wort: "Mehr …", tat: ["befehl", "wlanMehr"]};
+    const liste = w.netze.map(n => Object.assign({id: n.name}, n))
+        .sort((a, b) => a.bekannt !== b.bekannt ? (a.bekannt ? -1 : 1) : a.bekannt ? nachName(a, b) : rang(a) - rang(b) || nachName(a, b))
+        .map(n => verbindungsZeile("b4:netz:" + n.name, n, name(n.name), (n.verbunden ? "verbunden, " : "") + staerkeWort(n.staerke) + (n.bekannt ? "" : n.offen ? ", offen" : ", neu"),
+            n.verbunden ? {wort: "Trennen", tat: ["wlanAus", n.name]}
+                : n.bekannt || n.offen ? {wort: "Verbinden", tat: ["wlanAn", n.name]} : mehr)); // needs a password: not here
+    const adresse = (id, titel, wert) => zeile("b4:" + id, wert === "" ? "keine " + titel : d.kopiert === id ? "kopiert" : d.verborgen ? "verborgen" : wert, "",
+        wert === "" ? [] : [{wort: titel + " kopieren", tat: ["kopieren", id]}]);
+    return {
+        zustand: w.gesperrt ? "gesperrt" : !w.an ? "aus" : !jetzt ? "nicht verbunden"
+            : name(jetzt.name) + (jetzt.verbunden ? ", " + staerkeWort(jetzt.staerke) : " verbindet …"),
+        zeilen: (w.gesperrt ? [] : [schalterZeile("b4:schalter", "WLAN", w.an, an => ["wlanSchalter", an], "")])
+            .concat(w.an ? blaettern(4, liste, MAX_ZEILEN - 4, seite) : [])
+            .concat([adresse("lan", "LAN-IP", d.lan), adresse("tailscale", "Tailscale-IP", d.tailscale), zeile("b4:mehr", "", "", [mehr])])
+    };
+}
+
+function vpn(liste, name, seite) {
+    const an = liste.filter(v => v.verbunden);
+    const lauf = liste.find(v => v.lauf);
+    return {
+        zustand: lauf ? name(lauf.name) + " " + lauf.lauf + " …" : an.length > 1 ? an.length + " an" : an.length ? name(an[0].name) + " an"
+            : liste.length ? "aus" : "keins eingerichtet",
+        zeilen: blaettern(5, liste.slice().sort(nachName).map(v => schalterZeile("b5:" + v.id, name(v.name), v.lauf ? v.lauf === "verbindet" : v.verbunden,
+            ja => [ja ? "vpnAn" : "vpnAus", v.id], v.lauf ? v.lauf + " …" : v.fehler ? "klappt nicht" : "",
+            {punkt: v.fehler && !v.lauf ? "dreieck" : v.verbunden ? "punkt" : "ring", fehler: v.fehler && !v.lauf})), MAX_ZEILEN, seite)
+    };
+}
+
+// d: what Daten.qml knows (funk); offen/seite: from the menu's state. Every section has its head; only the open one has lines.
+// Stream mode replaces every name and address by "verborgen"; the ids keep the real ones, they are never shown.
+function bereiche(d, offen, seite) {
+    const name = n => d.verborgen ? "verborgen" : einzeilig(n);
+    const inhalt = {3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite)};
+    return bereichNummern().map(nr => {
+        const b = inhalt[nr]();
+        return {nr: nr, titel: BEREICHE[nr].titel, zustand: b.zustand, zeilen: nr === offen ? b.zeilen : []};
+    });
+}
+
+// `nmcli -t -f UUID,TYPE,STATE,NAME connection show` -> [{id, name, zustand}], only VPNs. nmcli writes ":" in a name as "\:".
+function vpnLesen(text) {
+    return text.split("\n").map(z => /^([^:]*):([^:]*):([^:]*):(.*)$/.exec(z)).filter(m => m && /^(vpn|wireguard)$/.test(m[2])).map(m => ({
+        id: m[1], name: m[4].replace(/\\(.)/g, "$1"), zustand: {activated: "an", activating: "verbindet", deactivating: "trennt"}[m[3]] || "aus"
+    }));
+}
+
+// one step of a slider; a value that is already outside (sound at 120 %) never jumps against the direction
+function schritt(wert, um, min, max) {
+    return um > 0 ? Math.max(wert, Math.min(max, wert + um)) : Math.min(wert, Math.max(min, wert + um));
+}
+
+// The name of a sound output. The built-in card has one output for speaker and cable, so "Laptop" is always true.
+// verborgen: stream mode; the name of a headset is the owner's own word
+function ausgabeName(name, beschreibung, verborgen) {
+    if (/^alsa_output\.pci.*analog/.test(name))
+        return "Laptop";
+    if (/^alsa_output\..*(hdmi|displayport)/i.test(name))
+        return "Bildschirm";
+    return verborgen ? "verborgen" : beschreibung || name;
+}
+
+// the output after `jetzt` in a fixed order
+function naechsteAusgabe(alle, jetzt) {
+    const namen = alle.slice().sort();
+    return namen.length ? namen[(namen.indexOf(jetzt) + 1) % namen.length] : "";
+}
+
+// brightness in %; null when there is no display to dim, `alt` while the file is being written
+function lichtAnteil(text, max, alt) {
+    const wert = parseInt(text, 10), ganz = parseInt(max, 10);
+    return !(ganz > 0) ? null : isNaN(wert) ? alt : Math.round(100 * wert / ganz);
+}

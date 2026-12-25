@@ -1,0 +1,412 @@
+// Tests for logik.js. Run: node --test logik.test.js
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+// ".pragma library" is QML, not JavaScript
+const quelle = fs.readFileSync(path.join(__dirname, "logik.js"), "utf8").replace(/^\.pragma library/, "");
+const L = new Function(quelle + "; return {kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil};")();
+
+const CH = 16 * 4 / 3 * 0.62; // 0xProto at 16 pt
+const sitzung = (name, zustand, seit = 0, mehr = {}) => ({name, tmux: name, zustand, seit, art: name === "HEAD" ? "head" : "projekt", wild: false, sid: "s-" + name, ...mehr});
+const fenster = (adr, name, flaeche, aktiv = false, zeichen = "") => ({adr, name, flaeche, flaecheName: String(flaeche), aktiv, zeichen});
+const alltag = {
+    sitzungen: [sitzung("aiia", "wartet")], stream: false, streamManuell: false, verborgen: false, ziel: "", vpn: "", netz: true, kopiert: "",
+    mikro: false, bild: false, stumm: false, ton: 45, tonZeigen: false, dns: "ok", platte: 41, fehler: 0, hitze: 54, ki: 62, cpu: 12, ram: 41,
+    akku: 78, laedt: false, jetzt: new Date(2026, 11, 24, 14, 32)
+};
+const einsatz = {...alltag, ziel: "192.0.2.42", vpn: "198.51.100.7"};
+const zeile = z => L.rechteZeile({...alltag, ...z});
+const text = k => [{dreieck: "▲", frage: "?", punkt: "●"}[k.zeichen], k.wort, k.wert].filter(Boolean).join(" ");
+const texte = z => zeile(z).map(text);
+const finde = (z, id) => zeile(z).find(k => k.id === id);
+
+test("window names", () => {
+    const s = [sitzung("HEAD", "arbeitet"), sitzung("bandit-nix/desktop-neu", "arbeitet"), sitzung("wiki", "zu", null, {tmux: "", wild: true})];
+    const name = (a, t = "") => L.fensterName(a, t, s);
+    assert.equal(name("cockpit", "HEAD"), "HEAD");
+    assert.equal(name("kitty", "bandit-nix/desktop-neu"), "desktop-neu");
+    assert.equal(name("kitty", "wiki"), "Terminal");
+    assert.equal(name("kitty", ""), "Terminal"); // a wild session has no tmux name
+    assert.equal(name("kitty", "nvim shell.qml"), "nvim");
+    assert.equal(name("foot", "lage"), "lage");
+    assert.equal(name("firefox", "HEAD"), "Web");
+    assert.equal(name("claude-zeigt", "Claude zeigt"), "zeigt");
+    for (const [wort, ...apps] of [
+        ["Web", "firefox", "librewolf", "brave-browser", "cockpit-browser"], ["Mail", "thunderbird"], ["Datei", "pcmanfm"],
+        ["Doku", "org.kde.okular", "obsidian", "libreoffice-writer", "soffice"], ["Chat", "vesktop", "discord", "org.telegram.desktop"],
+        ["Musik", "mpv", "spotify", "Spotify"], ["Handy", "scrcpy", ".scrcpy-wrapped"],
+        ["Spiel", "steam", "steam_app_570", "org.prismlauncher.PrismLauncher", "Minecraft 1.21", "com.mojang.minecraft", "com.factorio.Factorio", "gamescope", "heroic", "net.lutris.Lutris"]
+    ]) for (const a of apps)
+        assert.equal(name(a), wort, a);
+    assert.equal(name("com.example.SehrLangerName"), "SehrLangerN…");
+    assert.equal(name("org.gimp.GIMP"), "GIMP");
+    assert.equal(name(""), "Fenster");
+});
+
+test("stream mode: no window and no session button shows a name", () => {
+    const s = [sitzung("HEAD", "arbeitet"), sitzung("aiia/kasse", "fragt", 5), sitzung("wiki", "wartet"), sitzung("wild", "arbeitet", 0, {tmux: "", wild: true})];
+    const roh = [["cockpit", "HEAD"], ["kitty", "aiia/kasse"], ["foot", "~/src/laden"], ["kitty", "nvim geheim.js"], ["kitty", "lage"], ["claude-zeigt", "x"],
+        ["librewolf", "Bank"], ["brave-intern.example.com__-Default", "Seite"], ["", "x"]].map(([appId, title], i) => ({adr: "w" + i, appId, title, flaeche: 1, flaecheName: "1", alter: i, aktiv: false}));
+    const l = L.fensterListe(roh, s, true);
+    assert.deepEqual(l.map(f => f.name), ["Terminal", "Terminal", "Terminal", "Terminal", "Terminal", "zeigt", "Web", "Fenster", "Fenster"]);
+    assert.equal(l[1].zeichen, "frage"); // the sign stays
+    assert.equal(L.fensterListe(roh, s, false)[1].name, "kasse");
+    const k = (...x) => L.sitzungsKnopf(x, true);
+    assert.equal(text(k(s[1])), "? Sitzung fragt");
+    assert.equal(text(k(s[2])), "▲ Sitzung wartet");
+    assert.equal(text(k(...s)), "? Sitzung +1 warten");
+    assert.equal(text(k(s[3])), "● 1 läuft");
+    assert.deepEqual(k(s[1]).klick, ["befehl", "hin", "aiia/kasse"]); // it still goes there
+    assert.doesNotMatch(texte({...einsatz, sitzungen: s, verborgen: true, mikro: true, stumm: true, netz: false, dns: "offen"}).join(" "), /aiia|kasse|wiki|wild|192|198/);
+});
+
+test("windows: sorted by workspace and age, scratchpad last, sign of a session that calls", () => {
+    const s = [sitzung("HEAD", "wartet"), sitzung("laden", "wartet"), sitzung("wiki", "fragt")];
+    const roh = (adr, title, flaeche, alter) => ({adr, appId: "kitty", title, flaeche, flaecheName: "", alter, aktiv: false});
+    const l = L.fensterListe([roh("a", "x", -98, 1), roh("b", "laden", 5, 9), roh("c", "wiki", 5, 2), roh("d", "HEAD", 1, 3), roh("e", "x", 10, 4)], s);
+    assert.deepEqual(l.map(f => f.adr), ["d", "c", "b", "e", "a"]);
+    assert.deepEqual(l.map(f => f.zeichen), ["", "frage", "dreieck", "", ""]); // a waiting HEAD is no news
+    assert.deepEqual(L.fensterZeile(l, 9999, CH).filter(k => k.art === "flaeche").map(k => k.wert), ["1", "5", "10", "G"]);
+});
+
+test("width: the cases of leiste-breite.py, CPU and RAM shown in everyday use", () => {
+    const lang = {sitzungen: [sitzung("bandit-nix", "wartet"), sitzung("b", "wartet", 1), sitzung("c", "wartet", 1)], ki: 100, akku: 100};
+    const weit = {ziel: "255.255.255.255", vpn: "255.255.255.255"};
+    // [case, state, windows, workspaces, shown windows, characters]
+    for (const [fall, z, n, flaechen, gezeigt, zeichen] of [
+        ["everyday, usual", alltag, 8, 4, 8, 8],
+        ["everyday, usual, 12 windows", alltag, 12, 6, 12, 4],
+        ["everyday, longest", {...alltag, ...lang, cpu: 79, ram: 79}, 8, 8, 8, 6],
+        ["target, usual", einsatz, 8, 4, 8, 8],
+        ["target, longest", {...alltag, ...lang, ...weit}, 8, 4, 8, 5],
+        ["target, longest, 8 workspaces", {...alltag, ...lang, ...weit}, 8, 8, 8, 4],
+        ["target, muted, microphone", {...einsatz, stumm: true, mikro: true}, 8, 4, 8, 6],
+        ["target, everything high", {...alltag, ...lang, ...weit, cpu: 100, ram: 100, stumm: true, mikro: true}, 8, 8, 3, 4]
+    ]) {
+        const platz = 2256 - L.RAND - L.summe(L.rechteZeile({...alltag, ...z}), CH);
+        // the active window is the last one: it must stay
+        const l = Array.from({length: n}, (_, i) => fenster("w" + i, "ABCDEFGHIJKLMNOP", 1 + Math.floor(i * flaechen / n), i === n - 1));
+        const k = L.fensterZeile(l, platz, CH);
+        const f = k.filter(x => x.id.startsWith("f"));
+        assert.ok(L.summe(k, CH) <= platz, `${fall}: ${L.summe(k, CH)} px in ${platz} px`);
+        assert.ok(f.some(x => x.art === "aktiv"), fall);
+        assert.deepEqual([f.length, f[0].wert.length], [gezeigt, zeichen], fall);
+        assert.equal(k.at(-1).wert, gezeigt === n ? f.at(-1).wert : "+" + (n - gezeigt), fall);
+    }
+});
+
+test("width: a sign counts, short names need no cut, no room at all keeps the active window", () => {
+    const l = [fenster("a", "Web", 1), fenster("b", "laden", 1, true, "dreieck"), fenster("c", "Mail", 2)];
+    const k = L.fensterZeile(l, 1000, CH);
+    assert.deepEqual(k.map(x => x.wert), ["1", "Web", "laden", "2", "Mail"]);
+    assert.equal(L.breite(k[2], CH) - L.breite({...k[2], zeichen: ""}, CH), 23);
+    assert.deepEqual(k[2].klick, ["fenster", "b"]);
+    assert.deepEqual(k[2].mitte, ["zu", "b"]);
+    assert.deepEqual(L.fensterZeile(l, 10, CH).map(x => x.id), ["n1", "fb", "plus"]);
+    assert.deepEqual(L.fensterZeile([], 1000, CH), []);
+});
+
+test("session button", () => {
+    const knopf = (...s) => L.sitzungsKnopf(s);
+    const k = knopf(sitzung("a/laden", "wartet", 50), sitzung("wiki", "arbeitet"));
+    assert.equal(text(k), "▲ laden wartet");
+    assert.equal(k.art, "ruf");
+    assert.deepEqual(k.klick, ["befehl", "hin", "a/laden"]);
+    assert.equal(text(knopf(sitzung("neu", "wartet", 90), sitzung("alt", "wartet", 10), sitzung("ohne", "wartet", null))), "▲ alt +2 warten");
+    // the wild ones come last in the data, but a question goes first
+    const wild = knopf(sitzung("laden", "wartet", 1), sitzung("wiki", "fragt", null, {wild: true, tmux: ""}));
+    assert.equal(text(wild), "? wiki +1 warten");
+    assert.deepEqual(wild.klick, ["befehl", "hin", "s-wiki"]);
+    assert.equal(text(knopf(sitzung("HEAD", "fragt"))), "? HEAD fragt");
+    assert.equal(knopf(sitzung("HEAD", "wartet"), sitzung("a", "fertig"), sitzung("b", "zu")), null);
+    assert.equal(knopf(sitzung("HEAD", "arbeitet")), null);
+    const eine = knopf(sitzung("HEAD", "arbeitet"), sitzung("a", "arbeitet"));
+    assert.equal(text(eine), "● 1 läuft");
+    assert.equal(eine.art, "leise");
+    assert.equal(text(knopf(sitzung("a", "arbeitet"), sitzung("b", "arbeitet"), sitzung("c", "arbeitet", 1, {wild: true}))), "● 3 laufen");
+});
+
+test("right half: everyday, target, stream", () => {
+    assert.deepEqual(texte({}), ["▲ aiia wartet", "KI 62%", "CPU 12%", "RAM 41%", "Akku 78%", "Do 24.12. 14:32", "Menü"]);
+    assert.deepEqual(texte(einsatz), ["▲ aiia wartet", "Ziel 192.0.2.42", "VPN 198.51.100.7", "KI 62%", "Akku 78%", "14:32", "Menü"]);
+    assert.deepEqual(texte({...einsatz, vpn: "", cpu: 80}).slice(1), ["Ziel 192.0.2.42", "KI 62%", "▲ CPU 80%", "Akku 78%", "14:32", "Menü"]);
+    const strom = texte({...einsatz, stream: true, verborgen: true});
+    assert.deepEqual(strom.slice(1, 4), ["Stream", "Ziel verborgen", "VPN verborgen"]);
+    assert.ok(!JSON.stringify(zeile({...einsatz, verborgen: true})).includes("192.0.2.42")); // also before the flag files are read
+    assert.equal(text(finde({...einsatz, kopiert: "ziel", verborgen: true}, "ziel")), "Ziel kopiert");
+    assert.deepEqual(finde({stream: true, streamManuell: true}, "stream").klick, ["befehl", "streamAus"]);
+    assert.deepEqual(finde({stream: true}, "stream").klick, []);
+});
+
+test("right half: only when it counts", () => {
+    assert.deepEqual(texte({sitzungen: [], mikro: true, bild: true, stumm: true, tonZeigen: true, netz: false, dns: "offen", hitze: 91, platte: 92, fehler: 2, ki: 88, cpu: 93, ram: 91, akku: 19}),
+        ["MIC an", "Bild geteilt", "Stumm", "Netz weg", "DNS offen", "▲ Heiß 91°", "▲ Platte 92%", "▲ Fehler 2", "▲ KI 88%", "▲ CPU 93%", "▲ RAM 91%", "▲ Akku 19%", "Do 24.12. 14:32", "Menü"]);
+    assert.equal(finde({fehler: 1}, "fehler").art, "fehler");
+    assert.equal(text(finde({fehler: null}, "fehler")), "▲ Fehler ?");
+    assert.equal(finde({hitze: 85}, "hitze").art, "achtung");
+    for (const [z, id] of [[{hitze: 84}, "hitze"], [{hitze: null}, "hitze"], [{platte: 89}, "platte"], [{ki: null}, "ki"], [{cpu: null}, "cpu"], [{akku: null}, "akku"]])
+        assert.equal(finde(z, id), undefined, id);
+    assert.equal(finde({ki: 84}, "ki").art, "");
+    assert.equal(finde({ki: 85}, "ki").art, "achtung");
+    assert.equal(finde({cpu: 79}, "cpu").art, "");
+    assert.equal(text(finde({akku: 20}, "akku")), "Akku 20%");
+    assert.equal(text(finde({akku: 12, laedt: true}, "akku")), "Akku 12% lädt");
+    assert.equal(text(finde({tonZeigen: true}, "ton")), "Ton 45%");
+    assert.equal(zeile({}).at(-1).nach, L.RAND); // the corner belongs to the menu button
+});
+
+test("clock is German without LANG", () => {
+    assert.equal(L.uhrText(new Date(2027, 2, 7, 4, 5), false), "So 07.03. 04:05");
+    assert.equal(L.uhrText(new Date(2027, 2, 7, 4, 5), true), "04:05");
+});
+
+test("parsing", () => {
+    const a = L.cpuLesen("cpu  100 0 50 800 50 0 0 0 7 0\ncpu0 1 2 3\n");
+    assert.deepEqual(a, {ruhe: 850, alles: 1000});
+    assert.equal(L.cpuAnteil(null, a), null);
+    assert.equal(L.cpuAnteil(a, a), null);
+    assert.equal(L.cpuAnteil(a, L.cpuLesen("cpu 125 0 50 860 65 0 0 0 0 0")), 25);
+    assert.equal(L.ramAnteil("MemTotal:       1000 kB\nMemFree: 1 kB\nMemAvailable:    590 kB\n"), 41);
+    assert.equal(L.ramAnteil(""), null);
+    assert.equal(L.grad("54600\n"), 55);
+    assert.equal(L.grad(""), null);
+    const alt = [1];
+    for (const kaputt of ["", "{", "null", "{}", "3"])
+        assert.equal(L.jsonOder(kaputt, alt), alt);
+    assert.deepEqual(L.jsonOder("[2]", alt), [2]);
+    assert.equal(L.kiAnteil({seven_day: {used_percentage: 61.6}}), 62);
+    assert.equal(L.kiAnteil({}), null);
+    assert.equal(L.kiAnteil({seven_day: {used_percentage: null}}), null);
+});
+
+const alles = {ausgaben: 2, licht: true, bereiche: []};
+// presses the keys one after the other: the last state and everything that was done
+const tippe = (tasten, da = alles, z = L.menueStart()) => {
+    const taten = [];
+    for (const t of tasten.split(" ")) {
+        const r = L.menueTaste(z, t, da);
+        z = r.z;
+        if (r.tat)
+            taten.push(r.tat.join(" "));
+    }
+    return {...z, taten};
+};
+
+test("menu: keys on the sliders", () => {
+    assert.deepEqual(tippe("rechts links enter stumm").taten, ["ton 5", "ton -5", "stumm", "stumm"]);
+    assert.deepEqual(tippe("runter runter rechts links enter stumm").taten, ["hell 5", "hell -5", "stumm"]);
+    assert.equal(tippe("hoch").zeile, "ton");
+    assert.equal(tippe("runter runter runter runter").zeile, "fuss");
+    assert.equal(tippe("runter runter", {...alles, licht: false}).zeile, "fuss");
+});
+
+test("menu: output line", () => {
+    assert.deepEqual(tippe("runter enter rechts rechts enter").taten, ["ausgabe", "befehl tonMehr"]);
+    assert.deepEqual(tippe("runter enter", {...alles, ausgaben: 1}).taten, ["befehl tonMehr"]);
+    // the second output went away while the focus was on the second button
+    assert.deepEqual(tippe("enter", {...alles, ausgaben: 1}, L.menueGehe(L.menueStart(), "ausgabe", 1)).taten, ["befehl tonMehr"]);
+});
+
+test("menu: the footer asks before off, restart and logging out, and only then", () => {
+    const fuss = "runter runter runter ";
+    assert.deepEqual(L.menueKnoepfe("fuss", "", 2).map(k => k.wort), ["Sperren", "Schlafen", "Neu starten", "Aus", "Abmelden"]);
+    assert.deepEqual(tippe(fuss + "enter").taten, ["befehl sperren"]);
+    assert.deepEqual(tippe(fuss + "rechts enter").taten, ["befehl schlafen"]);
+    for (const [weg, befehl, frage] of [["rechts rechts", "neustart", "Wirklich neu starten?"], ["rechts rechts rechts", "aus", "Wirklich ausschalten?"],
+        ["rechts rechts rechts rechts", "abmelden", "Wirklich abmelden?"]]) {
+        const gefragt = tippe(fuss + weg + " enter");
+        assert.deepEqual(gefragt, {zeile: "fuss", spalte: 0, frage: befehl, offen: 0, seite: 0, taten: []});
+        assert.equal(L.menueFrage(gefragt.frage), frage);
+        assert.deepEqual(tippe(fuss + weg + " enter rechts enter").taten, ["befehl " + befehl]);
+        // Enter twice says no, and the focus is back where it was
+        assert.deepEqual(tippe(fuss + weg + " enter enter"), {zeile: "fuss", spalte: weg.split(" ").length, frage: "", offen: 0, seite: 0, taten: []});
+        assert.deepEqual(tippe(fuss + weg + " enter hoch"), {zeile: "hell", spalte: 0, frage: "", offen: 0, seite: 0, taten: []});
+        assert.equal(tippe(fuss + weg + " enter runter").frage, befehl);
+    }
+    assert.equal(tippe(fuss + "rechts rechts rechts rechts rechts enter").frage, "abmelden"); // the last one, further right is nothing
+    assert.equal(L.menueFrage(""), "");
+});
+
+test("menu: right after the question a click or Enter in the footer does nothing", () => {
+    const frisch = {...alles, bedenkzeit: true};
+    for (const [i, befehl] of [[2, "neustart"], [3, "aus"], [4, "abmelden"]]) {
+        const {z} = L.menueKlick(L.menueStart(), "fuss", i, alles);
+        assert.equal(z.frage, befehl);
+        for (const knopf of [0, 1]) // the focus stays on "Nein" too
+            assert.deepEqual(L.menueKlick(z, "fuss", knopf, frisch), {z, tat: null});
+        assert.deepEqual(tippe("enter", frisch, z), {...z, taten: []});
+        assert.deepEqual(tippe("rechts enter", frisch, z), {...z, spalte: 1, taten: []});
+        assert.deepEqual(L.menueKlick(z, "fuss", 1, alles).tat, ["befehl", befehl]);
+        assert.equal(L.menueKlick(z, "fuss", 0, alles).z.frage, "");
+        assert.deepEqual(L.menueKlick(z, "ton", 0, frisch), {z: L.menueStart(), tat: ["stumm"]}); // elsewhere a click works
+    }
+});
+
+test("menu: steps, outputs, brightness", () => {
+    assert.equal(L.schritt(45, 5, 0, 100), 50);
+    assert.equal(L.schritt(98, 5, 0, 100), 100);
+    assert.equal(L.schritt(120, 5, 0, 100), 120);
+    assert.equal(L.schritt(120, -5, 0, 100), 115);
+    assert.equal(L.schritt(3, -5, 0, 100), 0);
+    assert.equal(L.schritt(8, -5, 5, 100), 5);
+    assert.equal(L.schritt(2, -5, 5, 100), 2);
+    assert.equal(L.ausgabeName("alsa_output.pci-0000_c1_00.6.analog-stereo", "HD Audio Controller Analog Stereo"), "Laptop");
+    assert.equal(L.ausgabeName("alsa_output.pci-0000_c1_00.1.hdmi-stereo", "HD Audio HDMI"), "Bildschirm");
+    assert.equal(L.ausgabeName("bluez_output.1", "Kopfhörer"), "Kopfhörer");
+    assert.equal(L.ausgabeName("x", ""), "x");
+    assert.equal(L.ausgabeName("bluez_output.1", "Kopfhörer", true), "verborgen");
+    assert.equal(L.ausgabeName("alsa_output.pci-0000_c1_00.6.analog-stereo", "HD Audio", true), "Laptop");
+    assert.equal(L.naechsteAusgabe(["b", "a", "c"], "a"), "b");
+    assert.equal(L.naechsteAusgabe(["b", "a", "c"], "c"), "a");
+    assert.equal(L.naechsteAusgabe(["b", "a"], "weg"), "a");
+    assert.equal(L.naechsteAusgabe([], ""), "");
+    assert.equal(L.lichtAnteil("179\n", "255\n", null), 70);
+    assert.equal(L.lichtAnteil("", "255", 70), 70); // read in the middle of a write
+    assert.equal(L.lichtAnteil("", "", 70), null);
+});
+
+const geraet = (id, name, mehr) => ({id, name, verbunden: false, gekoppelt: true, lauf: "", akku: null, fehler: false, ...mehr});
+const netz = (name, staerke, mehr) => ({name, staerke, verbunden: false, bekannt: false, offen: false, lauf: "", fehler: false, ...mehr});
+const vpn = (id, name, mehr) => ({id, name, verbunden: false, lauf: "", fehler: false, ...mehr});
+const funk = {
+    verborgen: false, kopiert: "", lan: "192.0.2.17", tailscale: "198.51.100.23",
+    bluetooth: {an: true, gesperrt: false, sucht: false, geraete: [
+        geraet("m", "Maus", {verbunden: true, akku: 80}), geraet("k", "Kopfhörer"), geraet("n", "Fernseher", {gekoppelt: false}), geraet("x", "", {gekoppelt: false})]},
+    wlan: {an: true, gesperrt: false, netze: [
+        netz("Nachbar", 0.2), netz("Zug", 0.9, {offen: true}), netz("Werkstatt", 0.4, {bekannt: true}), netz("Heimnetz", 0.8, {bekannt: true, verbunden: true}), netz("Garten", 0.7)]},
+    vpn: [vpn("v2", "Labor"), vpn("v1", "Büro")]
+};
+const offen = (nr, d = funk, seite = 0) => L.bereiche(d, nr, seite).find(b => b.nr === nr);
+// each line as "id | text | state | buttons"
+const bild = b => b.zeilen.map(z => [z.id, z.text, z.zustand, z.knoepfe.map(k => k.wort).join(",")].join(" | "));
+// presses keys with the lines following the state, as Menue.qml does
+const drueck = (tasten, d = funk, z = L.menueStart()) => {
+    const taten = [];
+    for (const t of tasten.split(" ")) {
+        const r = L.menueTaste(z, t, {...alles, bereiche: L.bereiche(d, z.offen, z.seite)});
+        z = r.z;
+        if (r.tat)
+            taten.push(r.tat.join(" "));
+    }
+    return {zeile: z.zeile, offen: z.offen, seite: z.seite, taten};
+};
+
+test("sections: closed, one line each with its state in words", () => {
+    assert.deepEqual(L.bereiche(funk, 0, 0).map(b => [b.nr, b.titel, b.zustand, b.zeilen.length]),
+        [[3, "Bluetooth", "Maus verbunden", 0], [4, "WLAN", "Heimnetz, gut", 0], [5, "VPN", "aus", 0]]);
+    const zustand = d => L.bereiche({...funk, ...d}, 0, 0).map(b => b.zustand);
+    assert.deepEqual(zustand({bluetooth: null, wlan: null, vpn: []}), ["kein Gerät", "kein Gerät", "keins eingerichtet"]);
+    assert.deepEqual(zustand({bluetooth: {...funk.bluetooth, an: false}, wlan: {...funk.wlan, an: false}, vpn: [vpn("a", "Labor", {verbunden: true})]}), ["aus", "aus", "Labor an"]);
+    assert.deepEqual(zustand({bluetooth: {...funk.bluetooth, gesperrt: true}, wlan: {...funk.wlan, netze: []}, vpn: [vpn("a", "A", {verbunden: true}), vpn("b", "B", {verbunden: true})]}),
+        ["gesperrt", "nicht verbunden", "2 an"]);
+    assert.deepEqual(zustand({bluetooth: {...funk.bluetooth, geraete: []}, wlan: {...funk.wlan, netze: [netz("Zug", 1, {lauf: "verbindet"})]}, vpn: [vpn("a", "Labor", {lauf: "trennt", verbunden: true})]}),
+        ["an, nichts verbunden", "Zug verbindet …", "Labor trennt …"]);
+    assert.equal(L.bereichNummer("wlan"), 4);
+    assert.equal(L.bereichNummer("system"), 0);
+});
+
+test("sections: what an open one shows", () => {
+    assert.deepEqual(bild(offen(3)), ["b3:schalter | Bluetooth |  | an,aus", "b3:k | Kopfhörer | nicht verbunden | Verbinden",
+        "b3:m | Maus | verbunden, Akku 80% | Trennen", "b3:mehr |  |  | Neues Gerät suchen,Mehr …"]);
+    // while searching, new devices come after the known ones, and only those that say their name
+    assert.deepEqual(bild(offen(3, {...funk, bluetooth: {...funk.bluetooth, sucht: true}})).slice(2),
+        ["b3:m | Maus | verbunden, Akku 80% | Trennen", "b3:n | Fernseher | neu | Verbinden", "b3:mehr |  |  | Suche beenden,Mehr …"]);
+    assert.deepEqual(bild(offen(3, {...funk, bluetooth: {...funk.bluetooth, an: false}})), ["b3:schalter | Bluetooth |  | an,aus", "b3:mehr |  |  | Mehr …"]);
+    assert.deepEqual(bild(offen(4)), ["b4:schalter | WLAN |  | an,aus", "b4:netz:Heimnetz | Heimnetz | verbunden, gut | Trennen", "b4:netz:Werkstatt | Werkstatt | mittel | Verbinden",
+        "b4:netz:Garten | Garten | gut, neu | Mehr …", "b4:netz:Zug | Zug | gut, offen | Verbinden", "b4:netz:Nachbar | Nachbar | schwach, neu | Mehr …",
+        "b4:lan | 192.0.2.17 |  | LAN-IP kopieren", "b4:tailscale | 198.51.100.23 |  | Tailscale-IP kopieren", "b4:mehr |  |  | Mehr …"]);
+    assert.deepEqual(bild(offen(4, {...funk, lan: "", kopiert: "tailscale", wlan: {...funk.wlan, an: false}})).slice(1, 3), ["b4:lan | keine LAN-IP |  | ", "b4:tailscale | kopiert |  | Tailscale-IP kopieren"]);
+    assert.deepEqual(bild(offen(5)), ["b5:v1 | Büro |  | an,aus", "b5:v2 | Labor |  | an,aus"]);
+    assert.deepEqual([0, 0.34, 0.35, 0.59, 0.6, 1].map(L.staerkeWort), ["schwach", "schwach", "mittel", "mittel", "gut", "gut"]);
+    // names from outside stay in one line
+    assert.equal(offen(4, {...funk, wlan: {...funk.wlan, netze: [netz("a\nb\u202ec", 1)]}}).zeilen[1].text, "a b c");
+});
+
+test("sections: a network named like one of the menu's own lines stays a network", () => {
+    const eigene = ["lan", "mehr", "schalter", "tailscale", "weitere"];
+    const d = {...funk, wlan: {...funk.wlan, netze: eigene.map(n => netz(n, 1, {bekannt: true}))}};
+    const ids = offen(4, d).zeilen.map(z => z.id);
+    assert.equal(new Set(ids).size, ids.length, ids.join(" "));
+    eigene.forEach((n, i) => assert.deepEqual(drueck("4 runter " + "runter ".repeat(i + 1) + "enter", d).taten, ["wlanAn " + n]));
+    assert.deepEqual(drueck("4 runter enter", d).taten, ["wlanSchalter false"]);
+    assert.deepEqual(drueck("4 " + "runter ".repeat(7) + "enter runter enter runter enter", d).taten, ["kopieren lan", "kopieren tailscale", "befehl wlanMehr"]);
+});
+
+test("sections: running and failed attempts", () => {
+    const mit = (g, w, v) => ({...funk, bluetooth: {...funk.bluetooth, geraete: [geraet("k", "Kopfhörer", g)]}, wlan: {...funk.wlan, netze: [netz("Zug", 1, w)]}, vpn: [vpn("v", "Labor", v)]});
+    const laeuft = mit({lauf: "verbindet", fehler: true}, {lauf: "verbindet"}, {lauf: "verbindet"});
+    assert.deepEqual([bild(offen(3, laeuft))[1], bild(offen(4, laeuft))[1], bild(offen(5, laeuft))[0]],
+        ["b3:k | Kopfhörer | verbindet … | ", "b4:netz:Zug | Zug | verbindet … | ", "b5:v | Labor | verbindet … | an,aus"]);
+    assert.deepEqual(drueck("3 runter enter enter", laeuft).taten, []); // a second Enter does not undo the first
+    assert.deepEqual(drueck("5 runter enter", laeuft).taten, ["vpnAus v"]); // a VPN that hangs can be stopped
+    const kaputt = mit({fehler: true}, {fehler: true, bekannt: true}, {fehler: true});
+    for (const [nr, i] of [[3, 1], [4, 1], [5, 0]]) {
+        const z = offen(nr, kaputt).zeilen[i];
+        assert.deepEqual([z.zustand, z.fehler, z.punkt], ["klappt nicht", true, "dreieck"]);
+    }
+});
+
+test("sections: long lists have at most 12 lines and turn pages", () => {
+    const viele = n => Array.from({length: n}, (_, i) => String(i).padStart(2, "0"));
+    const d = {...funk, bluetooth: {...funk.bluetooth, geraete: viele(14).map(i => geraet(i, i))}, wlan: {...funk.wlan, netze: viele(12).map(i => netz(i, 1))}, vpn: viele(12).map(i => vpn(i, i))};
+    assert.deepEqual([3, 4, 5].map(nr => offen(nr, d).zeilen.length), [12, 12, 12]);
+    assert.equal(offen(3, d).zeilen[10].knoepfe[0].wort, "5 weitere …");
+    assert.equal(offen(4, d).zeilen[8].knoepfe[0].wort, "5 weitere …");
+    assert.equal(offen(5, d).zeilen[11].text, "11"); // twelve just fit
+    assert.deepEqual(bild(offen(3, d, 1)).slice(1, 7).map(z => z.slice(0, 5)), ["b3:09", "b3:10", "b3:11", "b3:12", "b3:13", "b3:we"]);
+    assert.equal(offen(3, d, 1).zeilen[6].knoepfe[0].wort, "Von vorn …");
+    assert.deepEqual(bild(offen(3, d, 2)), bild(offen(3, d)));
+    const z = drueck("3 " + "runter ".repeat(10) + "enter", d);
+    assert.deepEqual(z, {zeile: "b3:weitere", offen: 3, seite: 1, taten: []});
+    assert.equal(drueck("4", d, {...L.menueStart(), ...z}).seite, 0);
+});
+
+test("sections: keys", () => {
+    // the plan: headphones = 3, down, Enter
+    assert.deepEqual(drueck("3 runter enter"), {zeile: "b3:k", offen: 3, seite: 0, taten: ["btAn k"]});
+    assert.deepEqual(drueck("3 runter runter enter").taten, ["btAus m"]);
+    assert.deepEqual(drueck("3 enter").taten, ["btSchalter false"]);
+    assert.deepEqual(drueck("3 runter runter runter enter rechts enter").taten, ["btSuche true", "befehl bluetoothMehr"]);
+    assert.deepEqual(drueck("4 runter runter enter runter enter runter enter runter enter").taten, ["wlanAus Heimnetz", "wlanAn Werkstatt", "befehl wlanMehr", "wlanAn Zug"]);
+    // WLAN: the focus stays on the section's own line, Enter closes it; the switch is one line down
+    assert.deepEqual(drueck("4"), {zeile: "b4", offen: 4, seite: 0, taten: []});
+    assert.deepEqual(drueck("4 enter"), {zeile: "b4", offen: 0, seite: 0, taten: []});
+    assert.deepEqual(drueck("4 runter enter").taten, ["wlanSchalter false"]);
+    assert.deepEqual(drueck("4 " + "runter ".repeat(7) + "enter runter enter runter enter").taten, ["kopieren lan", "kopieren tailscale", "befehl wlanMehr"]);
+    assert.deepEqual(drueck("5 enter").taten, []); // the head: a stray Enter switches no VPN
+    assert.deepEqual(drueck("5 runter enter").taten, ["vpnAn v1"]);
+    assert.deepEqual(drueck("5 runter an aus links rechts").taten, ["vpnAn v1"]); // it is off already
+    // moving and opening never does anything
+    assert.deepEqual(drueck("3 4 5 1 9 hoch hoch runter runter runter runter").taten, []);
+    assert.equal(drueck("3 5").offen, 5);
+    assert.deepEqual(drueck("5 1"), drueck("5"));
+    // arrows and Enter: a second Enter closes; the next section opens and closes the first
+    assert.deepEqual(drueck("runter runter runter enter"), {zeile: "b3", offen: 3, seite: 0, taten: []});
+    assert.deepEqual(drueck("runter runter runter enter enter"), {zeile: "b3", offen: 0, seite: 0, taten: []});
+    assert.deepEqual(drueck("runter runter runter runter enter"), {zeile: "b4", offen: 4, seite: 0, taten: []});
+    assert.equal(drueck("runter ".repeat(6).trim()).zeile, "fuss");
+    // the focused network is gone: the head has the focus, Enter only closes
+    const weg = L.menueGehe({...L.menueStart(), offen: 4}, "b4:netz:gibtsnicht", 0);
+    assert.equal(L.menueFokus(weg, {...alles, bereiche: L.bereiche(funk, 4, 0)}), "b4");
+    assert.deepEqual(drueck("enter", funk, weg), {zeile: "b4", offen: 0, seite: 0, taten: []});
+});
+
+test("sections: stream mode shows no name and no address, but still acts", () => {
+    const geheim = {...funk, verborgen: true, bluetooth: {...funk.bluetooth, sucht: true}, vpn: [vpn("v1", "Büro", {verbunden: true}), vpn("v2", "Labor")]};
+    for (const nr of [0, 3, 4, 5]) {
+        const sichtbar = JSON.stringify(L.bereiche(geheim, nr, 0).map(b => [b.titel, b.zustand, b.zeilen.map(z => [z.text, z.zustand, z.knoepfe.map(k => k.wort)])]));
+        assert.doesNotMatch(sichtbar, /Maus|Kopfhörer|Fernseher|Heimnetz|Werkstatt|Zug|Garten|Nachbar|Büro|Labor|192|198/);
+        assert.match(sichtbar, /verborgen verbunden.*verborgen, gut.*verborgen an/);
+    }
+    assert.deepEqual(drueck("4 " + "runter ".repeat(7) + "enter", geheim).taten, ["kopieren lan"]);
+    assert.deepEqual(drueck("3 runter enter", geheim).taten, ["btAn k"]);
+});
+
+test("sections: the VPN list of nmcli", () => {
+    assert.deepEqual(L.vpnLesen("u1:vpn:activated:Labor\nu2:802-11-wireless:activated:Heimnetz\nu3:wireguard::Büro\\: Wien\\\\1\nu4:vpn:activating:A\nu5:vpn:deactivating:B\n\n"), [
+        {id: "u1", name: "Labor", zustand: "an"}, {id: "u3", name: "Büro: Wien\\1", zustand: "aus"},
+        {id: "u4", name: "A", zustand: "verbindet"}, {id: "u5", name: "B", zustand: "trennt"}]);
+    assert.deepEqual(L.vpnLesen(""), []);
+});

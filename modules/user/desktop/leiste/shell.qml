@@ -1,0 +1,19 @@
+// The laptop's own desktop shell (plan: one bar on top, one menu on the right). Runs as the user service `leiste`
+// (default.nix); tools/desktop-probe shows it in a cage.
+import Quickshell
+
+ShellRoot {
+    readonly property Singleton funk: Funk // listens from the start, so the menu opens with the right words
+
+    Variants {
+        model: Quickshell.screens
+
+        Leiste {}
+    }
+
+    LazyLoader { // built anew each time: it always opens the same way
+        active: Daten.menueOffen
+
+        Menue {}
+    }
+}

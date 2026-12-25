@@ -59,7 +59,7 @@ in {
         };
 
         decoration = {
-          rounding = 0;
+          rounding = config.look.rund;
           dim_inactive = true;
           dim_strength = 0.15;
           blur.enabled = false;
@@ -101,10 +101,21 @@ in {
             height = builtins.floor (config.stylix.fonts.sizes.desktop * 4 / 3 * 1.6);
             indicator_height = 0;
             stacked = false;
-            render_titles = true;
+            # Off in stream mode: the titles are session names. tools/waybar-stream.sh switches it at once, this is for a reload.
+            render_titles = lib.generators.mkLuaInline ''
+              (function()
+                for _, k in ipairs({ "auto", "manual" }) do
+                  local f = io.open((os.getenv("XDG_RUNTIME_DIR") or "") .. "/bar-stream-" .. k)
+                  if f then
+                    f:close()
+                    return false
+                  end
+                end
+                return true
+              end)()'';
             scrolling = true;
-            rounding = 2;
-            gradient_rounding = 2;
+            rounding = config.look.rund;
+            gradient_rounding = config.look.rund;
             gaps_in = 2;
             gaps_out = 2;
             text_color = rgb colors.base00;

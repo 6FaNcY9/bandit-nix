@@ -144,6 +144,8 @@
 
     (execBinding "XF86PowerOff" "~/.local/bin/powermenu" "power menu")
     (execBinding "${mod} + Escape" "~/.local/bin/powermenu" "power menu")
+    (bind "${mod} + i" ''hl.dsp.global("quickshell:menue")'' "Menü: Ton, Helligkeit, Aus")
+    (execBinding "${mod} + t" "~/.local/bin/farbe" "Farbe wechseln (colours, theme)")
     (execBinding "${mod} + m" "~/.local/bin/mc-keys" "Minecraft key help")
 
     (execBinding "${mod} + F1" "~/.local/bin/keybinds-menu" "keybinding help")
