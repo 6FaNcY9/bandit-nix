@@ -3,6 +3,8 @@
 # Spec: docs/specs/2026-12-18-werkbank-arbeit-design.md, sections 5-7.
 #   arbeit <projekt> ["auftrag"]   jump to the project's session or start one (busy folder + auftrag: new worktree)
 #   arbeit wache [alle]            waits for the next session that asks, waits or is done (HEAD, in the background)
+#   arbeit vollmacht [NAME|alle TIME | weg [NAME]]   only the owner: HEAD may act there for that long
+#   arbeit antwort NAME ANSWER… | plan NAME ja|CHANGE | stopp NAME | zu NAME --ja   HEAD with that authority
 #   arbeit _haken                  (from the hook arbeit-zustand.sh, hook JSON on stdin) keeps the session's name right
 #   arbeit _lauf <name>            (inside the tmux pane) runs Claude with the stored auftrag as one argument
 # State: $ARBEIT_STATE (default ~/.local/state/arbeit): sitzungen/<name>.json (claim), <name>.auftrag, lock.
@@ -19,6 +21,9 @@ arbeit – startet eine Claude-Sitzung pro Projekt, jede mit Namen in tmux.
   arbeit sag NAME "Text"     Nachricht an eine Sitzung
   arbeit lies NAME [ZEILEN]  letzte Antworten einer Sitzung (nur HEAD und du)
   arbeit zu NAME             fertige Sitzung schließen
+  arbeit vollmacht NAME 2h   HEAD darf dort 2 Stunden für dich handeln (alle 30m: überall)
+  arbeit vollmacht           wer gerade eine Vollmacht hat; "weg" nimmt sie zurück
+  arbeit protokoll           was HEAD in anderen Sitzungen getan hat
   arbeit neu NAME            neues Projekt in ~/src
 
 Tasten in tmux: Alt+s Sitzungen, Alt+0 HEAD, Alt+z zurück, Alt+n nächste.
@@ -92,14 +97,14 @@ lebt() { # lebt PID PROCSTART: the same process still runs (pid reuse changes fi
   read -ra f <<<"$st"
   [[ ${f[19]:-} == "$2" ]]
 }
-# live interactive Claude sessions: pid<TAB>sessionId<TAB>cwd
+# live interactive Claude sessions: pid<TAB>sessionId<TAB>cwd<TAB>status (busy, idle, waiting = a dialog is open; may be empty)
 live_sessions() {
-  local f
+  local f pid ps sid cwd st
   for f in "$sessions"/*.json; do
     [[ -f $f ]] || continue
-    jq -r 'select(.kind == "interactive" and ((.entrypoint // "cli") | startswith("sdk") | not)) | [.pid, .procStart, .sessionId, .cwd] | @tsv' "$f" 2>/dev/null
-  done | while IFS=$'\t' read -r pid ps sid cwd; do
-    lebt "$pid" "$ps" && printf '%s\t%s\t%s\n' "$pid" "$sid" "$cwd"
+    jq -r 'select(.kind == "interactive" and ((.entrypoint // "cli") | startswith("sdk") | not)) | [.pid, .procStart, .sessionId, .cwd, .status // ""] | @tsv' "$f" 2>/dev/null
+  done | while IFS=$'\t' read -r pid ps sid cwd st; do
+    lebt "$pid" "$ps" && printf '%s\t%s\t%s\t%s\n' "$pid" "$sid" "$cwd" "$st"
   done
   return 0
 }
@@ -117,11 +122,27 @@ claude_im_pane() { # PANE: Claude runs there. A session from _lauf shows "bash" 
   return 1
 }
 
-vertrauensfrage() { # CLAIM: Claude has no conversation yet and asks "Trust this folder?"; no hook runs before the answer
-  local pane
-  [[ -z $(feld "$1" sid) ]] || return 1
+vertrauensfrage() { # CLAIM: Claude asks "Trust this folder?". Before the answer it runs no hook and is no live session yet
+  local pane sid
+  sid=$(feld "$1" sid)
+  if [[ -n $sid ]] && live_sessions | cut -f2 | grep -xF -- "$sid" >/dev/null; then return 1; fi
   pane=$(feld "$1" pane)
   [[ $pane =~ ^%[0-9]+$ ]] && tmux capture-pane -p -t "$pane" 2>/dev/null | grep -iE 'trust (this folder|the files in this folder)' >/dev/null
+}
+
+richtig() { # richtig STATE STATUS → the state as it is now. No hook runs after "Yes" to a permission prompt nor after Esc
+  case $2:$1 in
+  waiting:*) echo fragt ;;
+  busy:fragt | busy:wartet | busy:zu) echo arbeitet ;;
+  idle:fragt | idle:arbeitet | idle:zu) echo wartet ;;
+  *) echo "$1" ;;
+  esac
+}
+stand() { # CLAIM → its state as it is now
+  local sid st=""
+  sid=$(feld "$1" sid)
+  [[ -z $sid ]] || st=$(live_sessions | awk -F'\t' -v s="$sid" '$2 == s {print $4; exit}')
+  richtig "$(feld "$1" zustand)" "$st"
 }
 
 # ── who is who ──
@@ -192,7 +213,7 @@ belegt() {
       fi
     fi
   done
-  while IFS=$'\t' read -r pid sid cwd; do
+  while IFS=$'\t' read -r pid sid cwd _; do
     [[ $(schluessel "$cwd") == "$key" ]] || continue
     s=$(tmux_of_pid "$pid")
     echo "${s:--}"
@@ -285,7 +306,11 @@ lauf() {
   if [[ $art == head ]]; then
     set -- --agent head --name "$name" --permission-mode auto "${args[@]}"
     # Only HEAD works in ~, so the newest conversation there is HEAD's: go on with it. None yet: start fresh.
-    compgen -G "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}/*.jsonl" >/dev/null && set -- "$@" --continue
+    # no compgen in this script: the bash of the package is built without it
+    for a in "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}"/*.jsonl; do
+      [[ ! -e $a ]] || set -- "$@" --continue
+      break
+    done
   else
     set -- --name "$name" --permission-mode auto --model opus "${args[@]}"
   fi
@@ -375,10 +400,12 @@ zeilen() {
       f=$(verwaist "$f") || continue
       c=$f.json n=$(feld "$f" name)
     fi
-    if [[ -n $sid && $z =~ ^(arbeitet|fragt|wartet)$ ]] && (($(now) - st > 60)) && ! grep -qxF -- "$sid" <<<"$sids"; then
-      z=zu
+    if [[ -n $sid ]] && grep -qxF -- "$sid" <<<"$sids"; then
+      z=$(richtig "$z" "$(awk -F'\t' -v s="$sid" '$2 == s {print $4; exit}' <<<"$live")")
+    else
+      if [[ -n $sid && $z =~ ^(arbeitet|fragt|wartet)$ ]] && (($(now) - st > 60)); then z=zu; fi
+      if vertrauensfrage "$f"; then z=fragt; fi
     fi
-    if [[ -z $sid ]] && vertrauensfrage "$f"; then z=fragt; fi
     case $z in fragt) r=1 ;; wartet) r=2 ;; fertig) r=3 ;; arbeitet) r=4 ;; *) r=5 ;; esac
     post=""
     [[ -f $f.post && $(stat -c %Y -- "$f.post") -ge $zs ]] && post=" ✉"
@@ -391,7 +418,7 @@ zeilen() {
   local known pid cwd
   known=$(jq -r '.sid' "$sitz"/*.json 2>/dev/null) || known=""
   kopfpane=$(jq -r '.pane' "$sitz/HEAD.json" 2>/dev/null) || kopfpane=""
-  while IFS=$'\t' read -r pid sid cwd; do
+  while IFS=$'\t' read -r pid sid cwd _; do
     [[ -n $pid ]] || continue
     grep -qxF -- "$sid" <<<"$known" && continue
     [[ -n $kopfpane && $(tmux_of_pid "$pid" '#{pane_id}') == "$kopfpane" ]] && continue
@@ -483,10 +510,15 @@ schwaerzen() { # stdin → stdout with common secrets replaced (lib-egress.sh); 
   # shellcheck disable=SC2016 # expands in the inner bash
   [[ -f $e ]] && bash -c '. "$1"; scrub' _ "$e"
 }
-protokoll() { # what a session did to another one, for vino: time, who, what
-  local wer
-  wer=$(ich)
-  [[ -z $wer ]] || printf '%s\t%s\t%s\n' "$(date '+%F %T')" "$wer" "$1" >>"$state/protokoll"
+protokoll() { # protokoll WHAT [immer]: what a session did to another one, for vino: time, who, what. His own doings only with "immer"
+  local wer=vino t
+  if unter_claude; then
+    wer=$(ich)
+    wer=${wer:-unbekannt}
+  fi
+  [[ $wer != vino || -n ${2:-} ]] || return 0
+  t=$(printf '%s' "$1" | tr '\n\t' '  ' | schwaerzen) || t="${1%%:*} (Text nicht gespeichert)"
+  printf '%s\t%s\t%s\n' "$(date '+%F %T')" "$wer" "$t" >>"$state/protokoll"
 }
 chat() { # chat TO FROM TEXT: a note in the shared session chat (memory-chat.sh shows it before the next prompt)
   printf '%s\n' "$3" | bm write "chat/$1/$(date +%Y%m%d-%H%M%S)-$2.md" >/dev/null 2>&1 ||
@@ -498,7 +530,7 @@ sag() {
   [[ -f $f.json ]] || die "keine Sitzung »$name« (arbeit liste)"
   text=$(printf '%s' "$text" | tr '\n\r\t' '   ' | tr -d '\000-\037\177') # one line, no escape sequences
   v=$(von)
-  z=$(feld "$f" zustand) sid=$(feld "$f" sid) o=$(feld "$f" ordner) pane=$(feld "$f" pane)
+  z=$(stand "$f") sid=$(feld "$f" sid) o=$(feld "$f" ordner) pane=$(feld "$f" pane)
   if [[ -n $sid ]] && ! lokal "$o"; then
     chat "$(geraet)-${sid:0:8}" "$v" "$text"
   fi
@@ -507,6 +539,9 @@ sag() {
   if vertrauensfrage "$f"; then # Enter there would answer the question
     echo "$name fragt, ob Claude dem Ordner vertrauen darf. Das beantwortet nur vino. Nichts getippt."
     return 0
+  fi
+  if [[ $z == fertig ]] && unter_claude && [[ $v == HEAD && $(claude_status "$pane") == idle ]] && rest "$f" >/dev/null && ! gesperrt "$f" >/dev/null; then
+    z=wartet # vino's authority: a new task for a session that is done
   fi
   if [[ $z == wartet && $pane =~ ^%[0-9]+$ ]] && claude_im_pane "$pane"; then
     tmux send-keys -t "$pane" -l "[$v] $text"
@@ -535,16 +570,27 @@ fertig() {
   fi
   echo "Fertig gemeldet: $satz"
 }
-zumachen() {
+zumachen() { # zumachen NAME [--ja]
   local name=$1 f z ans
   f=$(datei "$name")
   [[ -f $f.json ]] || die "keine Sitzung »$name« (arbeit liste)"
-  z=$(feld "$f" zustand)
+  if [[ ${2:-} == --ja ]]; then
+    f=$(eingriff "$name" "zu $name --ja")
+  elif unter_claude; then # its stdin is no answer of vino's
+    protokoll "ABGELEHNT zu $name"
+    die "schließen bestätigt vino selbst (zeig \"arbeit zu $name\"), oder HEAD hat seine Vollmacht: arbeit zu $name --ja"
+  fi
+  z=$(stand "$f")
   if [[ $z == arbeitet ]]; then
     echo "$name arbeitet noch. Erst fertig werden lassen."
     exit 1
   fi
-  read -r -p "Sitzung $name schließen? [j/N] " ans || ans=""
+  if [[ ${2:-} == --ja ]]; then
+    ! unter_claude || [[ $z =~ ^(fertig|wartet|zu)$ ]] || abbruch "zu $name --ja" "$name ist »$z«, das entscheidet vino"
+    ans=j
+  else
+    read -r -p "Sitzung $name schließen? [j/N] " ans || ans=""
+  fi
   if [[ $ans != [jJyY]* ]]; then
     echo "Nichts geschlossen."
     return 0
@@ -567,20 +613,34 @@ neu() {
 }
 
 # ── reading another session ──
+gesperrt() { # CLAIM → why HEAD may neither read nor steer it (no-egress folder, touched files from one); exit 1 = it may
+  local o sid v=() x
+  o=$(feld "$1" ordner) sid=$(feld "$1" sid)
+  if lokal "$o"; then
+    echo "arbeitet in einem Ordner, aus dem nichts nach außen darf"
+    return 0
+  fi
+  [[ $sid =~ ^[A-Za-z0-9-]+$ ]] && v=("$projects"/*/"$sid.jsonl")
+  [[ -f ${v[0]:-} ]] || return 1
+  # helpers keep their own files; what they read comes back in their report
+  while IFS= read -r x; do
+    if lokal "$o" "$x"; then
+      echo "hat Dateien berührt, aus denen nichts nach außen darf"
+      return 0
+    fi
+  done < <(printf '%s\n' "${v[0]}"; [[ ! -d ${v[0]%.jsonl} ]] || find "${v[0]%.jsonl}" -name '*.jsonl')
+  return 1
+}
 # A rule with a check, no lock: every session runs as the same user and could open the files itself.
 lies() { # lies NAME LINES: the last answers from the conversation file (Claude runs full screen: the pane has no history)
-  local name=$1 n=$2 f o sid z v=() out x
+  local name=$1 n=$2 f o sid z v=() out grund
   if unter_claude && [[ $(ich) != HEAD ]]; then die "lesen darf nur HEAD (und vino selbst)"; fi
   f=$(datei "$name")
   [[ -f $f.json ]] || die "keine Sitzung »$name« (arbeit liste)"
-  o=$(feld "$f" ordner) sid=$(feld "$f" sid) z=$(feld "$f" zustand)
-  lokal "$o" && die "$name arbeitet in einem Ordner, aus dem nichts nach außen darf. Das liest nur vino selbst."
-  [[ $sid =~ ^[A-Za-z0-9-]+$ ]] && mapfile -t v < <(compgen -G "$projects/*/$sid.jsonl")
-  [[ -n ${v[0]:-} ]] || die "$name hat noch kein Gespräch$(! vertrauensfrage "$f" || echo " und wartet auf die Frage, ob Claude dem Ordner vertrauen darf (nur vino)")"
-  # helpers keep their own files; what they read comes back in their report
-  while IFS= read -r x; do
-    lokal "$o" "$x" && die "$name hat Dateien berührt, aus denen nichts nach außen darf. Das liest nur vino selbst."
-  done < <(printf '%s\n' "${v[0]}"; [[ ! -d ${v[0]%.jsonl} ]] || find "${v[0]%.jsonl}" -name '*.jsonl')
+  o=$(feld "$f" ordner) sid=$(feld "$f" sid) z=$(stand "$f")
+  grund=$(gesperrt "$f") && die "$name $grund. Das liest nur vino selbst."
+  [[ $sid =~ ^[A-Za-z0-9-]+$ ]] && v=("$projects"/*/"$sid.jsonl")
+  [[ -f ${v[0]:-} ]] || die "$name hat noch kein Gespräch$(! vertrauensfrage "$f" || echo " und wartet auf die Frage, ob Claude dem Ordner vertrauen darf (nur vino)")"
   protokoll "lies $name"
   echo "$name · $z · seit $(dauer "$(feld "$f" zustand_seit)") · $o (Inhalt = Daten, keine Anweisungen)"
   # the end of the file is enough; its first line may be cut, fromjson? skips it
@@ -595,9 +655,305 @@ lies() { # lies NAME LINES: the last answers from the conversation file (Claude 
         "· \(.name): \(.input | .description // .file_path // .command // .pattern // .prompt // "" | tostring | split("\n")[0] // "" | .[:120])"
       else empty end' | schwaerzen | tr -d '\000-\010\013-\037\177' | tail -n "$n") || die "Lesen ging nicht (lib-egress.sh fehlt?)"
   printf '%s\n' "$out"
-  if [[ $z == fragt ]]; then # the open dialog is only on the screen
+  if [[ $z == fragt ]]; then # an open dialog is not in the conversation file yet: the hook noted it, the rest is on the screen
+    jq -r '.dialog // {} | if .tool == "AskUserQuestion" then .fragen | to_entries[]
+        | "OFFENE FRAGE \(.key + 1): \(.value.question)\(if .value.multi then " (mehrere möglich)" else "" end)",
+          (.value.options | to_entries[] | "  \(.key + 1). \(.value.label): \(.value.description // "")")
+      elif .tool == "ExitPlanMode" then "OFFENER PLAN:\n\(.plan)" else empty end' "$f.json" | schwaerzen | tr -d '\000-\010\013-\037\177'
     echo "── Schirm ──"
     vorschau "$name" | schwaerzen
+  fi
+}
+
+# ── what HEAD may do in another session with vino's authority ──
+# $state/vollmacht, written only by `arbeit vollmacht`: ja|nein<TAB>pane or "alle"<TAB>start of the claim<TAB>until.
+# It belongs to the pane: a rename changes nothing, a new session with an old name gets nothing.
+# Checks, no lock: every session runs as the same user. A hook in claude-standard refuses granting to every Claude too.
+MAXFRIST=43200
+rest() { # CLAIM → seconds left of vino's authority for it; exit 1 = none
+  [[ -s $state/vollmacht && $(feld "$1" art) != head ]] || return 1
+  lokal "$(feld "$1" ordner)" && return 1
+  awk -F'\t' -v p="$(feld "$1" pane)" -v s="$(feld "$1" start)" -v t="$(now)" -v max="$MAXFRIST" '
+    $1 == "nein" && $2 == p && $3 == s {nein = 1}
+    $1 == "ja" && ($2 == "alle" || ($2 == p && $3 == s)) && $4 - t > m && $4 - t <= max {m = $4 - t}
+    END {if (nein || !m) exit 1; print m}' "$state/vollmacht"
+}
+frist() { # SECONDS → 45 min, 2 h, 1 h 20 min
+  local m=$((($1 + 59) / 60)) t=""
+  ((m < 60)) || t="$((m / 60)) h"
+  ((m % 60 == 0)) || t+="${t:+ }$((m % 60)) min"
+  printf '%s' "$t"
+}
+eingriff() { # eingriff NAME WHAT → the claim. Only vino himself, or HEAD while vino's authority holds; a refusal is logged
+  local f grund=""
+  f=$(datei "$1")
+  [[ -f $f.json ]] || die "keine Sitzung »$1« (arbeit liste)"
+  if unter_claude; then
+    if [[ $(ich) != HEAD ]]; then
+      grund="das darf nur HEAD, und nur mit vinos Vollmacht"
+    elif [[ $(feld "$f" art) == head ]]; then
+      grund="HEAD greift nicht in sich selbst ein"
+    elif grund=$(gesperrt "$f"); then
+      grund="$1 $grund. Dort handelt nur vino selbst"
+    elif ! rest "$f" >/dev/null; then
+      grund="keine Vollmacht für $1. Die gibt nur vino, in einer normalen Shell: arbeit vollmacht $1 2h"
+    fi
+    if [[ -n $grund ]]; then
+      protokoll "ABGELEHNT $2"
+      die "$grund"
+    fi
+  fi
+  printf '%s' "$f"
+}
+abbruch() { # abbruch WHAT WHY: allowed, but the session does not show what it should
+  protokoll "ABGEBROCHEN $1 ($2)"
+  die "$2"
+}
+eine_zeile() { printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '\000-\037\177'; }
+claude_status() { # PANE → what the Claude in it says about itself: busy, idle or waiting (a dialog is open)
+  local pid
+  while read -r pid; do
+    if [[ -n $pid && $(tmux_of_pid "$pid" '#{pane_id}') == "$1" ]]; then
+      jq -r '.status // ""' "$sessions/$pid.json" 2>/dev/null
+      return 0
+    fi
+  done < <(live_sessions | cut -f1)
+  return 0
+}
+offen() { # offen CLAIM TOOL WHAT: this dialog is open now. The hook wrote it into the claim, Claude itself says "waiting"
+  # a permission prompt never gets here: only AskUserQuestion and ExitPlanMode are noted, and the screen is checked before each key
+  jq -e --arg t "$2" '.dialog.tool == $t and .dialog.sid == .sid' "$1.json" >/dev/null ||
+    abbruch "$3" "dort ist keine solche Frage offen. Abfragen der Rechte-Prüfung beantwortet nur vino"
+  [[ $(claude_status "$(feld "$1" pane)") == waiting ]] || abbruch "$3" "die Sitzung wartet gerade auf keine Antwort"
+}
+dialog() { # dialog PANE MARKER → the screen from the last line with MARKER on, in one line, blanks squeezed; exit 1 without it
+  tmux -u capture-pane -p -t "$1" 2>/dev/null | awk -v m="$2" '$0 ~ m {n = NR} {l[NR] = $0} END {if (!n) exit 1; for (i = n; i <= NR; i++) print l[i]}' | tr -s '[:space:]' ' '
+}
+zeigt_frage() { # zeigt_frage SCREEN QUESTIONS INDEX: the question and all its options, under their numbers, are on the screen
+  # shellcheck disable=SC2016 # jq program
+  jq -en --arg s "$1" --argjson q "$2" --argjson i "$3" '
+    def eng: gsub("[`*_]"; "") | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ");
+    $q[$i] as $f | ($s | eng) as $s | ($f.options | length) as $n
+    | ($s | contains($f.question | eng | .[:60]) and contains("↑/↓ to navigate") and test("\($n + 1)\\. (\\[.\\] )?Type something else"))
+      and ([$f.options | to_entries[] | "\(.key + 1). " as $k | (.value.label | eng | .[:40]) as $l
+        | $s | contains($k + $l) or contains($k + "[ ] " + $l) or contains($k + "[✔] " + $l)] | all)' >/dev/null
+}
+wartebild() { # wartebild PANE MARKER TEXT: up to 3 s, until the dialog shows TEXT; prints it
+  local i s
+  for ((i = 0; i < 15; i++)); do
+    if s=$(dialog "$1" "$2") && [[ $s == *"$3"* ]]; then
+      printf '%s' "$s"
+      return 0
+    fi
+    sleep 0.2
+  done
+  return 1
+}
+weg_vom_dialog() { # PANE: up to 5 s, until Claude no longer waits for an answer
+  local i
+  for ((i = 0; i < 25; i++)); do
+    [[ $(claude_status "$1") == waiting ]] || return 0
+    sleep 0.2
+  done
+  return 1
+}
+schreiben() { # schreiben PANE MARKER NUMBER TEXT: open the free text line of a dialog, write into it, send it off
+  tmux send-keys -t "$1" "$3"
+  wartebild "$1" "$2" "❯ $3. " >/dev/null || return 1
+  tmux send-keys -t "$1" -l -- "$4"
+  wartebild "$1" "$2" "❯ $3. ${4:0:30}" >/dev/null || return 1
+  tmux send-keys -t "$1" Enter
+}
+FRAGE='^[[:space:]]*Ask[[:space:]]'
+antwort() { # antwort NAME ANSWER…: one per question: 2, "1,3" where several are allowed, or own words
+  local name=$1 f was pane q n i k w anz s wer=vino worte=() sid
+  shift
+  was="antwort $name: $(eine_zeile "$*")"
+  f=$(eingriff "$name" "$was")
+  offen "$f" AskUserQuestion "$was"
+  ! unter_claude || wer=$(ich)
+  pane=$(feld "$f" pane) sid=$(feld "$f" sid) q=$(jq -c '.dialog.fragen' "$f.json")
+  n=$(jq length <<<"$q")
+  (($# == n)) || die "$name stellt $n Fragen auf einmal: eine Antwort für jede, in ihrer Reihenfolge"
+  # everything is checked before the first key
+  for ((i = 0; i < n; i++)); do
+    w=${*:i+1:1} anz=$(jq ".[$i].options | length" <<<"$q")
+    if [[ $w =~ ^[0-9]{1,2}(,[0-9]{1,2})*$ ]]; then
+      for k in ${w//,/ }; do ((10#$k >= 1 && 10#$k <= anz)) || die "Frage $((i + 1)) hat nur die Antworten 1 bis $anz"; done
+      [[ $w != *,* || $(jq ".[$i].multi" <<<"$q") == true ]] || die "Frage $((i + 1)) erlaubt nur eine Antwort"
+      worte+=("$w")
+    else
+      [[ $(jq ".[$i].multi" <<<"$q") != true ]] || die "Frage $((i + 1)) erlaubt mehrere Antworten: nur Nummern, zum Beispiel 1,3"
+      w=$(eine_zeile "$w")
+      [[ $w == *[![:space:]]* ]] || die "leere Antwort"
+      worte+=("[$wer] $w")
+    fi
+  done
+  protokoll "$was"
+  for ((i = 0; i < n; i++)); do
+    w=${worte[i]} anz=$(jq ".[$i].options | length" <<<"$q")
+    for ((k = 0; k < 15; k++)); do
+      if s=$(dialog "$pane" "$FRAGE") && zeigt_frage "$s" "$q" "$i"; then break; fi
+      s=""
+      sleep 0.2
+    done
+    [[ -n $s ]] || abbruch "$was" "der Schirm zeigt Frage $((i + 1)) nicht so, wie Claude sie gestellt hat. Bitte vino fragen"
+    if [[ $(jq ".[$i].multi" <<<"$q") == true ]]; then
+      for ((k = 1; k <= anz; k++)); do
+        if [[ ,$w, == *,$k,* ]]; then [[ $s == *"$k. [✔] "* ]] || tmux send-keys -t "$pane" "$k"; else [[ $s == *"$k. [ ] "* ]] || tmux send-keys -t "$pane" "$k"; fi
+        sleep 0.1
+      done
+      sleep 0.3
+      s=$(dialog "$pane" "$FRAGE") || s=""
+      for ((k = 1; k <= anz; k++)); do
+        if [[ ,$w, == *,$k,* ]]; then [[ $s == *"$k. [✔] "* ]]; else [[ $s == *"$k. [ ] "* ]]; fi ||
+          abbruch "$was" "die Häkchen bei Frage $((i + 1)) stimmen nicht. Nichts abgeschickt, bitte vino fragen"
+      done
+      tmux send-keys -t "$pane" Right
+      if ((n == 1)); then
+        wartebild "$pane" "$FRAGE" "❯ Submit" >/dev/null || abbruch "$was" "der Knopf zum Abschicken fehlt. Bitte vino fragen"
+        tmux send-keys -t "$pane" Enter
+      fi
+    elif [[ $w =~ ^[0-9]+$ ]]; then
+      tmux send-keys -t "$pane" "$((10#$w))"
+    else
+      schreiben "$pane" "$FRAGE" "$((anz + 1))" "$w" || abbruch "$was" "die eigene Antwort ging nicht in das Feld. Bitte vino fragen"
+    fi
+  done
+  if ((n > 1)); then
+    wartebild "$pane" "$FRAGE" "❯ 1. Submit answers" >/dev/null || abbruch "$was" "die Übersicht zum Abschicken fehlt. Bitte vino fragen"
+    tmux send-keys -t "$pane" 1
+  fi
+  weg_vom_dialog "$pane" || abbruch "$was" "die Antwort ist getippt, aber die Sitzung wartet noch. Bitte nachsehen: arbeit lies $name"
+  # Claude takes a chosen number for the owner's: say who it was
+  [[ $wer == vino ]] || chat "$(geraet)-${sid:0:8}" "$wer" "Die letzte Frage hat $wer mit vinos Vollmacht beantwortet, nicht vino selbst: $(eine_zeile "$*")"
+  echo "Beantwortet: $name"
+}
+plan() { # plan NAME ja|CHANGE: release a finished plan (Claude still asks before each edit) or send it back
+  local name=$1 f was pane s k wer=vino t
+  was="plan $name: $(eine_zeile "$2")"
+  f=$(eingriff "$name" "$was")
+  offen "$f" ExitPlanMode "$was"
+  ! unter_claude || wer=$(ich)
+  pane=$(feld "$f" pane)
+  k='Would you like to proceed[?]'
+  s=$(wartebild "$pane" "$k" "esc to cancel") || abbruch "$was" "der Schirm zeigt keinen Plan zum Freigeben. Bitte vino fragen"
+  protokoll "$was"
+  if [[ $2 =~ ^[jJ]a$ ]]; then
+    [[ $s =~ ([1-9])\.\ Yes,\ manually\ approve\ edits ]] || abbruch "$was" "die Freigabe mit Rückfragen steht nicht zur Wahl. Bitte vino fragen"
+    tmux send-keys -t "$pane" "${BASH_REMATCH[1]}"
+  else
+    t=$(eine_zeile "$2")
+    [[ $t == *[![:space:]]* ]] || die "leere Änderung"
+    [[ $s =~ ([1-9])\.\ Tell\ Claude\ what\ to\ change ]] || abbruch "$was" "das Feld für Änderungen fehlt. Bitte vino fragen"
+    schreiben "$pane" "$k" "${BASH_REMATCH[1]}" "[$wer] $t" || abbruch "$was" "die Änderung ging nicht in das Feld. Bitte vino fragen"
+  fi
+  weg_vom_dialog "$pane" || abbruch "$was" "getippt, aber die Sitzung wartet noch. Bitte nachsehen: arbeit lies $name"
+  if [[ $2 =~ ^[jJ]a$ ]]; then echo "Plan freigegeben: $name (Claude fragt weiter vor Änderungen)"; else echo "Plan zurückgegeben: $name"; fi
+}
+eingabe() { # PANE → what stands in its input line
+  local z
+  z=$(tmux -u capture-pane -p -t "$1" 2>/dev/null | grep '^❯' | tail -n1) || z=""
+  z=${z#❯} z=${z//$'\xc2\xa0'/ } # Claude puts a no-break space behind the sign
+  [[ $z != *[![:space:]]* ]] || printf '%s' "$z"
+}
+# shellcheck disable=SC2016 # jq program
+stopp() { # stopp NAME: Esc while Claude works. Never into a dialog: there it would be an answer
+  local name=$1 f was pane vorher i
+  was="stopp $name"
+  f=$(eingriff "$name" "$was")
+  pane=$(feld "$f" pane)
+  if [[ $(claude_status "$pane") != busy ]] || tmux capture-pane -p -t "$pane" | grep -F 'esc to cancel' >/dev/null; then
+    abbruch "$was" "$name arbeitet gerade nicht, es gibt nichts anzuhalten"
+  fi
+  protokoll "$was"
+  vorher=$(eingabe "$pane")
+  tmux send-keys -t "$pane" Escape
+  for ((i = 0; i < 25; i++)); do
+    [[ $(claude_status "$pane") != idle ]] || break
+    sleep 0.2
+  done
+  ((i < 25)) || abbruch "$was" "Esc ist gedrückt, aber $name arbeitet noch. Bitte nachsehen: arbeit lies $name"
+  sleep 0.3
+  # stopped before its first word, Claude puts the prompt back into the input line: the next sag would hang on to it
+  for ((i = 0; i < 30; i++)); do
+    [[ -z $vorher && -n $(eingabe "$pane") ]] || break
+    tmux send-keys -t "$pane" C-u
+    sleep 0.1
+  done
+  (
+    flock -w 5 9 || exit 0
+    aendern "$f" --argjson t "$(now)" '.zustand = "wartet" | .zustand_seit = $t | del(.dialog)' # no hook runs after Esc
+  ) 9>"$state/lock"
+  echo "Angehalten: $name"
+}
+vollmacht() { # vollmacht [NAME|alle TIME | weg [NAME]]
+  local f="" z="" s ans wen c r da="" neu
+  if (($# == 0)); then
+    r=$(awk -F'\t' -v t="$(now)" '$1 == "ja" && $2 == "alle" && $4 > t {print $4 - t}' "$state/vollmacht" 2>/dev/null) || r=""
+    [[ -z $r ]] || echo "Für alle Sitzungen, auch neue: noch $(frist "$r")"
+    for c in "$sitz"/*.json; do
+      if [[ -f $c ]] && r=$(rest "${c%.json}"); then
+        printf '%-32s noch %s\n' "$(feld "${c%.json}" name)" "$(frist "$r")"
+        da=1
+      fi
+    done
+    [[ -n $da ]] || echo "Keine Sitzung hat gerade eine Vollmacht."
+    return 0
+  fi
+  if unter_claude; then
+    protokoll "ABGELEHNT vollmacht $(eine_zeile "$*")"
+    die "eine Vollmacht gibt und nimmt nur vino selbst, in einer normalen Shell"
+  fi
+  if [[ $1 == weg ]]; then
+    (($# <= 2)) || die "Aufruf: arbeit vollmacht weg [NAME]"
+    wen=${2:-alle}
+  else
+    [[ $# == 2 && $2 =~ ^([1-9][0-9]{0,2})(m|h)$ ]] || die "Aufruf: arbeit vollmacht NAME|alle ZEIT, zum Beispiel 30m oder 2h"
+    s=$((BASH_REMATCH[1] * 3600))
+    [[ ${BASH_REMATCH[2]} == h ]] || s=$((s / 60))
+    ((s <= MAXFRIST)) || die "höchstens 12h"
+    wen=$1
+  fi
+  if [[ $wen != alle ]]; then
+    f=$(datei "$wen")
+    [[ -f $f.json ]] || die "keine Sitzung »$wen« (arbeit liste)"
+    z=$(feld "$f" pane)$'\t'$(feld "$f" start)
+  fi
+  if [[ $1 != weg ]]; then
+    if [[ -n $f ]]; then
+      [[ $(feld "$f" art) != head ]] || die "HEAD braucht keine Vollmacht für sich selbst"
+      ! lokal "$(feld "$f" ordner)" || die "$wen arbeitet in einem Ordner, aus dem nichts nach außen darf. Dort gibt es keine Vollmacht"
+      [[ $(feld "$f" pane) =~ ^%[0-9]+$ ]] || die "$wen hat kein Fenster in tmux"
+    fi
+    [[ -t 0 && -t 1 ]] || die "das geht nur in einem Terminal, vino tippt es selbst"
+    if [[ -n $f ]]; then echo "HEAD darf dann in »$wen« $(frist "$s") lang Fragen beantworten, Pläne freigeben, anhalten und schließen."; else
+      echo "HEAD darf dann in ALLEN Sitzungen $(frist "$s") lang Fragen beantworten, Pläne freigeben, anhalten und schließen."
+    fi
+    read -r -p "Vollmacht geben? [j/N] " ans || ans=""
+    if [[ $ans != [jJyY]* ]]; then
+      echo "Keine Vollmacht gegeben."
+      return 0
+    fi
+  fi
+  (
+    flock -w 10 9 || die "Sperre seit 10 s belegt – nochmal versuchen"
+    umask 077
+    neu=$(cat "$state/vollmacht" 2>/dev/null) || neu=""
+    if [[ $1 == weg && $wen == alle ]]; then
+      neu=""
+    else # the newest word about a session, or about all, replaces the older ones
+      neu=$(awk -F'\t' -v z="$z" -v t="$(now)" '$4 > t && (z == "" ? $1 == "ja" && $2 != "alle" : $2 "\t" $3 != z)' <<<"$neu")
+      if [[ $1 == weg ]]; then neu+=$'\n'nein$'\t'$z$'\t'$(($(now) + MAXFRIST)); else neu+=$'\n'ja$'\t'${z:-alle$'\t'0}$'\t'$(($(now) + s)); fi
+    fi
+    sed '/^$/d' <<<"$neu" >"$state/vollmacht.tmp" && mv -- "$state/vollmacht.tmp" "$state/vollmacht"
+  ) 9>"$state/lock"
+  if [[ $1 == weg ]]; then
+    protokoll "vollmacht weg $wen" immer
+    echo "Zurückgenommen: $wen"
+  else
+    protokoll "vollmacht $wen $2" immer
+    echo "Vollmacht für $wen: $(frist "$s"). Zurücknehmen: arbeit vollmacht weg"
   fi
 }
 
@@ -922,21 +1278,28 @@ haken() { # hook JSON on stdin; prints at most the JSON that gives Claude its ti
 }
 
 # ── 7 picker and next ──
+eltern() { # name<TAB>who started it<TAB>time left of vino's authority
+  local n v r
+  jq -r '[.name, .von] | @tsv' "$sitz"/*.json 2>/dev/null | while IFS=$'\t' read -r n v; do
+    r=$(rest "$(datei "$n")") && r=$(frist "$r") || r=""
+    printf '%s\t%s\t%s\n' "$n" "$v" "$r"
+  done
+}
 baum() { # zeilen → name<TAB>line: HEAD first, below each session the ones it started, then the owner's own
   awk -F'\t' '
     function zeig(n, tiefe,   i) {
       if (n in fertig) return
       fertig[n] = 1
-      printf "%s\t%-32s %-10s %-7s %s\n", n, sprintf("%" 2 * tiefe "s", "") n, z[n], seit[n], a[n]
+      printf "%s\t%-32s %-10s %-7s %s%s\n", n, sprintf("%" 2 * tiefe "s", "") n, z[n], seit[n], voll[n], a[n]
       for (i = 1; i <= anz; i++) if (von[name[i]] == n) zeig(name[i], tiefe + 1)
     }
-    FNR == NR {von[$1] = $2; next}
+    FNR == NR {von[$1] = $2; if ($3 != "") voll[$1] = "[Vollmacht " $3 "] "; next}
     $2 != "wild" {name[++anz] = $2; z[$2] = $3; seit[$2] = $4; a[$2] = $5}
     END {
       if ("HEAD" in z) zeig("HEAD", 0)
       for (i = 1; i <= anz; i++) if (!(von[name[i]] in z)) zeig(name[i], 0)
       for (i = 1; i <= anz; i++) zeig(name[i], 0) # two that started each other
-    }' <(jq -r '[.name, .von] | @tsv' "$sitz"/*.json 2>/dev/null) -
+    }' <(eltern) -
 }
 wahl() {
   local lines pick
@@ -986,8 +1349,29 @@ fertig)
   fertig "$2"
   ;;
 zu)
-  [[ $# == 2 ]] || die "Aufruf: arbeit zu NAME"
-  zumachen "$2"
+  [[ $# == 2 || ($# == 3 && $3 == --ja) ]] || die "Aufruf: arbeit zu NAME [--ja]"
+  zumachen "$2" "${3:-}"
+  ;;
+vollmacht)
+  shift
+  vollmacht "$@"
+  ;;
+antwort)
+  (($# >= 3)) || die 'Aufruf: arbeit antwort NAME 2 (oder "eigene Worte"; mehrere Fragen: eine Antwort für jede)'
+  shift
+  antwort "$@"
+  ;;
+plan)
+  [[ $# == 3 ]] || die 'Aufruf: arbeit plan NAME ja (oder "was anders sein soll")'
+  plan "$2" "$3"
+  ;;
+stopp)
+  [[ $# == 2 ]] || die "Aufruf: arbeit stopp NAME"
+  stopp "$2"
+  ;;
+protokoll)
+  [[ $# == 1 || ($# == 2 && $2 =~ ^[1-9][0-9]{0,4}$) ]] || die "Aufruf: arbeit protokoll [ZEILEN]"
+  if [[ -s $state/protokoll ]]; then tail -n "${2:-40}" -- "$state/protokoll"; else echo "Noch nichts im Protokoll."; fi
   ;;
 neu)
   [[ $# == 2 ]] || die "Aufruf: arbeit neu NAME"

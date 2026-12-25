@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Test for tools/arbeit: fake ~/src, fake ~/.claude/sessions, stubs for tmux, claude, kitty, wt, fzf, bm, hyprctl.
 # A live session is a `sleep` started here. Run: tools/arbeit.test.sh [script [part]]
-# Parts (at the same time, each with its own folder and tmux): 1 stubs, 2 names, 3 HEAD, reading and wache.
+# Parts (at the same time, each with its own folder and tmux): 1 stubs, 2 names, 3 HEAD, reading and wache, 4 vino's authority.
+# Every bash in here is the one that runs this file: with the package's own bash the test sees what the package sees.
 set -Eeuo pipefail
 trap 'echo "FAIL at line $LINENO" >&2' ERR
 here=$(cd "$(dirname "$0")" && pwd)
 tool=$(realpath "${1:-$here/arbeit}")
 if [[ -z ${2:-} ]]; then
   teile=() rc=0
-  for i in 1 2 3; do bash "${BASH_SOURCE[0]}" "$tool" "$i" & teile+=($!); done
+  for i in 1 2 3 4; do "$BASH" "${BASH_SOURCE[0]}" "$tool" "$i" & teile+=($!); done
   for i in "${teile[@]}"; do wait "$i" || rc=1; done
   ((rc)) || echo "arbeit: all tests passed"
   exit "$rc"
@@ -22,6 +23,7 @@ export HOME=$t/home LOG=$t/log TS=$t/tmux-sessions
 export ARBEIT_SRC=$HOME/src ARBEIT_CS=$HOME/claude-standard ARBEIT_SESSIONS=$HOME/.claude/sessions ARBEIT_STATE=$t/state
 export SHELL=$t/bin/true GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$t/bin"
+ln -s "$BASH" "$t/bin/bash"
 cat >"$t/bin/tmux" <<'FAKE'
 #!/usr/bin/env bash
 # fake tmux: logs argv one per line between "--call", keeps session names in $TS
@@ -57,7 +59,7 @@ FAKE
 printf '#!/bin/sh\necho "kitty $*" >>"$LOG"\n' >"$t/bin/kitty"
 printf '#!/bin/sh\necho "[]"\n' >"$t/bin/hyprctl"
 printf '#!/bin/sh\nexit 0\n' >"$t/bin/true"
-chmod +x "$t"/bin/*
+find "$t/bin" -type f -exec chmod +x {} + # not the link to bash
 export PATH=$t/bin:$PATH
 die() { echo "FAIL: $*" >&2; exit 1; }
 gq() { grep "$@" >/dev/null; } # reads to the end: grep -q stops early, and pipefail then reports the writer's SIGPIPE
@@ -116,7 +118,7 @@ chmod +x "$t/bin/fzf"
 if [[ $teil == 1 ]]; then
 # --hilfe
 out=$(a --hilfe)
-[[ $out == "arbeit "* && $out == *"Beispiel:"* && $(wc -l <<<"$out") -le 15 ]]
+[[ $out == "arbeit "* && $out == *"Beispiel:"* && $(wc -l <<<"$out") -le 18 ]]
 
 # resolve: exact, unique prefix, unique substring, ambiguous, unknown, sec subfolder
 reset
@@ -492,7 +494,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   [[ $1 == */sec/live/* ]] || { [[ -n ${2:-} ]] && grep -q sec/live "$2"; }
 fi
 FAKE
-chmod +x "$t"/bin/*
+find "$t/bin" -type f -exec chmod +x {} + # not the link to bash
 warte() { local i; for ((i = 0; i < 300; i++)); do eval "$1" 2>/dev/null && return 0; sleep 0.05; done; die "timeout: $1 (lines ${BASH_LINENO[*]})"; }
 da() { warte "[[ -f $FEED/${1#%}/da ]]"; }
 neustart() { rm -f "$FEED/${1#%}/da"; tmux respawn-pane -k -t "$1" "${@:2}"; da "$1"; } # PANE ARGS: another Claude in it
@@ -529,6 +531,180 @@ frisch() { # everything empty, a commit in alpha and one worktree
   git -C "$S/alpha" worktree add -q "$S/alpha/.worktrees/farben" -b farben 2>/dev/null
 }
 sitzung() { tmux new-session -d -P -F '#{pane_id}' -x 120 -y 30 -c "$2" ${1:+-s "$1"} claude; }
+
+if [[ $teil == 4 ]]; then
+# ── vino's authority: HEAD answers, releases plans, stops and closes; everything else is refused ──
+# A fake Claude with a dialog on its screen, drawn like Claude 2.1.358, with the same keys. Its result goes to $FEED/<pane>/antwort.
+cat >"$t/bin/dialog" <<'FAKE'
+#!/usr/bin/env bash
+# dialog SID frage JSON | plan | rechte | arbeit
+sid=$1 art=$2 q=${3:-[]} d=$FEED/${TMUX_PANE#%}
+mkdir -p "$d"; rm -f "$d"/*
+ps=$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$$/stat")
+melde() { jq -n --argjson pid $$ --arg ps "$ps" --arg cwd "$PWD" --arg sid "$sid" --arg st "$1" '{pid: $pid, procStart: $ps, sessionId: $sid, cwd: $cwd, kind: "interactive", entrypoint: "cli", status: $st}' >"$ARBEIT_SESSIONS/$$.tmp"; mv "$ARBEIT_SESSIONS/$$.tmp" "$ARBEIT_SESSIONS/$$.json"; }
+ende() { # stopped at once, Claude puts the prompt back into its input line
+  local r=""; [[ $1 != ESC ]] || r="Bau etwas"
+  clear; printf '❯\302\240%s\n' "$r"; printf '%s\n' "$1" >"$d/antwort"; melde idle
+  while IFS= read -rsn1 k; do [[ $k != $'\025' ]] || { clear; printf '❯\302\240\n'; }; done
+}
+n=$(jq length <<<"$q") i=0 feld="" text="" wahl=() z=1
+declare -A an
+male() {
+  clear; echo "❯ Bau etwas"; echo "────────"
+  if [[ $art == arbeit ]]; then echo "✻ Denkt"; printf '❯\302\240\n'; return; fi
+  if [[ $art == rechte ]]; then printf ' Bash command\n touch x\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n esc to cancel · tab to amend\n'; return; fi
+  if [[ $art == plan ]]; then
+    printf ' Ready to code?\n Plan A\n Would you like to proceed?\n %s 1. Yes, and use auto mode\n   2. Yes, manually approve edits\n %s 3. %s\n ctrl+g to edit · esc to cancel\n' "$([[ $feld ]] || echo ❯)" "$([[ -z $feld ]] || echo ❯)" "${text:-Tell Claude what to change}"
+    return
+  fi
+  if ((n == 1)); then echo "  Ask · Kopf"; else echo "  Ask  Eins ✔   Zwei   Submit"; fi
+  if ((i == n)); then printf '  Eins: x\n  ❯ 1. Submit answers\n    2. Cancel\n  ↑/↓ to navigate · esc to cancel\n'; return; fi
+  jq -r ".[$i].question | \"  \" + ." <<<"$q"
+  local k=0 l m=""
+  while IFS= read -r l; do
+    k=$((k + 1)); [[ $multi != true ]] || { m="[ ] "; [[ -z ${an[$k]:-} ]] || m="[✔] "; }
+    printf '  %s %s. %s%s\n       Beschreibung\n' "$([[ $k == "$z" ]] && echo ❯ || echo ' ')" "$k" "$m" "$l"
+  done < <(jq -r ".[$i].options[].label" <<<"$q")
+  [[ $multi == true ]] && m="[ ] " || m=""
+  printf '  %s %s. %s%s\n' "$([[ $feld ]] && echo ❯ || echo ' ')" "$((k + 1))" "$m" "${text:-Type something else}"
+  [[ $multi != true || $n != 1 ]] || printf '  %s Submit\n' "$([[ $z == s ]] && echo ❯ || echo ' ')"
+  echo "  ↑/↓ to navigate · enter to select · esc to cancel"
+}
+weiter() { wahl+=("$1"); i=$((i + 1)) feld="" text="" z=1; an=(); ((n > 1)) || ende "${wahl[*]}"; }
+stty -echo -icanon
+[[ $art == arbeit ]] && melde busy || melde waiting
+touch "$d/da"
+while :; do
+  multi=$(jq -r ".[$i].multi // false" <<<"$q") anz=$(jq -r ".[$i].options | length" <<<"$q")
+  male; touch "$d/bild"
+  IFS= read -rsn1 k; printf '%q ' "$k" >>"$d/tasten"
+  if [[ $k == $'\e' ]]; then
+    IFS= read -rsn2 -t 0.1 k2
+    if [[ $k2 != '[C' ]]; then ende ESC; fi
+    if ((n == 1)); then z=s; else weiter "$(tr ' ' '\n' <<<"${!an[*]}" | sort | paste -sd,)"; fi
+  elif [[ $art == rechte || $art == arbeit ]]; then ende "TASTE $k"
+  elif [[ -n $feld ]]; then
+    if [[ -n $k ]]; then text+=$k; elif [[ $art == plan ]]; then ende "plan: $text"; else weiter "$text"; fi
+  elif [[ $art == plan ]]; then
+    [[ $k == 3 ]] && feld=1 || ende "plan $k"
+  elif ((i == n)); then
+    [[ $k != 1 ]] || ende "${wahl[*]}"
+  elif [[ -z $k && $z == s ]]; then ende "$(tr ' ' '\n' <<<"${!an[*]}" | sort | paste -sd,)"
+  elif [[ $k =~ [1-9] ]] && ((k == anz + 1)); then feld=1 z=0
+  elif [[ $k =~ [1-9] ]] && ((k <= anz)); then
+    if [[ $multi == true ]]; then [[ -n ${an[$k]:-} ]] && unset "an[$k]" || an[$k]=1; else weiter "$k"; fi
+  fi
+done
+FAKE
+chmod +x "$t/bin/dialog"
+E='[{"question":"Welche `Farbe` soll das Menü haben?","multi":false,"options":[{"label":"Rot","description":"laut"},{"label":"Blau","description":"ruhig"}]}]'
+M='[{"question":"Welche Früchte?","multi":true,"options":[{"label":"Apfel"},{"label":"Birne"},{"label":"Kirsche"}]}]'
+Z=$(jq -cn --argjson a "$E" --argjson b "$M" '$a + $b')
+# zeige PANE CLAIM ART [QUESTIONS]: the dialog opens in PANE, and the claim has what the hook notes
+zeige() {
+  local tool="" x=${4:-[]}
+  neustart "$1" -- dialog "sid-$2" "$3" "$x"; warte "[[ -f $FEED/${1#%}/bild ]]"
+  case $3 in frage) tool=AskUserQuestion ;; plan) tool=ExitPlanMode ;; esac
+  jq --arg t "$tool" --arg s "sid-$2" --argjson q "$x" '.sid = $s | .zustand = (if $t == "" then "arbeitet" else "fragt" end) | if $t == "" then del(.dialog) else .dialog = {tool: $t, sid: $s, fragen: $q, plan: "Plan A"} end' \
+    "$t/state/sitzungen/$2.json" >"$t/c" && mv "$t/c" "$t/state/sitzungen/$2.json"
+}
+ergebnis() { warte "[[ -s $FEED/${1#%}/antwort ]]"; cat "$FEED/${1#%}/antwort"; }
+unberuehrt() { [[ ! -e $FEED/${1#%}/tasten ]] || die "keys arrived (line ${BASH_LINENO[0]}): $(<"$FEED/${1#%}/tasten")"; }
+h() { im "$k" "bash \"\$ARBEIT_TOOL\" $1"; } # a command from HEAD
+nein() { h "$1"; [[ $rc == 2 ]] || die "not refused (line ${BASH_LINENO[0]}): $1: $out"; }
+# vino types in his own shell
+vino() { tmux send-keys -t "$shell" -l "clear; $1; echo ENDE"; tmux send-keys -t "$shell" Enter; [[ -z ${2:-} ]] || { warte 'tmux capture-pane -p -t "$shell" | gq "j/N"'; tmux send-keys -t "$shell" "$2" Enter; }; warte 'tmux capture-pane -p -t "$shell" | gq -x "ENDE"'; out=$(tmux capture-pane -p -t "$shell"); }
+
+frisch
+a head >/dev/null; k=$(claim HEAD pane); da "$k"
+a alpha >/dev/null; w=$(claim alpha pane); da "$w"
+a beta-repo >/dev/null; b=$(claim beta-repo pane); da "$b"
+mkdir -p "$S/sec/live/kunde"; a kunde >/dev/null; l=$(claim kunde pane); da "$l"
+shell=$(tmux new-session -d -P -F '#{pane_id}' -s shell -x 160 -y 40 "$BASH" --norc)
+
+# without authority: refused, logged, no key arrives; the same for every command
+zeige "$w" alpha frage "$E"
+nein 'antwort alpha 2'; [[ $out == *"keine Vollmacht"* ]] || die "$out"
+nein 'plan alpha ja'; nein 'stopp alpha'; nein 'zu alpha --ja'; nein 'zu alpha'; unberuehrt "$w"
+grep -q $'\tHEAD\tABGELEHNT antwort alpha: 2$' "$t/state/protokoll" || die "refusal not logged: $(cat "$t/state/protokoll")"
+# only vino gives it, in a terminal, with a time and his yes
+nein 'vollmacht alpha 2h'; nein 'vollmacht alle 2h'; nein 'vollmacht weg'
+rc=0; out=$(a vollmacht alpha 2h 2>&1 <<<j) || rc=$?; [[ $rc == 2 && $out == *Terminal* ]] || die "granted without a terminal: $out"
+for x in 'alpha' 'alpha 13h' 'alpha 0m' 'alpha 721m' 'alpha immer' 'kunde 1h' 'HEAD 1h' 'gibtsnicht 1h'; do vino "bash $tool vollmacht $x"; [[ ! -s $t/state/vollmacht ]] || die "granted: $x"; done
+vino "bash $tool vollmacht alpha 2h" n; [[ ! -s $t/state/vollmacht ]] || die "granted after n"
+vino "bash $tool vollmacht alpha 2h" j; [[ $(a vollmacht) == "alpha "*"noch 2 h" ]] || die "vollmacht: $(a vollmacht)"
+h vollmacht; [[ $rc == 0 && $out == alpha* ]] || die "HEAD cannot see it: $out"
+[[ $(stat -c %a "$t/state/vollmacht") == 600 ]] || die "mode"
+TMUX=x PICK='' a wahl >/dev/null 2>&1 || true; gq -E 'alpha +fragt .*\[Vollmacht 2 h\]' <"$LOG.fzf" || die "picker: $(cat "$LOG.fzf")"
+# the question in full, then the answer: work goes on, and the log has it
+printf '{"type":"user","message":{"content":"Bau"}}\n' >"$ARBEIT_PROJECTS/p/sid-alpha.jsonl"
+h 'lies alpha'; [[ $out == *"OFFENE FRAGE 1: Welche"*"  2. Blau: ruhig"* ]] || die "lies: $out"
+nein 'antwort alpha 3'; nein 'antwort alpha 1,2'; nein 'antwort alpha 1 2'; nein 'antwort alpha " "'; nein 'plan alpha ja'; unberuehrt "$w"
+h 'antwort alpha 2'; [[ $rc == 0 && $out == "Beantwortet: alpha" && $(ergebnis "$w") == 2 ]] || die "antwort: $out"
+grep -q $'\tHEAD\tantwort alpha: 2$' "$t/state/protokoll" || die "answer not logged"
+nein 'antwort alpha 2' # nothing open any more
+# own words, several at once, several questions
+zeige "$w" alpha frage "$E"; h 'antwort alpha "lieber 2 Grüntöne"'; [[ $(ergebnis "$w") == "[HEAD] lieber 2 Grüntöne" ]] || die "own words: $out"
+zeige "$w" alpha frage "$M"; nein 'antwort alpha Obst'; unberuehrt "$w"; h 'antwort alpha 1,3'; [[ $(ergebnis "$w") == 1,3 ]] || die "several: $out"
+zeige "$w" alpha frage "$Z"; h 'antwort alpha 1 2,3'; [[ $(ergebnis "$w") == "1 2,3" ]] || die "two questions: $out"
+# plans
+zeige "$w" alpha plan; nein 'antwort alpha 1'; unberuehrt "$w"; h 'plan alpha ja'; [[ $(ergebnis "$w") == "plan 2" ]] || die "plan ja: $out"
+zeige "$w" alpha plan; h 'plan alpha "Nimm Blau"'; [[ $(ergebnis "$w") == "plan: [HEAD] Nimm Blau" ]] || die "plan back: $out"
+# a permission prompt is no question, also when an old one is still noted
+zeige "$w" alpha rechte; for x in 'antwort alpha 1' 'plan alpha ja' 'stopp alpha' 'zu alpha --ja'; do nein "$x"; done; unberuehrt "$w"
+for x in frage:AskUserQuestion:'antwort alpha 1' plan:ExitPlanMode:'plan alpha ja'; do
+  jq --arg t "$(cut -d: -f2 <<<"$x")" --argjson q "$E" '.dialog = {tool: $t, sid: .sid, fragen: $q}' "$t/state/sitzungen/alpha.json" >"$t/c" && mv "$t/c" "$t/state/sitzungen/alpha.json"
+  nein "${x##*:}"; unberuehrt "$w"
+done
+# another question on the screen than the noted one: nothing typed
+zeige "$w" alpha frage "$E"; jq '.dialog.fragen[0].options |= reverse' "$t/state/sitzungen/alpha.json" >"$t/c" && mv "$t/c" "$t/state/sitzungen/alpha.json"
+nein 'antwort alpha 2'; unberuehrt "$w"; grep -q 'ABGEBROCHEN antwort alpha: 2' "$t/state/protokoll" || die "abort not logged"
+# only this session, only HEAD: not beta-repo, not from beta-repo, not with HEAD's name in the environment
+zeige "$b" beta-repo frage "$E"; nein 'antwort beta-repo 1'; unberuehrt "$b"
+neustart "$b" claude; zeige "$w" alpha frage "$E"
+for x in '' 'ARBEIT_NAME=HEAD ' "TMUX_PANE=$k "; do im "$b" "${x}bash \"\$ARBEIT_TOOL\" antwort alpha 1"; [[ $rc == 2 ]] || die "another session answers: $out"; done; unberuehrt "$w"
+# it belongs to the pane: a new name keeps it, a new session with the old name gets nothing
+tmux rename-session -t =alpha farbe; a liste >/dev/null; [[ $(a vollmacht) == farbe* ]] || die "rename: $(a vollmacht)"
+a alpha "x" >/dev/null; n=$(jq -r 'select(.name | startswith("alpha")) | .name' "$t"/state/sitzungen/*.json); [[ -n $n && $(a vollmacht) != *alpha* ]] || die "inherited: $(a vollmacht)"
+h 'antwort farbe 1'; [[ $(ergebnis "$w") == 1 ]] || die "after the rename: $out"
+# time over; too long in the file counts as nothing
+zeige "$w" farbe frage "$E"; cp "$t/state/vollmacht" "$t/v"
+awk -F'\t' -v OFS='\t' '{$4 = 1; print}' "$t/v" >"$t/state/vollmacht"; nein 'antwort farbe 1'
+awk -F'\t' -v OFS='\t' '{$4 = 9999999999; print}' "$t/v" >"$t/state/vollmacht"; nein 'antwort farbe 1'
+# a new tmux server counts panes from %0 again: the same pane number, another session
+awk -F'\t' -v OFS='\t' '{$3 = $3 - 1; print}' "$t/v" >"$t/state/vollmacht"; nein 'antwort farbe 1'
+# all: new sessions too, never sec/live, never a session that touched it; one taken out stays out; weg ends it
+vino "bash $tool vollmacht alle 30m" j; [[ $(a vollmacht) == "Für alle Sitzungen, auch neue: noch 30 min"*beta-repo* && $(a vollmacht) != *kunde* ]] || die "alle: $(a vollmacht)"
+zeige "$l" kunde frage "$E"; nein 'antwort kunde 1'; nein 'zu kunde --ja'; unberuehrt "$l"
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/h/src/sec/live/x"}}]}}' >"$ARBEIT_PROJECTS/p/sid-farbe.jsonl"
+nein 'antwort farbe 1'; rm "$ARBEIT_PROJECTS/p/sid-farbe.jsonl"
+vino "bash $tool vollmacht weg farbe"; nein 'antwort farbe 1'; [[ $(a vollmacht) == *beta-repo* ]] || die "weg took all"
+unberuehrt "$w"
+vino "bash $tool vollmacht farbe 1h" j; h 'antwort farbe 1'; [[ $(ergebnis "$w") == 1 ]] || die "given again: $out"
+# stopp: only while it works; the claim says wartet, sag can go on. A new task after fertig needs the authority too
+zeige "$w" farbe arbeit; h 'stopp farbe'; [[ $rc == 0 && $(ergebnis "$w") == ESC && $(claim farbe zustand) == wartet ]] || die "stopp: $out"
+tmux -u capture-pane -p -t "$w" | gq "Bau etwas" && die "the old prompt is left in the input line"
+nein 'stopp farbe'
+im "$b" true; setz beta-repo zustand fertig sid sid-beta; jq '.status = "idle" | .sessionId = "sid-beta"' "$ARBEIT_SESSIONS/$(tmux display -p -t "$b" '#{pane_pid}').json" >"$t/c" && cp "$t/c" "$ARBEIT_SESSIONS/$(tmux display -p -t "$b" '#{pane_pid}').json"
+h 'sag beta-repo "Noch etwas"'; [[ $out == "Getippt in beta-repo." ]] || die "sag after fertig: $out"
+vino "bash $tool vollmacht weg"; [[ $(a vollmacht) == "Keine Sitzung"* ]] || die "weg: $(a vollmacht)"
+h 'sag beta-repo "Noch etwas"'; [[ $out == *"nichts getippt"* ]] || die "sag after fertig without authority: $out"
+nein 'zu beta-repo --ja'
+vino "bash $tool vollmacht beta-repo 5m" j; h 'zu beta-repo --ja'; [[ $rc == 0 && ! -e $t/state/sitzungen/beta-repo.json ]] || die "zu --ja: $out"
+[[ $(a protokoll 3) == *"zu beta-repo"* && $(a protokoll) == *$'\tvino\tvollmacht beta-repo 5m'* ]] || die "protokoll: $(a protokoll)"
+
+# ── the state is what Claude says: no hook runs after "Yes", after Esc, or at the trust question ──
+zustand() { a liste | awk -v n="$1" '$1 == n {print $2}'; }
+zeige "$w" farbe arbeit; setz farbe zustand fragt; [[ $(zustand farbe) == arbeitet ]] || die "after Yes: $(a liste)"
+zeige "$w" farbe rechte; setz farbe zustand arbeitet; [[ $(zustand farbe) == fragt ]] || die "open prompt: $(a liste)"
+tmux send-keys -t "$w" 1; ergebnis "$w" >/dev/null; [[ $(zustand farbe) == wartet ]] || die "idle: $(a liste)"
+setz farbe zustand fertig; [[ $(zustand farbe) == fertig ]] || die "fertig stays: $(a liste)"
+setz farbe zustand arbeitet start 5; tmux respawn-pane -k -t "$w" "echo ' Trust this folder?'; exec sleep 300"
+warte '[[ $(zustand farbe) == fragt ]]' # started again: the claim still has the sid from before
+
+echo "part 4 passed"
+exit 0
+fi
 
 if [[ $teil == 2 ]]; then
 # start_with_arbeit: the name stays through the first prompt, Claude already has it as its title
