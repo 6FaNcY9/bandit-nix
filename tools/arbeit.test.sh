@@ -540,6 +540,7 @@ cat >"$t/bin/dialog" <<'FAKE'
 # dialog SID frage JSON | plan | rechte | arbeit
 sid=$1 art=$2 q=${3:-[]} d=$FEED/${TMUX_PANE#%}
 mkdir -p "$d"; rm -f "$d"/*
+clear() { printf '\033[H\033[2J'; } # the Nix sandbox has no clear
 ps=$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$$/stat")
 melde() { jq -n --argjson pid $$ --arg ps "$ps" --arg cwd "$PWD" --arg sid "$sid" --arg st "$1" '{pid: $pid, procStart: $ps, sessionId: $sid, cwd: $cwd, kind: "interactive", entrypoint: "cli", status: $st, statusUpdatedAt: (now * 1000 | floor)}' >"$ARBEIT_SESSIONS/$$.tmp"; mv "$ARBEIT_SESSIONS/$$.tmp" "$ARBEIT_SESSIONS/$$.json"; }
 ende() { # stopped at once, Claude puts the prompt back into its input line
@@ -617,7 +618,7 @@ nr=0
 vino() {
   nr=$((nr + 1))
   tmux send-keys -R -t "$shell"
-  tmux send-keys -t "$shell" -l "clear; $1; echo EN''DE$nr"
+  tmux send-keys -t "$shell" -l "$1; echo EN''DE$nr"
   tmux send-keys -t "$shell" Enter
   if [[ -n ${2:-} ]]; then
     warte 'tmux capture-pane -p -t "$shell" | gq "j/N"'
