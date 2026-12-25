@@ -1142,7 +1142,7 @@ innen() {
       sed "1s|.*|#!$BASH|" /arbeit >~/.local/bin/arbeit # whole, with the picker
       tmux -f /tmux.conf start-server \; set -g exit-empty off
       while read -r a b; do tmux set -g "@$a" "$b"; done < <(jq -r '.farben | "akzent \(.akzent)", "flaeche \(.flaeche)", "leise \(.leise)",
-        "achtung \(.achtung)", "sitzung \(.flaechen[0])", "fenster \(.flaechen[1])", "teilen \(.flaechen[2])"' /konfig.json) # as tools.nix does
+        "achtung \(.achtung)", "sitzung \(.flaechen[0])", "fenster \(.flaechen[1])", "gut \(.flaechen[1])", "teilen \(.flaechen[2])"' /konfig.json) # as tools.nix does
       tmux set -g status off # the laptop's own line is not in this file
       echte HEAD wartet && echte laden/kasse arbeitet && echte wiki fragt && echte garten fertig && echte rezepte wartet
       lua 'hl.dsp.focus({ workspace = "8" })'

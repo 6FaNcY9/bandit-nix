@@ -117,7 +117,16 @@ tmux -L aussen capture-pane -p | grep -E 'HEAD|Andere|wartet' && { echo "FAIL: a
 druecke x; sieht "schließen? (j/n)"; druecke n; sleep 0.3; innen has-session -t =drei
 druecke M-x; sieht "Sitzung drei schließen? (j/n)"; druecke j; weg drei "eins zwei" "$(innen list-clients -F '#{client_session}')"
 zu
-auf "$t/mit" 45; druecke M-m; sieht "Nach oben blättern (q beendet) (b)"; sieht "│ SITZUNG"; druecke Escape; druecke M-x; sieht "Sitzung drei schließen?"; druecke j; weg drei "eins zwei" zwei; zu
+auf "$t/mit" 45; druecke M-m; sieht "Nach oben blättern (q beendet) (b)"; sieht "│ SITZUNG"; sieht "auf dich wartet   (n)"; sieht "Diese Sitzung schließen        (x)"; druecke Escape; druecke M-x; sieht "Sitzung drei schließen?"; druecke j; weg drei "eins zwei" zwei; zu
+
+# tmux counts the bytes of a name with its styles and marks what it cuts with ">": none, on a phone and where the colours begin
+for b in 45 69 70; do
+  auf "$t/mit" "$b"
+  for f in sitzung fenster teilen achtung; do innen set -g "@$f" '#abcdef'; done
+  druecke M-m; sieht SITZUNG
+  tmux -L aussen capture-pane -p | grep -E '> +\(|>[│ ]*$' && { echo "FAIL: a cut name at $b columns"; exit 1; }
+  zu
+done
 
 # the colours come from the options, so a palette changes them at once: the accent for frame and marked row, each group its own for
 # heading and keys, attention for what closes something, and the names in the text colour

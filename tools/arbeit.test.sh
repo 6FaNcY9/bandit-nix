@@ -428,7 +428,7 @@ setz my.proj von alpha
 TMUX=x PICK='' a wahl >/dev/null || true
 [[ $(cut -f2 "$LOG.fzf" | awk '{match($0, /^ */); print RLENGTH $1}' | paste -sd' ') == "0HEAD 2plain 2alpha 4my.proj 0beta-repo" ]] || die "rank: $(cat "$LOG.fzf")"
 # the colours of the bar, from the options of tmux: attention, work, quiet
-printf '#!%s\ncase "$*" in *@achtung) echo "#010203" ;; *@sitzung) echo green ;; *@leise) echo "#0a0b0c" ;; *) exec bash "%s" "$@" ;; esac\n' "$BASH" "$t/bin/tmux-attrappe" >"$t/x"
+printf '#!%s\ncase "$*" in *@achtung) echo "#010203" ;; *@gut) echo green ;; *@leise) echo "#0a0b0c" ;; *) exec bash "%s" "$@" ;; esac\n' "$BASH" "$t/bin/tmux-attrappe" >"$t/x"
 mv "$t/bin/tmux" "$t/bin/tmux-attrappe"; mv "$t/x" "$t/bin/tmux"; chmod +x "$t/bin/tmux"
 farbig=$(TMUX=x a _auswahl 100 | tr '\033' '~')
 gq -E 'plain +~\[38;2;1;2;3m\? fragt +~\[0m ~\[38;2;10;11;12mjetzt' <<<"$farbig" && gq -E '~\[32m● arbeitet' <<<"$farbig" || die "colours: $farbig"

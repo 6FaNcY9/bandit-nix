@@ -1430,10 +1430,10 @@ ansi() { # ansi OPTION DEFAULT: the colour in this tmux option (tmux.conf) as th
   printf '%s' "$2"
 }
 # baum COLUMNS: zeilen → name<TAB>line, short in a narrow terminal. Signs and colours are those of the bar (leiste/logik.js):
-# ? asks and ▲ waits in the colour of attention, ● works, ○ rests; project and time are quiet. HEAD first, below each session the
+# ? asks and ▲ waits in the colour of attention, ● works in green, ○ rests; project and time are quiet. HEAD first, below each session the
 # ones it started, then the owner's own
 baum() {
-  awk -F'\t' -v b="$(($1 < 70 ? 16 : 32))" -v achtung="$(ansi @achtung 33)" -v tut="$(ansi @sitzung 35)" -v leise="$(ansi @leise 2)" '
+  awk -F'\t' -v b="$(($1 < 70 ? 16 : 32))" -v achtung="$(ansi @achtung 33)" -v gut="$(ansi @gut 32)" -v leise="$(ansi @leise 2)" '
     function in_farbe(f, s) {return s == "" ? "" : "\033[" f "m" s "\033[0m"}
     function zeig(n, tiefe,   i, t, p, f, s) {
       if (n in fertig) return
@@ -1442,7 +1442,7 @@ baum() {
       if (b < 32 && length(t) > b) t = substr(t, 1, b - 1) "…"
       p = index(t, "/")
       f = leise; s = "○"
-      if (z[n] ~ /^arbeitet/) {f = tut; s = "●"}
+      if (z[n] ~ /^arbeitet/) {f = gut; s = "●"}
       else if (z[n] ~ /^fragt/) {f = achtung; s = "?"}
       else if (z[n] ~ /^wartet/ && n != "HEAD") {f = achtung; s = "▲"}
       printf "%s\t%s%s%" (length(t) < b ? b - length(t) : 0) "s %s %s %s%s\n", n, in_farbe(leise, substr(t, 1, p)), substr(t, p + 1), "",

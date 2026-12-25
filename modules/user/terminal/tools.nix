@@ -46,6 +46,7 @@ in {
           set -g @fenster "${config.look.text.base0B}"
           set -g @teilen "${config.look.text.base0C}"
           set -g @achtung "${config.look.text.base0A}"
+          set -g @gut "${config.look.text.base0B}"
           set -g @leise "${config.look.text.base04}"
           # Left: session name, then the branch of the pane's folder. Right: what the arbeit sessions do, key hints
           # (a terminal has no hover tips), time. tmux cuts off the START of the right side when a line is full, which

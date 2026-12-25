@@ -143,7 +143,8 @@ PanelWindow { // qmllint disable uncreatable-type
             y: punkt.mitte - height / 2
             visible: art !== ""
             art: punkt.daten.punkt
-            farbe: punkt.daten.fehler ? Konfig.fehler : art === "punkt" ? punkt.farbe : art === "dreieck" || art === "frage" ? Konfig.achtung : Konfig.leise
+            farbe: punkt.daten.fehler ? Konfig.fehler : art === "punkt" ? (punkt.doppelt ? Konfig.flaechen[1] : punkt.farbe) : // a session that works is green, the accent is for the focus
+                art === "dreieck" || art === "frage" ? Konfig.achtung : Konfig.leise
         }
         Schrift {
             id: bezeichnung
