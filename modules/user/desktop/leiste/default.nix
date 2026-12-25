@@ -143,6 +143,11 @@ in {
         '';
       };
 
+      # "Nicht stören" of a mako that still runs goes over to the bar; afterwards the bar answers here and knows no modes
+      home.activation.ruheVonMako = lib.mkIf (config.desktop.meldungen == "leiste") (lib.hm.dag.entryBetween ["reloadSystemd"] ["writeBoundary"] ''
+        if ${pkgs.coreutils}/bin/timeout 2 ${pkgs.mako}/bin/makoctl mode 2>/dev/null | ${pkgs.gnugrep}/bin/grep -x dnd >/dev/null; then run ${ruhe} an; fi
+      '');
+
       systemd.user.services.leiste = {
         Unit = {
           Description = "Desktop bar (Quickshell)";
