@@ -19,7 +19,7 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: Konfig.meldungen && Meldungen.sichtbar
+        active: Konfig.meldungen && Meldungen.zeigen
 
         MeldungsFenster {}
     }

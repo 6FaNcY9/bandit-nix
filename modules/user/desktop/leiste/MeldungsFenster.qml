@@ -13,6 +13,7 @@ PanelWindow { // qmllint disable uncreatable-type
     readonly property var daten: Meldungen.fenster
     readonly property string ids: daten.zeilen.map(m => m.id).join(" ")
     onIdsChanged: ruhig.restart()
+    onClosed: Meldungen.umziehen()
 
     screen: Meldungen.schirm
     WlrLayershell.namespace: "leiste-meldungen"

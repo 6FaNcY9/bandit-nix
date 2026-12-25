@@ -126,7 +126,29 @@ Singleton {
     // The screen the owner looks at when the first popup comes; it stays there until all are gone.
     property ShellScreen schirm: null
     readonly property bool sichtbar: fenster.zeilen.length > 0
-    onSichtbarChanged: if (sichtbar) schirm = Daten.schirmJetzt()
+    onSichtbarChanged: if (sichtbar) schirm = Daten.schirmJetzt() ?? null
+    readonly property bool zeigen: sichtbar && bereit && schirm !== null
+    property bool bereit: true
+    // Quickshell never shows a window again that lost its screen, so a new one is made, on a screen that is there.
+    function umziehen(): void {
+        umzug.start();
+    }
+    Timer { // not within the signal of the window that goes
+        id: umzug
+        interval: 200
+        onTriggered: {
+            meldungen.bereit = false;
+            meldungen.schirm = Daten.schirmJetzt() ?? null;
+            meldungen.bereit = true;
+        }
+    }
+    Connections {
+        target: Quickshell
+        function onScreensChanged(): void {
+            if (meldungen.sichtbar && !Quickshell.screens.includes(meldungen.schirm))
+                meldungen.umziehen();
+        }
+    }
 
     // qmllint disable unresolved-type
     GlobalShortcut { // Super+` (hyprland/bindings.nix)
