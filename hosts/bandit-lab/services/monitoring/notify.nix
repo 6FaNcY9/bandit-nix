@@ -17,19 +17,19 @@
     after = ["ntfy-seed.service"];
     wants = ["ntfy-seed.service"];
   };
+  labPush = pkgs.callPackage ../ntfy/lab-push.nix {};
   passwordFile = config.sops.secrets."grafana-admin-password".path;
 
   # Notify on newly firing and on resolved alerts. State: "fingerprint<TAB>name" per firing alert.
   grafanaNotify = pkgs.writeShellApplication {
     name = "grafana-ntfy";
-    runtimeInputs = [pkgs.curl pkgs.jq pkgs.coreutils pkgs.gnugrep];
+    runtimeInputs = [labPush pkgs.curl pkgs.jq pkgs.coreutils pkgs.gnugrep];
     text = ''
       state=$STATE_DIRECTORY/firing
       down=$STATE_DIRECTORY/grafana-down
       touch "$state"
       send() { # title priority body
-        curl -fsS -m 20 -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: $1" -H "Priority: $2" \
-          -d "$3" "$NTFY_URL/$NTFY_TOPIC" >/dev/null
+        lab-push -m 20 -H "Title: $1" -H "Priority: $2" -d "$3" >/dev/null
       }
       auth() { printf 'user = "admin:%s"\n' "$(cat ${passwordFile})"; }
       if ! alerts=$(curl -fsS -m 20 -K <(auth) \
@@ -66,8 +66,8 @@
     # a restart loop fails the unit every few seconds: one push per unit per 10 minutes
     stamp=/run/notify-failure-$1
     [ -n "$(${pkgs.findutils}/bin/find "$stamp" -mmin -10 2>/dev/null)" ] && exit 0
-    ${pkgs.curl}/bin/curl -fsS -m 20 -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: Unit failed: $1" -H "Priority: high" \
-      -d "$(${pkgs.systemd}/bin/systemctl status --no-pager -n 5 "$1" 2>&1 | head -c 1500)" "$NTFY_URL/$NTFY_TOPIC" &&
+    ${labPush}/bin/lab-push -m 20 -H "Title: Unit failed: $1" -H "Priority: high" \
+      -d "$(${pkgs.systemd}/bin/systemctl status --no-pager -n 5 "$1" 2>&1 | head -c 1500)" &&
       touch "$stamp"
   '';
   criticalUnits =

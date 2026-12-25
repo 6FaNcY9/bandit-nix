@@ -7,7 +7,7 @@ pkgs.runCommand "guest-report-test" {
   cat > bin/curl <<'STUB'
   #!${pkgs.runtimeShell}
   n=$(ls posts-* 2>/dev/null | wc -l)
-  { printf '%s\n' "$@"; echo ---; case " $* " in *" @- "*) cat ;; esac; } > "posts-$n"
+  { printf '%s\n' "$@"; for a; do case $a in @/dev/fd/*) cat "''${a#@}" ;; esac; done; echo ---; case " $* " in *" @- "*) cat ;; esac; } > "posts-$n"
   exit "''${CURL_EXIT:-0}"
   STUB
   chmod +x bin/curl

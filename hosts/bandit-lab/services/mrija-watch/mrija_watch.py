@@ -487,22 +487,21 @@ def run_dig(name: str) -> dict:
 
 def post_ntfy(url, topic, token, title, body, priority="default") -> bool:
     """POST one ntfy message. The body is an argument, never real content."""
-    curl = os.environ.get("CURL", "curl")
     cmd = [
-        curl,
-        "-fsS",
-        "-H",
-        f"Authorization: Bearer {token}",
+        os.environ.get("LAB_PUSH", "lab-push"),
+        "-m",
+        "30",
         "-H",
         f"Title: {title}",
         "-H",
         f"Priority: {priority}",
         "--data-raw",
         body,
-        f"{url}/{topic}",
     ]
+    # lab-push (services/ntfy) reads the target and the token from the environment.
+    env = {**os.environ, "NTFY_URL": url, "NTFY_TOPIC": topic, "NTFY_TOKEN": token}
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, env=env)
     except (subprocess.TimeoutExpired, OSError):
         return False
     return r.returncode == 0

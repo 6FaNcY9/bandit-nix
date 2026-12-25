@@ -11,7 +11,7 @@ pkgs.runCommand "werbung-watch-test" {
     printf '{"approximate_member_count":%s}\n' "$MEMBERS"; exit 0 ;;
   esac
   n=$(find . -maxdepth 1 -name 'posts-*' | wc -l)
-  printf '%s\n' "$@" > "posts-$n"
+  { printf '%s\n' "$@"; for a; do case $a in @/dev/fd/*) cat "''${a#@}" ;; esac; done; } > "posts-$n"
   exit "''${CURL_EXIT:-0}"
   STUB
   chmod +x bin/curl
@@ -23,6 +23,7 @@ pkgs.runCommand "werbung-watch-test" {
   test "$(posts)" = 1
   grep -qx 'Title: Disboard: Zeit fuer /bump' posts-0
   grep -qx 'Authorization: Bearer t' posts-0
+  grep -qx '@/dev/fd/[0-9]*' posts-0 # the header is a pipe, not an argument
   MEMBERS=8 werbung-watch bump
   test "$(posts)" = 1
 

@@ -1,7 +1,7 @@
 {
   writeShellApplication,
+  callPackage,
   jq,
-  curl,
   coreutils,
   openssh,
   tailscale,
@@ -9,7 +9,7 @@
 }:
 writeShellApplication {
   name = "angie-watch";
-  runtimeInputs = [jq curl coreutils openssh tailscale gnugrep];
+  runtimeInputs = [jq coreutils openssh tailscale gnugrep (callPackage ../ntfy/lab-push.nix {})];
   text =
     ''
       CHECK_SCRIPT=''${CHECK_SCRIPT:-${./check-mac.sh}}

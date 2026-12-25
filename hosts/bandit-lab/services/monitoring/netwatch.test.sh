@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Laptop test for netwatch.sh: feed `ip -j neigh` fixtures through it with `ip`
-# and `curl` shimmed on PATH, and check the bootstrap/new-device/ignore logic.
+# and `lab-push` shimmed on PATH, and check the bootstrap/new-device/ignore logic.
 #   nix shell nixpkgs#jq -c sh netwatch.test.sh   (jq must be on PATH)
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,8 +13,8 @@ cat >"$t/bin/ip" <<'EOF'
 #!/bin/sh
 cat "$IP_FIXTURE"
 EOF
-# curl shim: record each call (args + -d body) to one calls/call-N file; always succeed.
-cat >"$t/bin/curl" <<'EOF'
+# lab-push shim: record each call (args + -d body) to one calls/call-N file; always succeed.
+cat >"$t/bin/lab-push" <<'EOF'
 #!/bin/sh
 n=$(ls "$CALLS_DIR" | wc -l)
 body=""
@@ -26,11 +26,10 @@ done
 { printf '%s\n' "$@"; echo ---; printf '%s\n' "$body"; } >"$CALLS_DIR/call-$n"
 exit 0
 EOF
-chmod +x "$t/bin/ip" "$t/bin/curl"
+chmod +x "$t/bin/ip" "$t/bin/lab-push"
 
 export PATH="$t/bin:$PATH"
 export STATE_DIRECTORY="$t/state" CALLS_DIR="$t/calls"
-export NTFY_URL=http://127.0.0.1:2586 NTFY_TOPIC=mcbots NTFY_TOKEN=test-token
 
 fail() {
   echo "FAIL: $*" >&2

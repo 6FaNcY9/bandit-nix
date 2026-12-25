@@ -1,7 +1,7 @@
 # New-device watcher: page ntfy once for a MAC on the home LAN uplink that was
 # never seen before. $STATE_DIRECTORY/known-macs grows monotonically; the first
 # run bootstraps it silently so the whole LAN does not alarm at once.
-# ip/jq/curl come from PATH (netwatch.nix pins them; the test shims ip and curl).
+# ip/jq/lab-push come from PATH (netwatch.nix pins them; the test shims ip and lab-push).
 set -euo pipefail
 
 iface=${NETWATCH_IFACE:-enp44s0}
@@ -23,8 +23,7 @@ printf '%s\n' "$current" | while read -r mac dst; do
   [ -n "$mac" ] || continue
   grep -qxF "$mac" "$state" && continue
   # Record only on a successful send, so a failed push is retried next run.
-  if curl -fsS -m 20 -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: Neues Gerät" \
-    -d "Neues Gerät im Heimnetz: $mac $dst" "$NTFY_URL/$NTFY_TOPIC" >/dev/null; then
+  if lab-push -m 20 -H "Title: Neues Gerät" -d "Neues Gerät im Heimnetz: $mac $dst" >/dev/null; then
     echo "$mac" >>"$state"
   fi
 done

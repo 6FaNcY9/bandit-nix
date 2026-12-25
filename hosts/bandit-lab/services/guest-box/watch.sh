@@ -1,14 +1,10 @@
 # Stdin filter: `jerry-watch ssh|restic|oom` posts one ntfy message per matching line.
-# CURL overrides the binary so tests can inject a stub.
-NTFY_URL=${NTFY_URL:-http://127.0.0.1:2586}
-NTFY_TOPIC=${NTFY_TOPIC:-mcbots}
 DEBOUNCE_SECONDS=${DEBOUNCE_SECONDS:-600}
 mode=${1:?usage: jerry-watch ssh|restic|oom}
 last_sent=0
 
 post() {
-  "${CURL:-curl}" -fsS --max-time 10 -H "Authorization: Bearer ${NTFY_TOKEN:-}" -H "Title: $1" \
-    --data-raw "$2" "$NTFY_URL/$NTFY_TOPIC" || echo "ntfy post failed" >&2
+  lab-push --max-time 10 -H "Title: $1" --data-raw "$2" || echo "ntfy post failed" >&2
 }
 
 # At most one post per DEBOUNCE_SECONDS: a burst of lines is one event.

@@ -65,7 +65,7 @@
 
   root = pkgs.writeShellApplication {
     name = "aiia-deploy-root";
-    runtimeInputs = [podman pkgs.skopeo pkgs.coreutils pkgs.findutils pkgs.util-linux pkgs.curl pkgs.systemd];
+    runtimeInputs = [podman pkgs.skopeo pkgs.coreutils pkgs.findutils pkgs.util-linux pkgs.curl pkgs.systemd (pkgs.callPackage ../ntfy/lab-push.nix {})];
     text = builtins.readFile ./deploy-root.sh;
   };
 

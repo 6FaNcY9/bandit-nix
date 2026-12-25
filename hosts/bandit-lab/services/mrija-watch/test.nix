@@ -58,6 +58,7 @@ in
     RSYNC_MANIFEST=$PWD/manifest1 mrija-watch collect   # baseline
     rm -f posts-*
     RSYNC_MANIFEST=$PWD/manifest2 mrija-watch collect   # planted file
+    grep -rqx '@/dev/fd/[0-9]*' posts-* || { echo "A: the header is not a pipe"; exit 1; }
     grep -rq 'mu-plugins/evil/index.php' posts-* || { echo "A: no mu-plugins post"; exit 1; }
     grep -rlq 'Priority: high' posts-* || { echo "A: not high priority"; exit 1; }
     grep -rl 'Title: Mrija:' posts-* >/dev/null || { echo "A: no Mrija title"; exit 1; }

@@ -19,7 +19,7 @@ pkgs.runCommand "angie-watch-test" {
   cat > bin/curl <<'STUB'
   #!${pkgs.runtimeShell}
   n=$(find . -maxdepth 1 -name 'posts-*' | wc -l)
-  printf '%s\n' "$@" > "posts-$n"
+  { printf '%s\n' "$@"; for a; do case $a in @/dev/fd/*) cat "''${a#@}" ;; esac; done; } > "posts-$n"
   STUB
   chmod +x bin/*
   printf 'echo "PROBLEM Firewall ist aus"\necho "CHECK fertig"\n' > bad.sh

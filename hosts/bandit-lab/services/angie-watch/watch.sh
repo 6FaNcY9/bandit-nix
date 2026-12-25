@@ -4,8 +4,6 @@
 #   2. runs the read-only health check ($CHECK_SCRIPT) on the Mac,
 # and sends ntfy only when a task ran or the check found a PROBLEM.
 # A Mac that stays online is re-checked once every RECHECK_SECONDS.
-NTFY_URL=${NTFY_URL:-http://127.0.0.1:2586}
-NTFY_TOPIC=${NTFY_TOPIC:-mcbots}
 STATE_DIR=${STATE_DIR:-/var/lib/angie-watch}
 MAC_HOST=${MAC_HOST:-angie-mac}
 MAC_USER=${MAC_USER:-andjin00}
@@ -16,8 +14,7 @@ DONE="$STATE_DIR/erledigt"
 FAILED="$STATE_DIR/fehlgeschlagen"
 
 send() {
-  "${CURL:-curl}" -fsS -H "Authorization: Bearer ${NTFY_TOKEN:-}" -H "Title: $1" \
-    --data-raw "$2" "$NTFY_URL/$NTFY_TOPIC" >/dev/null || echo "angie-watch: ntfy POST failed" >&2
+  lab-push -H "Title: $1" --data-raw "$2" >/dev/null || echo "angie-watch: ntfy POST failed" >&2
 }
 
 mkdir -p "$TASKS" "$DONE" "$FAILED"

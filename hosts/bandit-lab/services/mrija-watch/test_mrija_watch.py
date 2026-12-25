@@ -276,10 +276,26 @@ def test_rsync_failure_keeps_state(tmp_path, monkeypatch):
 
 
 def test_post_ntfy_failure_returns_false(tmp_path, monkeypatch):
-    curl = tmp_path / "curl"
-    _stub(curl, "exit 7\n")
-    monkeypatch.setenv("CURL", str(curl))
+    monkeypatch.setenv("LAB_PUSH", _stub(tmp_path / "lab-push", "exit 7\n"))
     assert mw.post_ntfy("http://127.0.0.1", "mrija", "t", "Mrija: x", "Mrija: y") is False
+
+
+def test_post_ntfy_calls_lab_push(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    body = f"""printf '%s\\n' "$@" "env $NTFY_URL $NTFY_TOPIC $NTFY_TOKEN" >{out}\n"""
+    monkeypatch.setenv("LAB_PUSH", _stub(tmp_path / "lab-push", body))
+    assert mw.post_ntfy("http://127.0.0.1", "mrija", "t", "Mrija: x", "Mrija: y", priority="high")
+    assert out.read_text().splitlines() == [
+        "-m",
+        "30",
+        "-H",
+        "Title: Mrija: x",
+        "-H",
+        "Priority: high",
+        "--data-raw",
+        "Mrija: y",
+        "env http://127.0.0.1 mrija t",
+    ]
 
 
 def test_missing_or_stale_maildir_is_an_error(tmp_path, monkeypatch):

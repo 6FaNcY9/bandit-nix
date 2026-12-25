@@ -5,7 +5,7 @@
 {pkgs, ...}: let
   netwatch = pkgs.writeShellApplication {
     name = "lab-netwatch";
-    runtimeInputs = [pkgs.iproute2 pkgs.jq pkgs.curl pkgs.coreutils pkgs.gnugrep pkgs.gawk];
+    runtimeInputs = [pkgs.iproute2 pkgs.jq (pkgs.callPackage ../ntfy/lab-push.nix {}) pkgs.coreutils pkgs.gnugrep pkgs.gawk];
     text = builtins.readFile ./netwatch.sh;
   };
 in {

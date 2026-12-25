@@ -1,5 +1,3 @@
-NTFY_URL=${NTFY_URL:-http://127.0.0.1:2586}
-NTFY_TOPIC=${NTFY_TOPIC:-mcbots}
 STATE_FILE=${STATE_FILE:-/var/lib/jerry-report/cursor}
 
 if [ -n "${JERRY_JOURNAL_FILE:-}" ]; then
@@ -33,9 +31,7 @@ body=$(printf '%s\n' "$rows" |
   LC_ALL=C sort -t$'\t' -k1,1nr -k2,2 | awk -F'\t' '{printf "%dx %s (%d failed)\n", $1, $2, $3}')
 total=$(printf '%s\n' "$rows" | wc -l)
 
-# CURL overrides the binary so tests can inject a stub.
-if printf '%s\n' "$body" | "${CURL:-curl}" -fsS -m 20 -H "Authorization: Bearer ${NTFY_TOKEN:-}" \
-  -H "Title: Jerry box: $total processes" --data-binary @- "$NTFY_URL/$NTFY_TOPIC"; then
+if printf '%s\n' "$body" | lab-push -m 20 -H "Title: Jerry box: $total processes" --data-binary @-; then
   mkdir -p "$(dirname "$STATE_FILE")"
   printf '%s\n' "$cursor" >"$STATE_FILE"
 else

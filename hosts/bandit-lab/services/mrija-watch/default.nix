@@ -90,12 +90,10 @@ in {
           User = username;
           EnvironmentFile = ntfyEnv;
           ExecStart = pkgs.writeShellScript "mrija-watch-crash" ''
-            ${pkgs.curl}/bin/curl -fsS \
-              -H "Authorization: Bearer ''${NTFY_TOKEN:-}" \
+            ${pkgs.callPackage ../ntfy/lab-push.nix {}}/bin/lab-push \
               -H "Title: Mrija: watcher crashed" \
               -H "Priority: high" \
-              --data-raw "Mrija: watcher crashed, bitte Logs prüfen" \
-              "''${NTFY_URL}/''${NTFY_TOPIC}" || echo "mrija-watch-crash: ntfy notification failed" >&2
+              --data-raw "Mrija: watcher crashed, bitte Logs prüfen" || echo "mrija-watch-crash: ntfy notification failed" >&2
           '';
         };
     };

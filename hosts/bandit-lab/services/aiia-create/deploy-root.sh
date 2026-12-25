@@ -24,7 +24,7 @@ sha="" old_api="" old_web="" old_prev_api="" old_prev_web="" new_api="" new_web=
 
 notify() { # title, body: one push to vino's phone (same ntfy topic as the lab alerts)
   [ -n "${NTFY_TOKEN:-}" ] || return 0
-  curl -fsS -m 10 -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: $1" -d "$2" "$NTFY_URL/$NTFY_TOPIC" >/dev/null || true
+  lab-push -m 10 -H "Title: $1" -d "$2" >/dev/null || true
 }
 
 id_of() { podman image inspect --format '{{.Id}}' "$1" 2>/dev/null || true; }
