@@ -55,11 +55,11 @@ fenster[4] = { address = "d", floating = true }
 vorn = fenster[2]
 dofile(arg[1])
 kacheln.wieder()
-pruefe("ohne Datei: Standard", datei() == '{"standard":"auto","flaechen":{}}\n')
+pruefe("ohne Datei: Standard", datei() == '{"standard":"auto","flaechen":{},"davor":{}}\n')
 
 kacheln.setze("mitte")
 pruefe("mitte ist master in der Mitte", hat("regel 1 master center"))
-pruefe("die Wahl steht in der Datei", datei() == '{"standard":"auto","flaechen":{"1":"mitte"}}\n')
+pruefe("die Wahl steht in der Datei", datei() == '{"standard":"auto","flaechen":{"1":"mitte"},"davor":{}}\n')
 kacheln.breiter(0.05)
 pruefe("breiter bei master", hat("layout mfact +0.05"))
 
@@ -95,6 +95,17 @@ kacheln.allein(true)
 kacheln.allein(false)
 pruefe("allein an und aus", hat("regel an true") and hat("regel an false"))
 
+log = {}
+kacheln.setze("mitte")
+kacheln.cockpit("1", true)
+kacheln.cockpit("1", true)
+pruefe("Cockpit: Hauptfenster, auch in der Datei für die Leiste", kacheln.jetzt() == "haupt" and datei():find('"1":"haupt"', 1, true))
+dofile(arg[1]) -- a config reload in between
+kacheln.wieder()
+kacheln.cockpit("1", false)
+pruefe("Cockpit aus: die Anordnung von vorher", kacheln.jetzt() == "mitte" and log[#log] == "regel 1 master center")
+kacheln.cockpit("1", false)
+pruefe("noch einmal aus: die Wahl bleibt", kacheln.jetzt() == "mitte")
 vorn, log = nil, {}
 kacheln.setze("auto")
 kacheln.nach_vorn()

@@ -192,6 +192,10 @@ for x in src/sec/live/a pentest pentest/b; do
   repo "$t/heim/$x" geheim
   ist "$(DORT=$t/heim/$x TITEL=laden/kasse arbeit | jq -c .git)" null
 done
+repo "$t/heim/src/sec" labor
+echo geheim >"$t/heim/src/sec/live/notiz"; echo b >"$t/heim/src/sec/b"
+g "$t/heim/src/sec" add -f live/notiz # also what is tracked there
+ist "$(DORT=$t/heim/src/sec TITEL=laden/kasse arbeit | jq -c '[.git.zweig, .git.geaendert]')" '["labor",1]'
 ln -s "$t/heim/pentest/b" "$t/heim/src/link"
 ist "$(DORT=$t/heim/src/link TITEL=laden/kasse arbeit | jq -c .git)" null
 mv "$t/heim/pentest" "$t/heim/anderswo"; ln -s "$t/heim/anderswo" "$t/heim/pentest"
@@ -199,6 +203,7 @@ ist "$(DORT=$t/heim/anderswo/b TITEL=laden/kasse arbeit | jq -c .git)" null
 repo "$t/heim/pentestlab" frei
 ist "$(DORT=$t/heim/pentestlab TITEL=laden/kasse arbeit | jq -r .git.zweig)" frei
 ist "$(KLASSE=firefox arbeit)" '{"git":null,"ports":[],"bau":null}'
+ist "$(KLASSE=firefox PROZESSE='15 pts/5 7 nix nix flake check' arbeit | jq .bau)" 7
 P=$'10 pts/1 50 python3 python3 -m x\n11 pts/2 9 nc nc -l\n12 ? 900 kdeconnectd kdeconnectd\n13 pts/3 80 claude claude\n14 pts/4 7 node node dev'
 P+=$'\n15 pts/5 125 nix nix build .#x\n16 pts/5 600 nix nix-shell -p x\n17 ? 30 make make -j4'
 S=$'tcp LISTEN 0 5 127.0.0.1:3000 *:* users:(("node",pid=14,fd=3))\ntcp LISTEN 0 5 *:8000 *:* users:(("python3",pid=10,fd=3))'

@@ -27,8 +27,15 @@ live=$(realpath -m -- "$HOME/src/sec/live") pentest=$(realpath -m -- "$HOME/pent
 case $dir/ in
 // | "$live/"* | "$pentest/"*) ;;
 *)
+  # a repository around such a folder: without that part
+  oben=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || oben=""
+  ohne=()
+  for x in "$live" "$pentest"; do
+    if [[ -n $oben && $x == "$oben"/* ]]; then ohne+=(":(top,exclude,literal)${x#"$oben"/}"); fi
+  done
+  ((${#ohne[@]} == 0)) || ohne=(-- :/ "${ohne[@]}")
   # no lock and no file system monitor: this only looks
-  if stand=$(timeout 3 git --no-optional-locks -c core.fsmonitor=false -C "$dir" status --porcelain=v2 --branch 2>/dev/null); then
+  if stand=$(timeout 3 git --no-optional-locks -c core.fsmonitor=false -C "$dir" status --porcelain=v2 --branch "${ohne[@]}" 2>/dev/null); then
     git=$(awk -v OFS='\t' '
       $2 == "branch.oid" {oid = substr($3, 1, 7)}
       $2 == "branch.head" {zweig = $3}
@@ -45,7 +52,7 @@ esac
 rest=$(awk '
   FNR == NR {
     tty[$1] = $2; name[$1] = $4
-    if ($4 ~ /^(nixos-rebuild|nix-build|cargo|make|ninja|gradle)$/ || ($4 == "nix" && $0 ~ / (build|flake check) /))
+    if ($4 ~ /^(nixos-rebuild|nix-build|cargo|make|ninja|gradle)$/ || ($4 == "nix" && $0 ~ / (build|flake check)( |$)/))
       if (!bauten++ || $3 > alt) alt = $3
     next
   }

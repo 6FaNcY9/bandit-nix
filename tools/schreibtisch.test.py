@@ -46,8 +46,9 @@ listener {
 
 
 def attrappe(name, text):
-    datei = T / "bin" / name
-    datei.parent.mkdir(exist_ok=True)
+    # farbe is only in ~/.local/bin, which is not on the PATH of a key
+    datei = T / (".local/bin" if name == "farbe" else "bin") / name
+    datei.parent.mkdir(parents=True, exist_ok=True)
     datei.write_text(f"#!/usr/bin/env bash\necho \"{name} $*\" >>{T}/log\n{text}\n")
     datei.chmod(0o755)
 
@@ -142,6 +143,32 @@ class Einstellungen(Fall):
         w.zurueck("strom.schlafen")
         self.assertFalse((basis.STAND / "hypridle.conf").exists())
 
+    def test_kaputte_datei_laesst_kein_altes_hypridle_stehen(self):
+        e.Werte().setze("strom.sperren", 5)
+        self.assertTrue((basis.STAND / "hypridle.conf").exists())
+        basis.schreibe(basis.EIGENE, '{"strom.sperren": 5,}')
+        r = self.ruf("einstellungen", "anwenden")
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse((basis.STAND / "hypridle.conf").exists())
+        self.assertEqual(basis.EIGENE.read_text(), '{"strom.sperren": 5,}')
+
+    def test_offenes_fenster_behaelt_was_andere_schreiben(self):
+        w = e.Werte()
+        basis.schreibe(basis.EIGENE, '{"tasten.tempo": 40}')
+        w.setze("fenster.rand", 3)
+        self.assertEqual(json.loads(basis.EIGENE.read_text()), {"tasten.tempo": 40, "fenster.rand": 3})
+        basis.schreibe(basis.EIGENE, "{kaputt")
+        self.assertIn("nicht lesbar", w.setze("fenster.rand", 4))
+        self.assertEqual(basis.EIGENE.read_text(), "{kaputt")
+
+    def test_fenster_zeigt_den_fehler_der_datei(self):
+        attrappe("foot", "")
+        self.ruf("einstellungen", "fenster")
+        self.assertNotIn("--hold", self.log())
+        basis.schreibe(basis.EIGENE, "{kaputt")
+        self.ruf("einstellungen", "fenster")
+        self.assertIn("foot --hold", self.log())
+
     def test_ohne_hyprland_gespeichert(self):
         attrappe("hyprctl", "exit 1")
         w = e.Werte()
@@ -200,6 +227,11 @@ class Oberflaeche(Fall):
         self.assertIn("Standard: 10 px.", self.text(o, 84, 26) if not o.taste("runter") or o.taste("hoch") else "")
         self.tippe(o, "entf")
         self.assertEqual(o.werte["fenster.luecke"], 10)
+
+    def test_hochgestellte_ziffer_ist_keine_zahl(self):
+        o = e.Oberflaeche(e.Werte())
+        self.tippe(o, "runter", "3", "²", "enter")
+        self.tippe(o, "²", "enter")
 
     def test_suche_und_esc(self):
         o = e.Oberflaeche(e.Werte())

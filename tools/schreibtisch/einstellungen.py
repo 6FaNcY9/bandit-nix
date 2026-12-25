@@ -179,6 +179,9 @@ class Werte:
         import hintergrund  # the pictures are known only at run time
         NAMEN["aussehen.hintergrund"].wahl = hintergrund.auswahl()
         self.standard = basis.lade(basis.KONFIG / "standard.json", {})
+        self.lesen()
+
+    def lesen(self):
         self.eigene = basis.lade(basis.EIGENE, {})
         self.falsch = [n for n, w in self.eigene.items() if n in NAMEN and not NAMEN[n].gueltig(w)]
 
@@ -201,8 +204,13 @@ class Werte:
         """Writes the file, the derived files and tells the running program. The message is for the owner."""
         p = NAMEN[name]
         if p.ziel == "farbe":
-            ok, aus = basis.still("farbe", wert, frist=180)
+            # Hyprland's PATH, which the key hands down, has no ~/.local/bin
+            ok, aus = basis.still(str(basis.HEIM / ".local/bin/farbe"), wert, frist=180)
             return "Farbe ist jetzt " + p.anzeige(wert) if ok else "Die Farbe ging nicht: " + (aus.strip().splitlines() or ["farbe fehlt hier"])[0]
+        try:
+            self.lesen()  # changed by hand or by another program meanwhile
+        except basis.Fehler as e:
+            return str(e)
         self.eigene.pop(name, None)
         if name in self.falsch:
             self.falsch.remove(name)
@@ -278,7 +286,7 @@ def kitty_melden(groesse):
     for sockel in basis.LAUFZEIT.glob("kitty-*"):
         nr = sockel.name.removeprefix("kitty-")
         try:
-            if not nr.isdigit() or "kitty" not in Path(f"/proc/{nr}/comm").read_text():
+            if not nr.isdecimal() or "kitty" not in Path(f"/proc/{nr}/comm").read_text():
                 continue
             os.kill(int(nr), signal.SIGUSR1)
         except OSError:
@@ -408,7 +416,7 @@ class Oberflaeche:
         p = self.aktuell()
         if isinstance(t, tuple):
             return self.klick(t[1], t[2])
-        if self.zahl and t not in ("enter", "rueck") and not t.isdigit():
+        if self.zahl and t not in ("enter", "rueck") and not t.isdecimal():
             self.zahl = ""
             if t == "esc":
                 return True
@@ -443,7 +451,7 @@ class Oberflaeche:
                 self.suche, self.wahl = self.suche + t, 0
         elif t == "/":
             self.suche, self.wahl, self.meldung = "", 0, ""
-        elif t.isdigit() and p and p.art == "zahl" and len(self.zahl) < 4:
+        elif t.isdecimal() and p and p.art == "zahl" and len(self.zahl) < 4:
             self.zahl += t
             self.meldung = ""
         elif t == " " and p and p.art == "schalter":
@@ -485,7 +493,12 @@ def fenster():
             fcntl.flock(schloss, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:  # a second press before the window was there
             return
-        subprocess.run(["foot", "--config", str(basis.KONFIG / "foot.ini"), "--app-id", "schreibtisch", "--title", "Einstellungen",
+        try:
+            Werte()
+            halten = []
+        except basis.Fehler:
+            halten = ["--hold"]  # the window shows what is wrong with the file
+        subprocess.run(["foot", *halten, "--config", str(basis.KONFIG / "foot.ini"), "--app-id", "schreibtisch", "--title", "Einstellungen",
                         str(basis.HEIM / ".local/bin/einstellungen")], check=False)
 
 
@@ -493,7 +506,12 @@ def haupt(argv):
     if argv == ["fenster"]:
         fenster()
         return
-    werte = Werte()
+    try:
+        werte = Werte()
+    except basis.Fehler:
+        if argv == ["anwenden"]:  # an old copy could name a hyprlock that is gone; without it Home Manager's own file counts
+            (basis.STAND / "hypridle.conf").unlink(missing_ok=True)
+        raise
     if not argv:
         Oberflaeche(werte).lauf()
     elif argv == ["liste"]:

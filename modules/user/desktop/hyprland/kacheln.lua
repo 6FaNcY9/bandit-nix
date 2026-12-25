@@ -27,6 +27,7 @@ for i, o in ipairs(kacheln.liste) do
 end
 
 local wahl = {} -- workspace id (string) -> name
+local davor = {} -- workspace -> arrangement before the cockpit
 local standard = "auto"
 
 -- rows x columns for n windows: as square as possible, the last row fills the width
@@ -45,13 +46,17 @@ local function raster(ctx)
 end
 hl.layout.register("raster", { recalculate = raster })
 
-local function speichern()
+local function paare(t, vor)
   local teile = {}
-  for id, name in pairs(wahl) do teile[#teile + 1] = string.format('"%s":"%s"', id, name) end
+  for id, name in pairs(t) do teile[#teile + 1] = string.format('"%s%s":"%s"', vor, id, name) end
   table.sort(teile)
+  return table.concat(teile, ",")
+end
+
+local function speichern()
   local f = io.open(datei, "w")
   if not f then return end
-  f:write('{"standard":"', standard, '","flaechen":{', table.concat(teile, ","), "}}\n")
+  f:write('{"standard":"', standard, '","flaechen":{', paare(wahl, ""), '},"davor":{', paare(davor, "v"), "}}\n")
   f:close()
 end
 
@@ -62,6 +67,9 @@ local function lesen()
   f:close()
   for id, name in text:gmatch('"(%d+)":"(%a+)"') do
     if nach_name[name] then wahl[id] = name end
+  end
+  for id, name in text:gmatch('"v(%d+)":"(%a+)"') do
+    if nach_name[name] then davor[id] = name end
   end
 end
 
@@ -135,6 +143,7 @@ function kacheln.setze(name)
     sammeln(w)
   end
   wahl[id] = name
+  davor[id] = nil
   os.remove(rt .. "/hypr-cockpit/" .. id) -- hypr-cockpit would bring its own layout back at the next reload
   speichern()
 end
@@ -142,6 +151,18 @@ end
 function kacheln.weiter(schritt)
   local n = #kacheln.liste
   kacheln.setze(kacheln.liste[(nach_name[kacheln.jetzt()].nr - 1 + schritt) % n + 1].name)
+end
+
+-- hypr-cockpit and hypr-pong: a main window for a while, then the arrangement from before
+function kacheln.cockpit(id, an)
+  if an then
+    davor[id] = davor[id] or wahl[id] or standard
+    wahl[id] = "haupt"
+  elseif davor[id] then
+    wahl[id], davor[id] = davor[id], nil
+  end
+  regel(id, nach_name[wahl[id] or standard])
+  speichern()
 end
 
 -- what a workspace without a choice of its own starts with

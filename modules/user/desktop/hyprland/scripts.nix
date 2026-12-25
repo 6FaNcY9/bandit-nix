@@ -192,12 +192,12 @@ in {
           id=$($jq .id <<<"$ws")
           # Empty workspace or a fullscreen window: nothing to do.
           [ "$($jq '.windows > 0 and (.hasfullscreen | not)' <<<"$ws")" = true ] || exit 0
-          set_layout() { hyprctl eval "hl.workspace_rule({ workspace = \"$id\", layout = \"$1\" })" >/dev/null; }
+          main_window() { hyprctl eval "kacheln.cockpit(\"$id\", $1)" >/dev/null; } # kacheln.lua
           clients=$(hyprctl clients -j)
 
           # A state file without the master layout is stale: a config reload drops the rule.
           if [ -e "$dir/$id" ] && [ "$($jq -r .tiledLayout <<<"$ws")" = master ]; then
-            set_layout dwindle
+            main_window false
             $jq -r --argjson id "$id" '.[] | select(.workspace.id == $id and .class == "cockpit-log") | .address' <<<"$clients" |
               while read -r addr; do
                 hyprctl dispatch "hl.dsp.window.close({ window = \"address:$addr\" })" >/dev/null
@@ -210,7 +210,7 @@ in {
               | "\([.[] | select(.class != "cockpit-log") | .grouped[0] // .address] | unique | length) \([.[] | select(.class == "cockpit-log")] | length)"
             ' <<<"$clients")
             [ "$slots" -gt 0 ] || exit 0
-            set_layout master
+            main_window true
             # The work window (most recently focused tiled non-log window) becomes master, never the log pane.
             # ignoremaster: a focused master stays; "master" would swap it out again.
             work=$($jq -r --argjson id "$id" '
@@ -259,17 +259,17 @@ in {
           jq=${pkgs.jq}/bin/jq
           dir="''${XDG_RUNTIME_DIR:-/tmp}/hypr-cockpit" # shared with hypr-cockpit: a config reload keeps master here
           id=$(hyprctl activeworkspace -j | $jq .id)
-          set_layout() { hyprctl eval "hl.workspace_rule({ workspace = \"$id\", layout = \"$1\" })" >/dev/null; }
+          main_window() { hyprctl eval "kacheln.cockpit(\"$id\", $1)" >/dev/null; } # kacheln.lua
           dsp() { hyprctl dispatch "$1" >/dev/null; }
           find_pong() { hyprctl clients -j | $jq -r 'first(.[] | select(.class | test("^(.scrcpy-wrapped|scrcpy)$"))) | "\(.address) \(.workspace.id) \(.floating)"'; }
 
           read -r addr ws floating < <(find_pong) || true
-          # On here and tiled: back to workspace 9 floating (rules.nix), dwindle unless a cockpit-log stays.
+          # On here and tiled: back to workspace 9 floating (rules.nix), the old arrangement unless a cockpit-log stays.
           if [ "''${ws:-}" = "$id" ] && [ "$floating" = false ]; then
             dsp "hl.dsp.window.move({ workspace = 9, follow = false, window = \"address:$addr\" })"
             dsp "hl.dsp.window.float({ action = \"enable\", window = \"address:$addr\" })"
             if ! hyprctl clients -j | $jq -e --argjson id "$id" 'any(.[]; .workspace.id == $id and .class == "cockpit-log")' >/dev/null; then
-              set_layout dwindle
+              main_window false
               rm -f "$dir/$id"
             fi
             exit 0
@@ -293,7 +293,7 @@ in {
           fi
           dsp "hl.dsp.window.move({ workspace = $id, follow = false, window = \"address:$addr\" })"
           dsp "hl.dsp.window.float({ action = \"disable\", window = \"address:$addr\" })"
-          set_layout master
+          main_window true
           mkdir -p "$dir"
           touch "$dir/$id"
           # ignoremaster: a work window that already is master stays there.

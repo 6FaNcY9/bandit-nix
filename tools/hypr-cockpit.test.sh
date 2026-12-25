@@ -64,7 +64,7 @@ run "$(cl $c1 kitty 0)" "$(cl $w2 foot 1)"
 session=$(cut -d' ' -f4 "$KITTY_LOG")                            # lage on top, the shared tmux session below
 grep -q '^launch --title lage /nix/store/.*/bin/lage$' "$session"
 grep -q '^launch --location=hsplit --bias=25 --title shell /nix/store/.*/bin/tmux new-session -A -s sicht$' "$session"
-grep -q 'layout = "master"' "$HYPR_LOG"                          # the layout part is untouched
+grep -q 'kacheln.cockpit("1", true)' "$HYPR_LOG"                         # the layout part is untouched
 
 # test_claude_stacks: Claude in front: every other tiled window joins its tab group, then the work window is in front again
 work=$(cl $c1 kitty 0 | jq -c --arg a "0x$c1" '.grouped = [$a, "0xmate"]')

@@ -83,9 +83,9 @@ in {
     '';
   };
 
-  # The derived files anew: a rebuild may have changed a default or hypridle.conf. A mistake in the owner's file is
+  # The derived files anew, before systemd restarts hypridle with them: a rebuild may have changed a default or hypridle.conf. A mistake in the owner's file is
   # only told, it must not stop the activation.
-  home.activation.schreibtisch = lib.hm.dag.entryAfter ["linkGeneration"] ''
+  home.activation.schreibtisch = lib.hm.dag.entryBetween ["reloadSystemd"] ["linkGeneration"] ''
     run ${lib.getExe einstellungen} anwenden || true
   '';
 
