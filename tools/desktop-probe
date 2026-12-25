@@ -174,6 +174,15 @@ leiste_an() { # sets qs
   bis eval 'hyprctl layers | grep -q "namespace: leiste"'
   bis dienst_da
 }
+leiste_aus() {
+  kill "$qs"
+  bis eval '! hyprctl layers | grep -q "namespace: leiste"'
+}
+dienst_datei() { # dienst_datei EXEC: what D-Bus starts for a notification while the bar is down
+  mkdir -p ~/.local/share/dbus-1/services
+  printf '[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=%s\n' "$1" >~/.local/share/dbus-1/services/org.freedesktop.Notifications.service
+  gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.ReloadConfig >/dev/null
+}
 dienst_da() { gdbus call --session -d org.freedesktop.Notifications -o /org/freedesktop/Notifications -m org.freedesktop.Notifications.GetServerInformation; }
 
 starte() { # starte SZENE: the whole fake desktop; sets qs
@@ -182,7 +191,7 @@ starte() { # starte SZENE: the whole fake desktop; sets qs
   chmod 700 "$XDG_RUNTIME_DIR"
   daten "$szene"
 
-  DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --config-file="$PROBE_DBUS" --fork --print-address)
+  DBUS_SESSION_BUS_ADDRESS=$(XDG_DATA_HOME=$HOME/.local/share dbus-daemon --config-file="$PROBE_DBUS" --fork --print-address)
   DBUS_SYSTEM_BUS_ADDRESS=$(dbus-daemon --config-file="$PROBE_DBUS" --fork --print-address)
   export DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
   python3 /desktop-probe-akku >/probe/akku.log 2>&1 &
@@ -206,6 +215,7 @@ CONF
   read -ra f <<<"$PROBE_FARBEN"
   cat >/tmp/hyprland.lua <<LUA
 hl.monitor({ output = "PROBE", mode = "2256x1504@60", position = "0x0", scale = 1 })
+hl.monitor({ output = "ZWEI", mode = "1280x800@60", position = "2256x0", scale = 1 })
 hl.monitor({ output = "WAYLAND-1", disabled = true })
 hl.config({
   general = { gaps_in = 5, gaps_out = 10, border_size = 2, col = { active_border = "rgb(${f[1]})", inactive_border = "rgb(${f[2]})" } },
@@ -531,6 +541,8 @@ testen_stream() { # the bar without names; needs the windows of the scene alltag
 # ── test: notifications, with real notify-send on the cage's own bus ──
 melde() { notify-send -a Beispiel "$@"; }
 popup_hoehe() { hyprctl layers -j | jq '[.. | objects | select(.namespace? == "leiste-meldungen") | .h] | first // 0'; }
+leisten() { hyprctl layers -j | jq '[.. | objects | select(.namespace? == "leiste")] | length'; }
+popup_auf() { hyprctl layers -j | jq -e --arg m "$1" '[.[$m] | .. | objects | select(.namespace? == "leiste-meldungen" and .h > 1)] | length == 1'; } # popup_auf MONITOR
 popup_da() { (($(popup_hoehe) > 0)); }
 popup_weg() { ! popup_da; }
 knopf_da() { ! gleich "1140,4 120x34|900,4 120x34"; } # the right half of the bar has grown by one button
@@ -587,6 +599,13 @@ testen_meldungen() {
   klick 1900 90
   pruefe "Klick schließt die Meldung" popup_weg
   pruefe "weggeklickt ist gelesen: der Knopf ist fort" eval '! knopf_da'
+  a=$(melde -p -t 0 "Bleibt" "bis sie ersetzt wird")
+  bis popup_da
+  melde -r "$a" -t 700 "Bleibt" "bis sie ersetzt wird"
+  pruefe "nur mit neuer Zeit ersetzt: geht jetzt von selbst" popup_weg
+  menue_auf
+  tasten 2 Escape # read
+  bis menue_weg
   melde -t 700 "Kurz da"
   pruefe "kommt mit eigener Zeit" popup_da
   pruefe "und geht von selbst" popup_weg
@@ -635,7 +654,7 @@ testen_meldungen() {
   tasten 2
   pruefe "voller Verlauf: zehn Zeilen, die letzte blättert" im_verlauf 10
   pruefe "und nicht leer" eval '! im_verlauf 0'
-  tasten Down Down Down Down Down Down Down Down Down Down Down Down Return # 14 so far: switch, 9 lines, "5 weitere …", button
+  tasten Down Down Down Down Down Down Down Down Down Down Down Down Return # 15 so far: switch, 9 lines, "6 weitere …", button
   pruefe "„Alle weg“ schließt die offenen" popup_weg
   pruefe "keine Zeile mehr im Verlauf" im_verlauf 0
   tasten Escape
@@ -679,22 +698,24 @@ testen_meldungen() {
   popup_foto "$a"
   lua 'hl.dsp.global("quickshell:meldungen-zu")'
   bis popup_weg
-  melde -u critical "Ganz anders" "Ein anderer, viel längerer Text, der über mehrere Zeilen gehen würde, wenn man ihn sehen könnte."
+  notify-send -a Geheim-Bank -u critical "Ganz anders" "Ein anderer, viel längerer Text, der über mehrere Zeilen gehen würde, wenn man ihn sehen könnte."
   bis popup_da
   sleep 0.4
-  pruefe "Stream-Modus: kein Titel, kein Text, kein Knopf" popup_wie "$a"
+  pruefe "Stream-Modus: kein Name, kein Titel, kein Text, kein Knopf" popup_wie "$a"
   rm -f "$XDG_RUNTIME_DIR/bar-stream-manual"
   pruefe "danach ist der Text da" eval '! popup_wie "$a"'
   lua 'hl.dsp.global("quickshell:meldungen-zu")'
   bis popup_weg
-  melde -u critical "vergessen"
+  id=$(notify-send -p -a Meldung -u critical "vergessen")
   bis popup_da
   sleep 0.4
   pruefe "ein sichtbares Wort, so lang wie „verborgen“, fällt auf" eval '(($(popup_hoehe) == 96)) && ! popup_wie "$a"'
   : >"$XDG_RUNTIME_DIR/bar-stream-auto"
   pruefe "Stream-Modus an: der Text einer offenen Meldung geht weg" popup_wie "$a"
-  kill "$qs"
-  wait "$qs" 2>/dev/null || true
+  notify-send -r "$id" -a Meldung -u critical "Geheim-4711" "ersetzt"
+  sleep 0.5
+  pruefe "auch eine ersetzte bleibt verborgen" popup_wie "$a"
+  leiste_aus
   leiste_an
   melde -u critical "Geheim-4711" "Geheim-4711 nach dem Neustart"
   bis popup_da
@@ -704,6 +725,40 @@ testen_meldungen() {
   lua 'hl.dsp.global("quickshell:meldungen-zu")'
   bis popup_weg
   pruefe "kein Text auf der Platte oder im Protokoll" eval '! grep -raq -D skip -e Geheim-4711 -e "$(printf "Geheim" | sed "s/./&./g")" /tmp /probe'
+
+  # D-Bus starts the bar when somebody sends while it is down. The cage has no systemd: a script stands in for leiste.service.
+  export -p >/tmp/umgebung
+  printf '%s\n' '. /tmp/umgebung' 'echo $$ >/tmp/qs' 'exec quickshell -p /leiste >>/probe/leiste.log 2>&1' >/tmp/starter
+  leiste_aus
+  dienst_datei "$BASH /tmp/starter"
+  melde -u critical "Während die Leiste aus war"
+  pruefe "ohne Leiste gesendet: sie startet und zeigt sie" popup_da
+  qs=$(</tmp/qs)
+  melde -u critical "Noch eine"
+  sleep 0.5
+  pruefe "es läuft genau eine Leiste" eval '(($(leisten) == 1))'
+  leiste_aus
+  dienst_datei "$(command -v false)"
+  a=$SECONDS
+  if melde "Niemand da" 2>/dev/null; then b=0; else b=1; fi
+  pruefe "kann sie nie starten, bekommt der Absender schnell einen Fehler" eval '((b == 1 && SECONDS - a < 5))'
+  rm ~/.local/share/dbus-1/services/*
+  leiste_an
+
+  # the screen with the open popup goes away
+  hyprctl output create headless ZWEI >/dev/null
+  bis eval '(($(leisten) == 2))'
+  lua 'hl.dsp.focus({ monitor = "ZWEI" })'
+  sleep 0.3
+  melde -u critical "Auf dem zweiten Bildschirm"
+  pruefe "Meldung auf dem zweiten Bildschirm" popup_auf ZWEI
+  hyprctl output remove ZWEI >/dev/null
+  pruefe "Bildschirm weg: sie zieht um" popup_auf PROBE
+  a=$(popup_hoehe)
+  melde -u critical "Danach"
+  pruefe "und eine neue dringende erscheint dort" eval '(($(popup_hoehe) > a))'
+  lua 'hl.dsp.global("quickshell:meldungen-zu")'
+  bis popup_weg
 }
 
 innen() {
