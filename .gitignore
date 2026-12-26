@@ -17,7 +17,8 @@ docs/claude-code-setup-plan.md
 # Commit only after encoding the password or replacing changeme.
 hosts/bandit/windows/
 
-.claude/
+.claude/*
+!.claude/skills/
 .firecrawl/
 .aider*
 .kimi/
