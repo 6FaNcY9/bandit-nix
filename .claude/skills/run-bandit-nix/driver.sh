@@ -2,7 +2,7 @@
 # Drives the desktop of this repo (Hyprland + modules/user/desktop/leiste) step by step in the cage of tools/desktop-probe.
 #   driver.sh run [SCENE] [DIR] <steps   one step per line, photos go to DIR
 #   driver.sh tests [PART...]            the probe's own test parts, each in its own cage, at the same time
-# It reuses the functions of desktop-probe and only replaces innen(), what runs inside the cage.
+# It reuses the functions of desktop-probe and only replaces innen(), what runs inside the cage; tests call the probe's own one.
 set -euo pipefail
 
 if [[ ${1:-} != _cage ]]; then
@@ -101,23 +101,20 @@ drv_step() {
   *) echo "unknown step: $cmd" >&2 && return 1 ;;
   esac
 }
+eval "probe_$(declare -f innen)" # the probe's own one, for tests
 innen() {
   # shellcheck disable=SC2034 # starte sets qs
   local qs zeile ok rc=0
   if [[ $1 == last ]]; then # driver.sh tests
-    case $PART in
-    menue) # starts the desktop itself; the stream part only passes right after it, as in desktop-probe
-      testen
-      testen_stream
-      ;;
-    *)
-      starte alltag
-      maus_an
-      "testen_$PART"
-      ;;
-    esac
+    local t
+    if [[ $PART == menue ]]; then # the whole test without the parts that run beside it; stream only passes right after testen()
+      for t in $(declare -F | sed -n 's/.* \(testen_.*\)/\1/p'); do [[ $t == testen_stream ]] || eval "$t() { :; }"; done
+      PART=""
+    fi
+    probe_innen test "$PART"
     return
   fi
+  export TMUX_TMPDIR=$XDG_RUNTIME_DIR # as in the probe, where arbeit looks for the server
   exec 6<&0 </dev/null
   starte "$2"
   maus_an
