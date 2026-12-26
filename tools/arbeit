@@ -1589,21 +1589,21 @@ auswahl() {
       else if (w == "wartet" && n != "HEAD") {f = achtung; s = "▲"}
       l = seit[i] == "" ? "" : dauer(seit[i])
       if (w == "arbeitet" && (sid[i] in schrieb) && jetzt - schrieb[sid[i]] > grenze) l = "still " dauer(schrieb[sid[i]])
-      k = (sid[i] in voll) ? voll[sid[i]] " %" : "–"
+      k = (sid[i] in voll) ? voll[sid[i]] " %" (b < 110 ? "" : " voll") : "–"
       info = w == "fragt" ? (frage[i] != "" ? "? " frage[i] : "braucht ein Ja von dir") : w == "fertig" && erg[i] != "" ? "✓ " erg[i] : \
         w == "zu" ? "Claude ist beendet" : w == "arbeitet" && (sid[i] in schritt) ? "Schritt: " schritt[sid[i]] : w == "wartet" && auf[i] == "" ? "wartet auf dich" : auf[i]
-      if (wild[i]) info = (ziel[i] != "" ? "ohne arbeit gestartet" : "läuft außerhalb von tmux") " · " auf[i]
+      if (wild[i]) info = (ziel[i] != "" ? "von Hand gestartet" : "läuft in einem anderen Fenster") " · " auf[i]
       if (n in macht && !wild[i]) info = "[Vollmacht " macht[n] "] " info
       if (wild[i]) tun = "Enter hin · e einreihen · l lesen" (ziel[i] != "" ? " · x schließen" : "")
       else if (w == "fragt") tun = "Enter hin und antworten · l lesen · x schließen"
       else if (w == "wartet") tun = "Enter hin · s schreiben · l lesen · x schließen"
       else if (w == "arbeitet") tun = "Enter hin · a anhalten · s schreiben · l lesen · x schließen"
       else tun = "Enter hin · l lesen · x schließen"
-      frei = b - 3 - nb - 33
+      frei = b - 3 - nb - (b < 110 ? 33 : 38)
       printf "%s\t%s%s%" (nb > length(t) ? nb - length(t) : 0) "s %s %s", wild[i] ? sid[i] : n, in_farbe(leise, substr(t, 1, p)), substr(t, p + 1), "",
         in_farbe(f, s " " sprintf("%-" (b < 70 ? 8 : 10) "s", w (post[i] ? " ✉" : ""))), in_farbe(leise, sprintf(b < 70 ? "%s" : "%-12s", l))
-      if (b >= 70) printf " %s %s", in_farbe(leise, sprintf("%5s", k)), kurz(info, frei)
-      printf "\t%s\t%s\n", fuss(tun, wild[i] ? "n neu · / suchen · Esc zu" : "n neu · e einreihen · / suchen · Esc zu"), info
+      if (b >= 70) printf " %s %s", in_farbe(leise, sprintf("%" (b < 110 ? 5 : 10) "s", k)), kurz(info, frei)
+      printf "\t%s\t%s\n", fuss(tun, "m Menü · n neu · " (wild[i] || b < 70 ? "" : "e einreihen · ") "/ suchen · Esc zu"), info
       for (j = 1; j <= anz; j++) if (!wild[j] && !wild[i] && von[j] == n) zeig(j, tiefe + 1)
     }
     $1 == "T" {schrieb[$2] = $3; next}
@@ -1624,7 +1624,7 @@ auswahl() {
       nb = b < 70 ? 16 : b < 110 ? 24 : 32
       split("fragt fragen wartet warten arbeitet arbeiten fertig fertig zu zu", w, " ")
       for (i = 1; i <= (b < 70 ? 5 : 9); i += 2) if (n[w[i]]) kopf = kopf (kopf == "" ? "" : " · ") n[w[i]] " " w[i + (n[w[i]] > 1)]
-      if (ohne) kopf = kopf (kopf == "" ? "" : " · ") ohne " ohne arbeit"
+      if (ohne) kopf = kopf (kopf == "" ? "" : " · ") ohne " von Hand gestartet"
       printf "\t%s\t\t\n", kopf == "" ? "Noch keine Sitzung" : kopf
       if ("HEAD" in da) zeig(da["HEAD"], 0)
       for (i = 1; i <= anz; i++) if (!wild[i] && !(von[i] in da)) zeig(i, 0)
@@ -1641,23 +1641,26 @@ wahl() { # single letters act, "/" searches: the input line is only there while 
     f=$(tmux show-options -gqv "@${x#*:}" 2>/dev/null) || f=""
     [[ ! $f =~ ^(#[0-9a-fA-F]{6}|[a-z]+)$ ]] || farben+=(--color "${x%%:*}:$f")
   done
+  export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS:-} ${farben[*]}" # for the menus that open from here
   liste=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/arbeit-wahl.XXXXXX")
   # shellcheck disable=SC2064 # the name of now
   trap "rm -f -- '$liste' '$liste'.*" EXIT
   for x in l s a x ctrl-x; do tasten+=(--bind "$x:execute($self _griff $x {1})+transform($self _nachladen $liste immer)"); done
   # without a row fzf leaves out a command that has {1} in it, and then e is needed most
-  tasten+=(--bind "e:execute($self _griff e \"\$(printf %s \"\$FZF_CURRENT_ITEM\" | cut -f1)\")+transform($self _nachladen $liste immer)")
+  f="\"\$(printf %s \"\$FZF_CURRENT_ITEM\" | cut -f1)\""
+  tasten+=(--bind "e:execute($self _griff e $f)+transform($self _nachladen $liste immer)")
+  tasten+=(--bind "m:execute($self _karte $f $liste)+transform($self _nach_karte $liste)" --bind "right-click:trigger(m)")
   auswahl "$breit" >"$liste"
   # shellcheck disable=SC2016 # expands in the shell of fzf
-  pick=$(LISTE=$liste fzf <"$liste" --ansi --pointer '▌' --gutter ' ' "${farben[@]}" --with-shell 'sh -c' --no-input --prompt 'Suche> ' --info hidden \
+  pick=$(LISTE=$liste fzf <"$liste" --ansi --pointer '▌' --gutter ' ' --with-shell 'sh -c' --no-input --prompt 'Suche> ' --info hidden \
     --exact --no-sort --reverse --delimiter '\t' --with-nth 2 --header-lines 1 "${tasten[@]}" --bind change:first \
     --bind "n:become(echo +n)" --bind "every(2):bg-transform($self _nachladen $liste)" \
-    --bind '/:unbind(/,l,s,a,x,n,e)+show-input+clear-query' \
-    --bind 'esc:transform:if [ "$FZF_INPUT_STATE" = hidden ]; then echo abort; else echo {1} >"$LISTE.id"; echo "hide-input+clear-query+rebind(/,l,s,a,x,n,e)+search:"; fi' \
+    --bind '/:unbind(/,l,s,a,x,n,e,m,right-click)+show-input+clear-query' \
+    --bind 'esc:transform:if [ "$FZF_INPUT_STATE" = hidden ]; then echo abort; else echo {1} >"$LISTE.id"; echo "hide-input+clear-query+rebind(/,l,s,a,x,n,e,m,right-click)+search:"; fi' \
     --bind 'click-footer:transform:case $FZF_CLICK_FOOTER_WORD in Enter | hin | und | antworten) echo accept ;; Esc | zu) echo abort ;; / | suchen) echo "trigger(/)" ;;
-      schreiben) echo "trigger(s)" ;; [a-z]*) echo "trigger($(printf %.1s "$FZF_CLICK_FOOTER_WORD"))" ;; esac' \
-    --footer 'n neu · e einreihen · Esc zu' \
-    --bind 'focus,result:transform-footer:if [ "$FZF_INPUT_STATE" = hidden ]; then f=$(printf %s "$FZF_CURRENT_ITEM" | cut -f3); printf %b "${f:-n neu · e einreihen · Esc zu}"; else echo "Enter hin · Esc zurück zur Liste"; fi' \
+      schließen) echo "trigger(x)" ;; Menü) echo "trigger(m)" ;; [a-z]*) echo "trigger($(printf %.1s "$FZF_CLICK_FOOTER_WORD"))" ;; esac' \
+    --footer 'm Menü · n neu · e einreihen · Esc zu' \
+    --bind 'focus,result:transform-footer:if [ "$FZF_INPUT_STATE" = hidden ]; then f=$(printf %s "$FZF_CURRENT_ITEM" | cut -f3); printf %b "${f:-m Menü · n neu · e einreihen · Esc zu}"; else echo "Enter hin · Esc zurück zur Liste"; fi' \
     --bind 'result:+transform:[ -s "$LISTE.id" ] && [ "$FZF_INPUT_STATE" = hidden ] || exit 0; n=$(cut -f1 "$LISTE" | grep -nxF -- "$(cat "$LISTE.id")" | cut -d: -f1); rm -f "$LISTE.id"; [ -z "$n" ] || echo "pos($((n - 1)))"' \
     --preview "$self _vorschau {1} {4}" --preview-window "down,$( ((breit < 70)) && echo 3 || echo '45%'),border-top,wrap") || pick=""
   rm -f -- "$liste" "$liste".*
@@ -1695,17 +1698,129 @@ wilde() { # wilde SID → pid<US>folder<US>tmux session<US>pane of a live Claude
   done < <(live_sessions)
   return 1
 }
+blaettern() { # stdin in the pager, with its keys in words
+  local breit fuss='q zurück · Leertaste weiter · b zurückblättern · / suchen'
+  read -r _ breit < <(stty size 2>/dev/null </dev/tty) || breit=100
+  ((breit >= 60)) || fuss='q zurück · Leertaste weiter' # less cuts off the front
+  LESS='' less -R "$@" -Ps"$fuss"
+}
+# karte ID FILE: everything that goes with this row, in whole words, for the mouse as well. What only the list itself can do goes into
+# FILE.tun, for nach_karte
+karte() {
+  local id=$1 f z="" k breit titel="Sitzungsliste" o=() tasten=()
+  gezaehlt m "$id"
+  read -r _ breit < <(stty size 2>/dev/null) || breit=100
+  f=$(datei "$id")
+  if [[ -n $id && -f $f.json ]]; then
+    z=$(stand "$f") titel="$id · $z"
+    if [[ $z == fragt ]]; then o+=("enter|Öffnen und antworten|die Frage im Fenster der Sitzung beantworten|Enter"); else o+=("enter|Öffnen|zum Fenster dieser Sitzung springen|Enter"); fi
+    [[ ! $z =~ ^(wartet|arbeitet)$ ]] || o+=("s|Nachricht schreiben|Claude dort etwas sagen, ohne hinzugehen|s")
+    o+=("l|Gespräch lesen|was du und Claude dort geschrieben habt|l" "d|Änderungen ansehen|was in den Dateien neu oder anders ist|d")
+    [[ $z != arbeitet ]] || o+=("a|Anhalten|Claude hört auf und wartet auf dich|a")
+    [[ $(feld "$f" art) == head ]] || o+=("r|Umbenennen|der Sitzung einen eigenen Namen geben|r")
+    o+=("x|Schließen|die Sitzung beenden, fragt vorher|x")
+  elif [[ -n $id ]] && z=$(wilde "$id"); then
+    IFS=$'\x1f' read -r _ k z _ <<<"$z"
+    titel="${k/#"$HOME"/\~} · von Hand gestartet"
+    o+=("enter|Öffnen|zu seinem Fenster springen|Enter" "e|In die Liste holen|dann geht hier alles wie bei den anderen|e"
+      "l|Gespräch lesen|was du und Claude dort geschrieben habt|l" "d|Änderungen ansehen|was in den Dateien neu oder anders ist|d")
+    [[ -z $z ]] || o+=("x|Schließen|die Sitzung beenden, fragt vorher|x")
+  fi
+  o+=("n|Neue Sitzung starten|Projekt wählen und sagen, was zu tun ist|n")
+  [[ " ${o[*]}" == *" e|"* ]] || o+=("e|Gespräch zurückholen|ein altes oder anderes Claude in die Liste holen|e")
+  o+=("/|Suchen|eine Sitzung über ein Wort finden|/" "h|Hilfe|alle Zeichen und Tasten erklärt|h" "q|Zurück zur Liste||Esc")
+  for k in "${o[@]%%|*}"; do [[ $k == enter ]] || tasten+=(--bind "$k:become(echo $k)"); done
+  k=$(printf '%s\n' "${o[@]}" | awk -F'|' -v b="$breit" -v leise="$(ansi @leise 2)" '{
+      printf "%s\t%s%" (24 - length($2)) "s", $1, $2, ""
+      if (b >= 90) printf " \033[%sm%s\033[0m%" (50 - length($3)) "s", leise, $3, ""
+      printf " \033[%sm%5s\033[0m\n", leise, $4}' |
+    fzf --ansi --no-input --no-sort --reverse --info hidden --pointer '▌' --gutter ' ' --delimiter '\t' --with-nth 2 --header "$titel"$'\n ' \
+      --footer "$( ((breit < 70)) || echo 'Pfeile oder Maus wählen · ')Enter los · Esc zurück" --bind left-click:accept --bind right-click:abort \
+      "${tasten[@]}") || return 0
+  k=${k%%$'\t'*}
+  case $k in
+  enter | n | /) printf '%s' "$k" >"$2.tun" ;;
+  q | "") ;;
+  *) griff "$k" "$id" ;;
+  esac
+}
+nach_karte() { # nach_karte FILE: what fzf has to do after the menu
+  local k=""
+  [[ ! -f $1.tun ]] || k=$(<"$1.tun")
+  rm -f -- "$1.tun"
+  case $k in
+  enter) echo accept ;;
+  n | /) echo "trigger($k)" ;;
+  *) nachladen "$1" immer ;;
+  esac
+}
+anders() { # anders ID: what changed in its folder since the last commit
+  local o f
+  ! unter_claude || die "das sieht nur vino selbst"
+  f=$(datei "$1")
+  if [[ -f $f.json ]]; then o=$(feld "$f" ordner); else IFS=$'\x1f' read -r _ o _ < <(wilde "$1") || die "keine Sitzung »$1«"; fi
+  git -C "$o" rev-parse --git-dir >/dev/null 2>&1 || die "Dieser Ordner wird nicht mit git verwaltet, darum lässt sich nichts vergleichen"
+  [[ -n $(git -C "$o" status --porcelain) ]] || die "Dort ist seit dem letzten Speichern in git nichts geändert"
+  printf '%s\n\nDateien (?? = neu, M = geändert, D = gelöscht):\n' "${o/#"$HOME"/\~}"
+  git -C "$o" -c color.status=always status --short
+  echo
+  git -C "$o" --no-pager diff --color=always HEAD 2>/dev/null || true
+}
+umtaufen() { # umtaufen NAME NEW: a name by hand
+  local f neu
+  ! unter_claude || die "umbenennen kann nur vino selbst"
+  f=$(datei "$1") neu=$(saeubern "$2")
+  [[ -f $f.json ]] || die "keine Sitzung »$1« (arbeit liste)"
+  [[ $(feld "$f" art) != head ]] || die "HEAD behält seinen Namen"
+  [[ -n $neu ]] || die "Der Name braucht Buchstaben oder Zahlen"
+  exec 9>"$state/lock"
+  flock -w 10 9 || die "Sperre seit 10 s belegt – anderes arbeit läuft"
+  f=$(umbenennen "$f" "$neu") || die "Das ging nicht"
+  aendern "$f" '.hand = true | .benennen = false'
+  exec 9>&-
+  echo "Heißt jetzt: $(feld "$f" name)"
+}
+hilfe_liste() {
+  cat <<'H'
+Was die Zeichen bedeuten
+
+  ? fragt      Claude hat eine Frage an dich
+  ▲ wartet     Claude ist bereit für die nächste Aufgabe
+  ● arbeitet   Claude arbeitet gerade
+  ○ fertig     die Aufgabe ist erledigt, das Ergebnis steht daneben
+  ○ zu         Claude ist dort beendet
+  still 5 min  es arbeitet, hat aber so lange nichts geschrieben
+  40 % voll    so voll ist das Gedächtnis von diesem Gespräch
+
+Mit der Maus
+
+  Klick          Zeile wählen
+  Doppelklick    die Sitzung öffnen
+  Rechtsklick    Menü für diese Zeile
+  Klick unten    auf ein Wort in der Leiste mit den Tasten
+
+Mit der Tastatur
+
+  Pfeile   wählen              Enter   öffnen
+  m        Menü                /       suchen
+  s        schreiben           l       lesen
+  a        anhalten            x       schließen
+  n        neue Sitzung        e       Gespräch einreihen
+  Esc      zurück
+H
+}
 griff() { # griff KEY ID: what a key does with this row of the picker. Each verb keeps its own rules; what it refuses stays on the screen
-  local k=$1 id=$2 rc=0 text="" w="" breit fuss
+  local k=$1 id=$2 rc=0 text="" w=""
   gezaehlt "$k" "$id"
   [[ ! -t 1 ]] || printf '\033[H\033[2J' # fzf leaves what the last key wrote
   if [[ ! -f $(datei "$id").json && $k != e ]]; then w=1; fi
   case $k in
-  l)
-    read -r _ breit < <(stty size 2>/dev/null) || breit=100
-    fuss='q zurück · Leertaste weiter · b zurückblättern · / suchen'
-    ((breit >= 60)) || fuss='q zurück · Leertaste weiter' # less cuts off the front
-    if text=$("$self" _lies "$id" 2>&1); then LESS='' less -R +G -Ps"$fuss" <<<"$text"; else rc=$?; fi
+  l) if text=$("$self" _lies "$id" 2>&1); then blaettern +G <<<"$text"; else rc=$?; fi ;;
+  d) if text=$("$self" _anders "$id" 2>&1); then blaettern <<<"$text"; else rc=$?; fi ;;
+  h) hilfe_liste | blaettern ;;
+  r)
+    read -r -e -p "Neuer Name für $id (leer = bleibt)> " text || text=""
+    [[ -z $text ]] || text=$("$self" _umtaufen "$id" "$text" 2>&1) || rc=$?
     ;;
   s | a)
     if [[ -n $w ]]; then
@@ -1721,10 +1836,10 @@ griff() { # griff KEY ID: what a key does with this row of the picker. Each verb
   e) if [[ -n $(wilde "$id") ]]; then ARBEIT_LISTE=1 "$self" einreihen "$id" || rc=$?; else ARBEIT_LISTE=1 "$self" einreihen || rc=$?; fi ;;
   *) die "keine Taste $k" ;;
   esac
-  [[ $k == l && $rc == 0 || -z $text ]] || printf '%s\n' "$text"
+  [[ $k =~ ^[ld]$ && $rc == 0 || -z $text ]] || printf '%s\n' "$text"
   if [[ -t 0 && $rc != 0 ]]; then
     read -rsn 1 -p $'\nWeiter mit einer Taste.' || true
-  elif [[ -t 0 && $k =~ ^[sa]$ && -n $text ]]; then
+  elif [[ -t 0 && $k =~ ^[sar]$ && -n $text ]]; then
     sleep 1
   fi
   return "$rc"
@@ -1782,7 +1897,7 @@ blick() { # blick ID LINE: the preview. Narrow: the most useful line in full; wi
   else
     w=$(wilde "$1") || return 0
     IFS=$'\x1f' read -r _ o _ pane <<<"$w"
-    kopf="ohne arbeit gestartet" sid=$1
+    kopf="von Hand gestartet" sid=$1
     branch=$(git -C "$o" branch --show-current 2>/dev/null) || branch=""
   fi
   k=$(jq -r '"\(.modell // "") · Kontext \(.kontext // "–") %"' "$status/$sid.json" 2>/dev/null) || k=""
@@ -1826,7 +1941,7 @@ gespraeche() { # sid<TAB>row: the live ones without a claim, then the last 30 co
   local -A eng=()
   da=$'\n'$(live_sessions | cut -f2; jedes '.sid' "$sitz"/*.json)$'\n'
   while IFS=$'\x1f' read -r r _ _ _ _ sid _ _ _ _ t _ cwd; do
-    [[ $r != 6 ]] || printf '%s\tläuft   %s  %s\n' "$sid" "$([[ -n $t ]] && echo "in tmux, ohne arbeit" || echo "außerhalb von tmux")" "${cwd/#"$HOME"/\~}"
+    [[ $r != 6 ]] || printf '%s\tläuft   %s  %s\n' "$sid" "$([[ -n $t ]] && echo "von Hand gestartet" || echo "in einem anderen Fenster")" "${cwd/#"$HOME"/\~}"
   done < <(roh)
   z=$(find "$projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -printf '%T@\t%p\n' 2>/dev/null | sort -rn | head -n 80 | while IFS=$'\t' read -r t f; do
     sid=${f##*/} sid=${sid%.jsonl}
@@ -2106,6 +2221,10 @@ einreihen)
 _auswahl) auswahl "${2:-100}" ;;
 _nachladen) nachladen "$2" "${3:-}" ;;
 _griff) griff "${2:-}" "${3:-}" ;;
+_karte) karte "${2:-}" "$3" ;;
+_nach_karte) nach_karte "$2" ;;
+_anders) anders "${2:-}" ;;
+_umtaufen) umtaufen "${2:-}" "${3:-}" ;;
 _lies) lies_auch "${2:-}" ;;
 _zu) if [[ -n ${2:-} ]]; then wild_zu "$2"; else zu_hier; fi ;;
 _vorschau) blick "${2:-}" "${3:-}" ;;
