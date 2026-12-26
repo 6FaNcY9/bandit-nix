@@ -1712,7 +1712,8 @@ karte() {
   read -r _ breit < <(stty size 2>/dev/null) || breit=100
   f=$(datei "$id")
   if [[ -n $id && -f $f.json ]]; then
-    z=$(stand "$f") titel="$id · $z"
+    z=$(roh | awk -F'\037' -v n="$id" '$1 != 6 && $2 == n {print $3}') # the state of the list, not only what the claim says
+    titel="$id · $z"
     if [[ $z == fragt ]]; then o+=("enter|Öffnen und antworten|die Frage im Fenster der Sitzung beantworten|Enter"); else o+=("enter|Öffnen|zum Fenster dieser Sitzung springen|Enter"); fi
     [[ ! $z =~ ^(wartet|arbeitet)$ ]] || o+=("s|Nachricht schreiben|Claude dort etwas sagen, ohne hinzugehen|s")
     o+=("l|Gespräch lesen|was du und Claude dort geschrieben habt|l" "d|Änderungen ansehen|was in den Dateien neu oder anders ist|d")
@@ -1755,10 +1756,13 @@ nach_karte() { # nach_karte FILE: what fzf has to do after the menu
   esac
 }
 anders() { # anders ID: what changed in its folder since the last commit
-  local o f
+  local o f w
   ! unter_claude || die "das sieht nur vino selbst"
   f=$(datei "$1")
-  if [[ -f $f.json ]]; then o=$(feld "$f" ordner); else IFS=$'\x1f' read -r _ o _ < <(wilde "$1") || die "keine Sitzung »$1«"; fi
+  if [[ -f $f.json ]]; then o=$(feld "$f" ordner); else
+    w=$(wilde "$1") || die "keine Sitzung »$1«"
+    IFS=$'\x1f' read -r _ o _ <<<"$w"
+  fi
   git -C "$o" rev-parse --git-dir >/dev/null 2>&1 || die "Dieser Ordner wird nicht mit git verwaltet, darum lässt sich nichts vergleichen"
   [[ -n $(git -C "$o" status --porcelain) ]] || die "Dort ist seit dem letzten Speichern in git nichts geändert"
   printf '%s\n\nDateien (?? = neu, M = geändert, D = gelöscht):\n' "${o/#"$HOME"/\~}"
@@ -1775,8 +1779,10 @@ umtaufen() { # umtaufen NAME NEW: a name by hand
   [[ -n $neu ]] || die "Der Name braucht Buchstaben oder Zahlen"
   exec 9>"$state/lock"
   flock -w 10 9 || die "Sperre seit 10 s belegt – anderes arbeit läuft"
+  [[ -f $f.json ]] || die "keine Sitzung »$1« (arbeit liste)"
+  ! woanders "$f" || die "$1 gehört zu einem anderen tmux, hier lässt sie sich nicht umbenennen" # its pane number means another one here
   f=$(umbenennen "$f" "$neu") || die "Das ging nicht"
-  aendern "$f" '.hand = true | .benennen = false'
+  aendern "$f" '.hand = true' # not benennen: with the first prompt the hook still notes the task
   exec 9>&-
   echo "Heißt jetzt: $(feld "$f" name)"
 }
@@ -2033,7 +2039,7 @@ einreihen() {
     if [[ $g != "$ordner" && $(feld "$f" hand) != true ]]; then neu=$projekt${w:+/$w}; fi
     if [[ -n $wunsch ]]; then
       neu=$wunsch
-      aendern "$f" '.hand = true | .benennen = false'
+      aendern "$f" '.hand = true | if .auftrag != "" then .benennen = false else . end' # else the hook notes the task with the first prompt
     elif [[ -n $th && $(feld "$f" benennen) == true ]]; then
       aendern "$f" '.benennen = false'
       [[ $hand == true ]] || neu=$projekt/$th

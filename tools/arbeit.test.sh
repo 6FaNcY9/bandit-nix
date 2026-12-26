@@ -1040,13 +1040,27 @@ for b in 150 45; do
   schirm send-keys -t "$m" m; warte "bild $m | gq 'Gespräch lesen'"; schirm send-keys -t "$m" n; warte "bild $m | gq 'Projekt>'"; schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.5
   schirm send-keys -t "$m" Escape; warte "! schirm has-session -t =$m"
 done
+# the menu has the state of the list: a dead Claude is closed there as well
+setz Mein-Name zustand arbeitet sid tot start 1
+schirm new-session -d -s zu -x 150 -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl"
+warte "bild zu | gq 'Mein-Name .* zu '"; klick zu Mein-Name 2; warte "bild zu | gq 'Gespräch lesen'"
+bild zu | gq -e Anhalten -e 'Nachricht schreiben' && die "the menu of a dead one: $(bild zu)"
+schirm kill-session -t =zu
 # a new name: tmux and the claim, and it counts as given by hand
 a _griff r plain/titel <<<"Mein neuer Titel" >/dev/null; [[ $(wo "$(claim Mein-neuer-Titel pane)") == Mein-neuer-Titel && $(claim Mein-neuer-Titel hand) == true ]] || die "a name by hand"
 a _griff r Mein-neuer-Titel <<<"" >/dev/null; [[ -f $t/state/sitzungen/Mein-neuer-Titel.json ]] || die "an empty name is no name"
+# its first task still gets into the list, and another tmux server keeps its sessions
+setz Mein-neuer-Titel server /anderswo; nein 2 "anderen tmux" a _griff r Mein-neuer-Titel; setz Mein-neuer-Titel server "$(tmux display -p '#{socket_path}')"
+p=$(im_tmux u-eins "$S/my.proj" 77); warte 'lebt_noch u-eins'; a einreihen u-eins </dev/null >/dev/null; u=$(jq -r 'select(.sid == "u-eins") | .name' "$t"/state/sitzungen/*.json)
+a _griff r "$u" <<<"Eigener Name" >/dev/null; [[ $(claim Eigener-Name benennen) == true && $(claim Eigener-Name hand) == true ]] || die "the first task would get lost: $(cat "$t/state/sitzungen/Eigener-Name.json")"
+tmux kill-session -t =Eigener-Name
 nein 2 "nur vino" env CLAUDECODE=1 bash "$tool" _griff r Mein-neuer-Titel
 # what changed in the folder
 git -C "$S/alpha" -c user.email=t@t -c user.name=t commit -q --allow-empty -m y; echo Zeile-neu >"$S/alpha/neu.txt"
 a _griff d alpha/farben-schoener </dev/null >/dev/null; gq neu.txt <"$LOG.less" || die "changes: $(cat "$LOG.less")"
+p=$(im_tmux v-eins "$S/alpha" 78); warte 'lebt_noch v-eins'; rm -f "$LOG.less"
+out=$(a _griff d v-eins </dev/null 2>&1) || die "changes of one without a claim: $out"
+gq neu.txt <"$LOG.less" || die "changes of one without a claim: $(cat "$LOG.less")"; tmux kill-session -t =78
 git -C "$S/alpha" add neu.txt; a _griff d alpha/farben-schoener </dev/null >/dev/null; sed 's/\x1b\[[0-9;]*m//g' "$LOG.less" | gq -F '+Zeile-neu' || die "changes: $(cat "$LOG.less")"
 nein 2 "nur vino" env CLAUDECODE=1 bash "$tool" _griff d alpha/farben-schoener
 git -C "$S/alpha" rm -q -f neu.txt
