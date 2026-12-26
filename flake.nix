@@ -527,6 +527,7 @@
         test-gedaechtnis
         test-uebergangsplatte
         test-dns-guard
+        test-zsh-compinit
         test-lage
         test-liefern
         test-aufraeumen

@@ -58,6 +58,7 @@ in {
   test-wie = scriptTest "wie" ../tools "bash wie.test.sh" [];
   test-los = scriptTest "los" ../tools "bash los.test.sh" [];
   test-tafel = scriptTest "tafel" ../tools "bash tafel.test.sh" [pkgs.fzf pkgs.tmux pkgs.less];
+  test-zsh-compinit = scriptTest "zsh-compinit" ../modules/user/terminal "bash zsh-compinit.test.sh" [pkgs.zsh];
   test-farbe = scriptTest "farbe" ../tools "bash farbe.test.sh" [];
   test-palette = scriptTest "palette" ../tools "bash palette.test.sh" [];
   test-launcher = scriptTest "launcher" ../tools "bash launcher.test.sh" [];

@@ -77,9 +77,8 @@ in {
       # fzf-tab must be loaded after compinit — hook into completionInit
       completionInit = ''
         # grok completions (installed outside nix under ~/.grok)
-        fpath=(${config.home.homeDirectory}/.grok/completions/zsh $fpath)
-        mkdir -p ${config.xdg.cacheHome}/zsh
-        autoload -U compinit && compinit -i -d ${config.xdg.cacheHome}/zsh/zcompdump
+        fpath=(${config.home.homeDirectory}/.grok/completions/zsh $fpath ${pkgs.zsh-completions}/share/zsh/site-functions)
+        ${builtins.readFile ./zsh-compinit.zsh}
         source ${pkgs.zsh-fzf-tab}/share/fzf-tab/fzf-tab.plugin.zsh
         # fzf-tab-source: extra completions (git, systemd, cargo, pip, etc.)
         source ${inputs.fzf-tab-source}/fzf-tab-source.plugin.zsh
@@ -111,9 +110,6 @@ in {
       initContent = lib.mkAfter ''
         # you-should-use: typing git in full is fine, no reminder of the `g` alias
         YSU_IGNORED_ALIASES=("g")
-
-        # ── Extra completions (~150 tools) ───────────────────
-        fpath+=(${pkgs.zsh-completions}/share/zsh/site-functions)
 
         # ── Emacs mode ────────────────────────────────────────
         bindkey -e

@@ -1,7 +1,11 @@
 # Offline AI tier for freecode (`freecode --laptop`): a small coding model on the
 # laptop itself, for when there is no internet and bandit-lab is down.
 # Port 11435, because 11434 is the SSH tunnel to the lab's Ollama.
-{pkgs, ...}: {
+{
+  lib,
+  pkgs,
+  ...
+}: {
   services.ollama = {
     enable = true;
     package = pkgs.ollama-vulkan; # Radeon 760M iGPU; Ollama falls back to CPU if Vulkan fails
@@ -18,6 +22,8 @@
       OLLAMA_KEEP_ALIVE = "5m"; # give the RAM back soon after a session
     };
   };
+  # The loader waits for the network; started by ollama.service alone it no longer holds up multi-user.target.
+  systemd.services.ollama-model-loader.wantedBy = lib.mkForce ["ollama.service"];
   # 14 GB laptop: a runaway model must not take the desktop with it
   systemd.services.ollama.serviceConfig.MemoryMax = "7G";
 }

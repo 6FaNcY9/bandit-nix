@@ -21,6 +21,15 @@
       # No "export +AR +AS +CC …" list on cd into a dev shell; errors still show.
       settings.global.hide_env_diff = true;
     };
+    # Home Manager's zsh (it sets ZDOTDIR) runs compinit and starship itself, modules/user/terminal/zsh.nix;
+    # here both would run twice. Every other zsh, such as root's, still gets its completions.
+    zsh = {
+      enableGlobalCompInit = false;
+      promptInit = ''
+        PS1='%n@%m:%~%# '
+        [[ -n $ZDOTDIR ]] || { autoload -U compinit && compinit; }
+      '';
+    };
     virt-manager.enable = true;
     nh = {
       enable = true;
