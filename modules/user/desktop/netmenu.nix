@@ -77,6 +77,9 @@
       Type = "oneshot";
       ExecStart = "${pkgs.curl}/bin/curl -s https://ifconfig.me";
       StandardOutput = "file:%t/public-ip-cache";
+      # The user manager starts at boot (linger), some seconds before the network is up.
+      Restart = "on-failure";
+      RestartSec = 30;
     };
     Install.WantedBy = ["default.target"];
   };
