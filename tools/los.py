@@ -90,7 +90,15 @@ def auffrischen(projekt):
         f.write(meine[0] if meine else "")
 
 
+def stream():
+    """Stream mode (waybar-stream) is on while one of its flag files exists."""
+    lauf = os.environ.get("XDG_RUNTIME_DIR")
+    return bool(lauf) and any(os.path.exists(f"{lauf}/bar-stream-{art}") for art in ("auto", "manual"))
+
+
 def zuerst():
+    if stream():
+        return ""
     try:
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "--auffrischen"], start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

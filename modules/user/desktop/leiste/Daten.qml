@@ -27,6 +27,8 @@ Singleton {
     property var eigene: ({}) // the owner's settings
     readonly property string anordnung: eigene["leiste.anordnung"] === false ? "" : Logik.anordnung(kacheln, Hyprland.focusedWorkspace?.id ?? 0)
     property var warnungen: ({fehler: 0, platte: 0, dns: ""})
+    property var schritt: ({text: ""}) // the newest step of a Claude session
+    property bool kamera: false
     property var ki: ({})
     property var cpuZuletzt: null
     property var cpu: null
@@ -53,6 +55,7 @@ Singleton {
         stream: streamAuto.da || streamManuell.da,
         streamManuell: streamManuell.da,
         verborgen: verborgen,
+        schritt: schritt,
         ziel: netz.ziel,
         vpn: netz.vpn,
         netz: netz.netz,
@@ -65,6 +68,7 @@ Singleton {
         // a recording from an output (level meters) is no microphone; virtual sources have no type of their own
         // qmllint disable missing-property
         mikro: Pipewire.linkGroups.values.some(l => l.target?.type === PwNodeType.AudioInStream && l.source && !l.source.isSink && !l.source.isStream),
+        kamera: kamera,
         bild: Pipewire.nodes.values.some(n => n.type === PwNodeType.VideoSource && /xdph|xdg-desktop-portal/.test(n.name)),
         // qmllint enable missing-property
         stumm: ton.audio?.muted ?? false,
@@ -84,6 +88,27 @@ Singleton {
         jetzt: uhr.date
     }))
     readonly property UPowerDevice akku: UPower.displayDevice
+
+    // the section "System": the last four are only read while it is open
+    readonly property bool systemOffen: Funk.bereich === Logik.bereichNummer("system")
+    property var netzwerkZuletzt: null
+    property var tempo: null
+    property var container: null
+    property var protokoll: null
+    readonly property var profile: ({sparen: PowerProfile.PowerSaver, normal: PowerProfile.Balanced, leistung: PowerProfile.Performance})
+    readonly property var system: ({
+        cpu: cpu,
+        ram: ram,
+        hitze: hitze,
+        platte: warnungen.platte,
+        dns: warnungen.dns,
+        fehler: warnungen.fehler,
+        tempo: tempo,
+        container: container,
+        protokoll: protokoll,
+        profil: Object.keys(profile).find(p => profile[p] === PowerProfiles.profile),
+        profile: Object.keys(profile).filter(p => p !== "leistung" || PowerProfiles.hasPerformanceProfile)
+    })
 
     // ── the menu (Menue.qml) ──
     property bool menueOffen: false
@@ -209,6 +234,15 @@ Singleton {
             break;
         case "ruhe":
             Quickshell.execDetached(Konfig.befehle[wert ? "ruheAn" : "ruheAus"]);
+            break;
+        case "profil":
+            PowerProfiles.profile = profile[wert];
+            break;
+        case "programm":
+        case "programmMenue":
+        case "programmZurueck":
+        case "programmEintrag":
+            Programme.tun(was, wert);
             break;
         case "meldungenWeg":
             Meldungen.alleWeg();
@@ -438,6 +472,46 @@ Singleton {
         path: Konfig.pfad("streamManuell")
     }
 
+    // waybar-privacy switches stream mode on while the screen is shared, and off again
+    Process {
+        id: freigabeWaechter
+        running: true
+        command: Konfig.befehle.freigabeWaechter
+        onRunningChanged: if (!running) freigabeNeu.start()
+    }
+    Timer {
+        id: freigabeNeu
+        interval: 3000
+        onTriggered: freigabeWaechter.running = true
+    }
+
+    // ── the step of a session, the camera ──
+    Abfrage {
+        id: schrittHolen
+        command: Konfig.befehle.schritt
+        onAntwort: text => daten.schritt = Logik.jsonOder(text, daten.schritt)
+    }
+    Timer {
+        interval: 5000
+        running: !daten.verborgen
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: schrittHolen.los()
+    }
+    FileView { // the USB port of the camera sleeps while no program films, whichever way the program opened it
+        id: kameraDatei
+        path: Konfig.pfad("kamera")
+        printErrors: false
+        onLoaded: daten.kamera = text().trim() === "active"
+        onLoadFailed: daten.kamera = false
+    }
+    Timer {
+        interval: 3000
+        running: true
+        repeat: true
+        onTriggered: kameraDatei.reload()
+    }
+
     // ── git, ports, builds, arrangement, the owner's settings ──
     Abfrage {
         id: arbeitHolen
@@ -530,6 +604,48 @@ Singleton {
         path: Konfig.pfad("temperatur")
         printErrors: false
         onLoaded: daten.hitze = Logik.grad(text())
+    }
+
+    // ── the section "System" while it is open ──
+    onSystemOffenChanged: {
+        netzwerkZuletzt = null;
+        tempo = null;
+    }
+    Timer {
+        interval: 2000
+        running: daten.systemOffen
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: netzwerk.reload()
+    }
+    FileView {
+        id: netzwerk
+        path: Konfig.pfad("netzwerk")
+        onLoaded: {
+            const neu = Object.assign({um: Date.now()}, Logik.netzwerkLesen(text()));
+            daten.tempo = Logik.tempo(daten.netzwerkZuletzt, neu);
+            daten.netzwerkZuletzt = neu;
+        }
+    }
+    Abfrage {
+        id: containerHolen
+        command: Konfig.befehle.container
+        onAntwort: text => daten.container = Logik.containerNamen(Logik.jsonOder(text, {}))
+    }
+    Abfrage {
+        id: protokollHolen
+        command: Konfig.befehle.protokoll
+        onAntwort: text => daten.protokoll = Logik.protokollFehler(Logik.jsonOder(text, {}))
+    }
+    Timer {
+        interval: 30000
+        running: daten.systemOffen
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            containerHolen.los();
+            protokollHolen.los();
+        }
     }
 
     // ── sound ──

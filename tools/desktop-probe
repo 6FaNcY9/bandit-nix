@@ -6,7 +6,8 @@
 # (two silent outputs), a mocked UPower, BlueZ and NetworkManager and invented windows, sessions and IPs (documentation ranges).
 # Env from pkgs/desktop-probe: PROBE_LEISTE (QML folder), PROBE_KONFIG (its JSON), PROBE_FONTS (fontconfig file),
 # PROBE_ROFI (rofi themes, only for the scene starter), PROBE_FARBEN (hex: quiet, accent, border, ground), PROBE_TZDIR, PROBE_DBUS (session.conf), PROBE_FOOT (foot.ini), PROBE_AKKU (the UPower mock),
-# PROBE_KACHELN (hyprland/kacheln.lua), PROBE_FUNK (the BlueZ and NetworkManager mocks), PROBE_MAUS (the mouse), PROBE_ARBEIT and PROBE_TMUX (tools/arbeit and tmux.conf, for Alt+S).
+# PROBE_KACHELN (hyprland/kacheln.lua), PROBE_FUNK (the BlueZ and NetworkManager mocks), PROBE_MAUS (the mouse), PROBE_ARBEIT and PROBE_TMUX (tools/arbeit and tmux.conf, for Alt+S),
+# PROBE_PROGRAMM (the programs in the background), PROBE_LOS (the folder of los.py), PROBE_REGEL (the window rule of los).
 set -euo pipefail
 
 hilfe() {
@@ -15,7 +16,7 @@ desktop-probe – zeigt die neue Leiste in einem Käfig, ohne deinen Desktop zu 
 
   desktop-probe foto SZENE [DATEI]  Foto (Standard: ./SZENE.png)
   desktop-probe last [SEKUNDEN]     misst CPU und RAM im Leerlauf (Standard: 60)
-  desktop-probe test [meldungen|sitzungen|leiste]  klickt und tippt sich durch und prüft das Ergebnis (oder nur diese)
+  desktop-probe test [meldungen|sitzungen|leiste|oben]  klickt und tippt sich durch und prüft das Ergebnis (oder nur diese)
 
 Szenen: arbeit arbeit-haupt arbeit-reiter leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter
         menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus
@@ -44,11 +45,15 @@ attrappe() { # the commands of the shell: data commands print a file, everything
   local name=$1
   case $name in
   netzWaechter) exec sleep infinity ;;
+  freigabeWaechter)
+    echo "$name" >>/probe/aufrufe.log
+    exec sleep infinity
+    ;;
   sitzungen)
     [[ ! -e $F/haengt ]] || exec sleep infinity
     cat "$F/$name.json"
     ;;
-  netz | arbeit | warnungen) cat "$F/$name.json" ;;
+  netz | arbeit | warnungen | schritt | container | protokoll) cat "$F/$name.json" ;;
   hin) # one line per argument
     printf 'hin <%s>\n' "${@:2}" >>/probe/aufrufe.log
     [[ ! -e $F/weg ]] || exit 2 # like arbeit for a session that has ended
@@ -98,12 +103,17 @@ daten() { # invented data, SZENE changes it
   echo '{"git":{"ordner":"/tmp/home/src/laden","zweig":"kasse","geaendert":3,"vor":1,"nach":0},"ports":[],"bau":null}' >"$F/arbeit.json"
   printf '%s\n' heim:802-11-wireless:activated:Heimnetz v-labor:vpn::Labor v-buero:wireguard::Büro 'v-defekt:vpn::Alt\: defekt' >"$F/vpn"
   echo '{"fehler":0,"platte":41,"dns":"ok"}' >"$F/warnungen.json"
+  echo '{"text":""}' >"$F/schritt.json"
+  printf '%s\n' '{"text":"CTR 2","tooltip":"wiki (example/wiki:1)\nablage (example/db:2) [podman]"}' >"$F/container.json"
+  printf '%s\n' '{"text":"3 ERR 15m","class":"warn","tooltip":"Failed units: 0\n  none\n\nJournal errors, last 15 min: 3\n\nLast errors this boot:\n"}' >"$F/protokoll.json"
+  echo suspended >"$F/kamera"
   jq -n '{updated_at: (now | todateiso8601), seven_day: {used_percentage: 62}, five_hour: {used_percentage: 20}}' >~/.cache/claude-hud/usage.json
   echo 54000 >"$F/temperatur"
   echo 255 >"$F/licht/max_brightness"
   echo 179 >"$F/licht/brightness"
   PROBE_CPU=12 PROBE_RAM=41
   case $szene in
+  zwoelf | arbeit | stream) echo '{"text":"● Links im Wiki prüfen","class":"laeuft"}' >"$F/schritt.json" ;;&
   einsatz | stream | menue*) echo '{"vpn":"198.51.100.7","ziel":"192.0.2.42","netz":true,"lan":"192.0.2.17","tailscale":"198.51.100.23"}' >"$F/netz.json" ;;&
   arbeit*) echo '{"git":{"ordner":"/tmp/home/src/laden","zweig":"kasse","geaendert":3,"vor":1,"nach":0},"ports":[{"port":8000,"offen":true},{"port":3000,"offen":false}],"bau":250}' >"$F/arbeit.json" ;;&
   einsatz | stream) echo '{"git":{"ordner":"/tmp/home/src/laden","zweig":"kasse","geaendert":3,"vor":1,"nach":0},"ports":[{"port":4444,"offen":true}],"bau":null}' >"$F/arbeit.json" ;;&
@@ -128,6 +138,8 @@ daten() { # invented data, SZENE changes it
       n=$((n + 100))
       echo "cpu $((n * PROBE_CPU / 100)) 0 0 $((n * (100 - PROBE_CPU) / 100)) 0 0 0 0 0 0" >"$F/stat.neu"
       mv "$F/stat.neu" "$F/stat"
+      printf '%s\n' "head|" "    lo: 9 9 0 0 0 0 0 0 9 9 0 0 0 0 0 0" " wlan0: $((n * 2400)) 9 0 0 0 0 0 0 $((n * 60)) 9 0 0 0 0 0 0" >"$F/netzwerk.neu" # 1,2 MB/s and 30 kB/s
+      mv "$F/netzwerk.neu" "$F/netzwerk"
       sleep 0.2
     done
   ) &
@@ -238,6 +250,11 @@ starte() { # starte SZENE: the whole fake desktop; sets qs
   python3 /desktop-probe-funk >/probe/funk.log 2>&1 &
   bis grep -q bereit /probe/akku.log
   bis grep -q bereit /probe/funk.log
+  if [[ $szene != leer ]]; then # the scene without anything has no program in the background
+    python3 /desktop-probe-programm >/probe/programme.log 2>&1 &
+    programme_pid=$!
+    bis grep -q bereit /probe/programm.log
+  fi
 
   cat >~/.config/pipewire/pipewire.conf.d/probe.conf <<'CONF'
 context.objects = [
@@ -268,6 +285,7 @@ hl.config({
 })
 dofile("/kacheln.lua")
 kacheln.wieder()
+dofile("/los-regel.lua")
 hl.bind("SUPER + i", hl.dsp.global("quickshell:menue"))
 hl.bind("SUPER + c", hl.dsp.exec_cmd("~/.local/bin/arbeit _taste sitzungen"))
 hl.bind("SUPER + n", hl.dsp.exec_cmd("~/.local/bin/arbeit _taste naechste"))
@@ -277,7 +295,12 @@ LUA
   # the real arbeit behind the keys (Super+C, Super+N, Alt+S); only the picker itself is left out
   mkdir -p ~/.local/bin
   printf '%s\n' "#!$BASH" 'if [[ $1 == wahl ]]; then echo wahl >>/probe/aufrufe.log; else exec bash /arbeit "$@"; fi' >~/.local/bin/arbeit
-  chmod +x ~/.local/bin/arbeit
+  # the real los, with an invented first task; bm is missing, so it stays
+  mkdir -p ~/.cache/los ~/.config/kitty
+  echo 'Beispiel: den Garten gießen (vino, 2026-12-26)' >~/.cache/los/zuerst.txt
+  printf '%s\n' "#!$BASH" 'exec python3 /tools/los.py "$@"' >~/.local/bin/los
+  printf '%s\n' 'font_family 0xProto Nerd Font Mono' 'font_size 16' 'confirm_os_window_close 0' "background #${f[3]}" >~/.config/kitty/kitty.conf # as on the laptop
+  chmod +x ~/.local/bin/arbeit ~/.local/bin/los
   WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 labwc >/probe/labwc.log 2>&1 &
   bis test -S "$XDG_RUNTIME_DIR/wayland-0"
   # the watchdog fd is what start-hyprland passes; without it Hyprland paints a warning over the photo
@@ -359,7 +382,7 @@ testen() {
   pruefe "Esc schließt" menue_weg
 
   menue_auf
-  tasten Down Down Down Down Down Down Down Down Down Right Right Right Return
+  tasten Down Down Down Down Down Down Down Down Down Down Down Right Right Right Return
   sleep 0.5
   pruefe "Aus fragt erst und tut nichts" eval 'menue_da && gerufen aus 0'
   tasten Return
@@ -372,7 +395,7 @@ testen() {
   pruefe "das Menü ist danach zu" menue_weg
 
   menue_auf
-  tasten Down Down Down Down Down Down Down Down Down Right Right Return
+  tasten Down Down Down Down Down Down Down Down Down Down Down Right Right Return
   sleep 0.5
   pruefe "Neu starten fragt erst" eval 'menue_da && gerufen neustart 0'
   tasten Up Escape
@@ -470,6 +493,149 @@ testen_leiste() {
   klick 25 20
   pruefe "noch einmal: Mitte" anordnung_ist mitte
   hyprctl eval 'kacheln.setze("auto")' >/dev/null
+}
+
+# ── test: what the bar at the bottom had: Los, step, privacy, programs in the background, system ──
+los_da() { hyprctl clients -j | jq -e '[.[] | select(.class == "los")] | length == 1' >/dev/null; }
+los_weg() { hyprctl clients -j | jq -e 'all(.class != "los")' >/dev/null; }
+los_platz() { hyprctl clients -j | jq -r '.[] | select(.class == "los") | "\(.floating) \(.at[0] + .size[0]) \(.at[1]) \(.size[0])x\(.size[1])"'; }
+programm_rief() { [[ $(tail -n 1 /probe/programm.log) == "$1" ]]; }
+strom_ist() { gdbus call --system -d org.freedesktop.UPower.PowerProfiles -o /org/freedesktop/UPower/PowerProfiles \
+  -m org.freedesktop.DBus.Properties.Get org.freedesktop.UPower.PowerProfiles ActiveProfile | grep -q "'$1'"; }
+schritt_neu() { jq -nc --arg t "$1" '{text: $t, class: "laeuft"}' >"$F/schritt.json" && sleep 6; } # the bar asks every 5 s
+symbol_da() { [[ $(grim -g "1582,559 1x1" -t ppm - | tail -c 3 | od -An -tu1) == *40*200*90 ]]; } # the green square of "Dateiversand"
+testen_oben() {
+  local a w
+  # the real one (waybar-privacy) switches stream mode on while the screen is shared
+  pruefe "der Wächter für die Bildschirm-Freigabe läuft" grep -qx freigabeWaechter /probe/aufrufe.log
+  lua 'hl.dsp.focus({ window = "title:^HEAD$" })'
+  klick 2145 20
+  pruefe "Klick auf Los öffnet das Menü los" los_da
+  pruefe "unter der Leiste am rechten Rand, 130 x 36 Zeichen" eval '[[ $(los_platz) == "true 2254 44 1691x1225" ]]'
+  pruefe "auf jeder Arbeitsfläche" eval 'hyprctl clients -j | jq -e "any(.class == \"los\" and .pinned)"'
+  klick 2145 20
+  pruefe "noch ein Klick schließt es" los_weg
+  klick 2145 20
+  bis los_da
+  sleep 1.5 # los itself starts
+  tasten Escape
+  pruefe "Esc auch" los_weg
+  hyprctl output create headless ZWEI >/dev/null
+  bis eval '(($(leisten) == 2))'
+  lua 'hl.dsp.focus({ monitor = "ZWEI" })'
+  klick $(((2256 + 1169) * 2256 / (2256 + 1280))) 20 # the mouse reaches over both screens now
+  pruefe "kleiner Bildschirm: nie größer als der freie Platz" eval '[[ $(los_platz) == "true 3534 44 1276x754" ]]'
+  tasten Escape
+  hyprctl output remove ZWEI >/dev/null
+  bis eval '(($(leisten) == 1))'
+  bis los_weg
+  lua 'hl.dsp.focus({ window = "title:^HEAD$" })'
+  sleep 0.5
+
+  # few windows, so that there is room
+  for a in $(hyprctl clients -j | jq -r '.[] | select(.workspace.id != 1) | .address'); do lua "hl.dsp.window.close({ window = \"address:$a\" })"; done
+  bis eval '(($(hyprctl clients -j | jq length) <= 3))'
+  while ((10#$(date +%S) > 30)); do sleep 1; done # no photo pair across a full minute
+  schritt_neu ""
+  leiste_foto /tmp/ohne.ppm
+  schritt_neu "● Links prüfen"
+  pruefe "der Schritt einer Sitzung steht in der Leiste" anders /tmp/ohne.ppm
+  echo active >"$F/kamera"
+  leiste_foto /tmp/mit.ppm
+  pruefe "Kamera an: ein Wort in der Leiste" anders /tmp/mit.ppm
+  echo suspended >"$F/kamera"
+  pruefe "Kamera aus: es ist weg" wie_foto /tmp/mit.ppm
+  pw-record -P '{ stream.capture.sink = true }' --target lautsprecher /tmp/ton.wav 2>/dev/null &
+  a=$!
+  bis eval 'pw-link -l | grep -q "pw-record:input"'
+  sleep 0.5
+  pruefe "ein Pegel, der den Ausgang misst, ist kein Mikrofon" wie_foto /tmp/mit.ppm
+  kill "$a"
+  pw-cli create-node adapter '{ factory.name = support.null-audio-sink node.name = mikro media.class = Audio/Source/Virtual object.linger = true audio.position = [ FL FR ] }' >/dev/null 2>&1
+  bis eval 'pw-link -o | grep -q mikro:capture'
+  pw-record --target mikro /tmp/ton.wav 2>/dev/null &
+  a=$!
+  pruefe "ein Programm nimmt auf: ein Wort in der Leiste" anders /tmp/mit.ppm
+  kill "$a"
+  pruefe "Aufnahme zu Ende: es ist weg" wie_foto /tmp/mit.ppm
+  while ((10#$(date +%S) > 25)); do sleep 1; done
+  : >"$XDG_RUNTIME_DIR/bar-stream-auto"
+  sleep 1
+  leiste_foto /tmp/strom1.ppm
+  schritt_neu "● Etwas ganz Geheimes"
+  pruefe "Stream-Modus: kein Schritt, anderer Text, gleiches Bild" wie_foto /tmp/strom1.ppm
+  rm "$XDG_RUNTIME_DIR/bar-stream-auto"
+  schritt_neu "● Links prüfen"
+  klick "$(schritt_x)" 20
+  pruefe "Klick auf den Schritt öffnet die Arbeitsansicht" gerufen schrittZeigen 1
+
+  menue_auf
+  tasten 7 Down Right Return
+  pruefe "Programme: „Öffnen“ öffnet das Programm" programm_rief "Dateiversand: Klick"
+  pruefe "und schließt das Menü" menue_weg
+  menue_auf
+  tasten 7
+  sleep 0.3
+  klick 1700 559 rechts
+  pruefe "Rechtsklick in die Zeile auch" eval 'menue_weg && (($(grep -c "Dateiversand: Klick" /probe/programm.log) == 2))'
+  menue_auf
+  tasten 7
+  sleep 0.3
+  w=$(bild "1503,600 1x1") # the ground of an open section
+  klick 1700 559
+  pruefe "Klick zeigt das Menü des Programms" eval '[[ $(bild "1503,740 1x1") == "$w" ]] && menue_da'
+  tasten Down Down Down Return
+  sleep 0.5
+  tasten Down Down Down Down Return
+  pruefe "Untermenü: Downloads" programm_rief "Dateiversand: Downloads"
+  pruefe "danach ist das Menü zu" menue_weg
+  menue_auf
+  tasten 7 Down Down Return
+  pruefe "Programm, das keinen Klick kennt (rquickshare): Enter öffnet es" menue_da
+  sleep 0.3
+  tasten Down Return
+  pruefe "und die Zeile darin wirkt" programm_rief "Wolke: Jetzt abgleichen"
+
+  menue_auf
+  tasten 7
+  sleep 0.3
+  pruefe "ohne Stream-Modus stehen dort Namen" eval '! gleich "1565,545 160x28|1565,591 160x28"'
+  pruefe "und das Symbol des Programms" symbol_da
+  : >"$XDG_RUNTIME_DIR/bar-stream-manual"
+  pruefe "Stream-Modus: Programme verborgen" gleich "1565,545 160x28|1565,591 160x28"
+  pruefe "Stream-Modus: kein Symbol" eval '! symbol_da'
+  tasten 8
+  sleep 1
+  w=$(bild "1565,828 660x30")
+  rm "$XDG_RUNTIME_DIR/bar-stream-manual"
+  pruefe "System: Container ohne Namen im Stream-Modus" eval '[[ $(bild "1565,828 660x30") != "$w" ]]'
+  tasten Down Right Right Return
+  pruefe "Strom: Leistung" strom_ist performance
+  tasten Left Left Return
+  pruefe "Strom: Sparen" strom_ist power-saver
+  tasten Escape
+  bis menue_weg
+
+  kill "$programme_pid"
+  menue_auf
+  tasten 7
+  sleep 0.3
+  pruefe "kein Programm mehr: der Bereich fehlt" eval '[[ $(bild "1521,493 34x34") != $(bild "1521,439 34x34") ]] && ! gefuellt 500'
+  python3 /desktop-probe-programm >/probe/programme.log 2>&1 &
+  programme_pid=$!
+  sleep 1
+  tasten 7
+  sleep 0.3
+  pruefe "ein Programm startet: es erscheint von selbst" symbol_da
+  tasten Escape
+  bis menue_weg
+}
+schritt_x() { # the middle of the step's button: right of the button of the session, which is yellow
+  grim -g "0,8 2256x1" -t ppm - | python3 -c '
+import sys
+d = sys.stdin.buffer.read().split(b"\n255\n", 1)[1]
+gelb = [x for x in range(2256) if d[3 * x] > 180 and 130 < d[3 * x + 1] < 190 and d[3 * x + 2] < 110]
+print(max(gelb) + 60)'
 }
 
 # ── test: Bluetooth, WLAN, VPN ──
@@ -613,7 +779,7 @@ testen_funk() {
   jq -c '.netz = false' "$F/netz.json" >"$F/n" && mv "$F/n" "$F/netz.json"
   : >~/src/sec/.pentest-session # the shell asks again when the target changes
   sleep 1
-  klick 1405 20
+  klick 1335 20
   pruefe "Klick auf „Netz weg“ öffnet das Menü bei WLAN" eval 'menue_da && gefuellt 392'
   tasten Escape
   genau "und schaltet nichts" ""
@@ -846,18 +1012,18 @@ testen_sitzungen() {
   sprung "ein hängendes arbeit gibt nach 15 s auf, dann ist die Liste da" "hin <rezepte>"
 
   # the clock opens the calendar
-  klick 2120 20
+  klick 2050 20
   pruefe "Klick auf die Uhr öffnet das Menü" menue_da
   sleep 0.4
-  monat() { grim -g "1564,630 450x228" -t ppm "$1"; } # the days
+  monat() { grim -g "1564,738 450x228" -t ppm "$1"; } # the days
   monat /probe/monat.ppm
   tasten Right
   pruefe "Pfeil rechts: ein anderer Monat" eval 'monat /probe/jetzt.ppm && ! gleiche_worte /probe/jetzt.ppm /probe/monat.ppm'
   tasten Home
   pruefe "Pos1: wieder dieser" eval 'monat /probe/jetzt.ppm && gleiche_worte /probe/jetzt.ppm /probe/monat.ppm'
-  klick 1592 723 # Monday and Tuesday of the second week: there in every month
+  klick 1592 831 # Monday and Tuesday of the second week: there in every month
   monat /probe/monat.ppm
-  klick 1656 723
+  klick 1656 831
   pruefe "Klick auf einen Tag wählt ihn" eval 'monat /probe/jetzt.ppm && ! gleiche_worte /probe/jetzt.ppm /probe/monat.ppm'
   tasten Left
   pruefe "Pfeil links: der Tag davor" eval 'monat /probe/jetzt.ppm && gleiche_worte /probe/jetzt.ppm /probe/monat.ppm'
@@ -927,7 +1093,7 @@ waechter() { awk '$0 == "gdbus" || $0 == "grep" {n++} END {print n + 0}' /proc/[
 popup_da() { (($(popup_hoehe) > 0)); }
 popup_weg() { ! popup_da; }
 hinweis_da() { hyprctl layers -j | jq -e '[.. | objects | select(.namespace? == "leiste-hinweis")] | length == 1' >/dev/null; } # the bar's own short answer
-knopf_da() { ! gleich "1140,4 120x34|900,4 120x34"; } # the right half of the bar has grown by one button
+knopf_da() { ! gleich "1070,4 120x34|830,4 120x34"; } # the right half of the bar has grown by one button
 popup_foto() { grim -g "1728,50 520x$(popup_hoehe)" -t ppm "$1"; }
 popup_wie() { popup_foto /probe/jetzt.ppm && gleiche_worte /probe/jetzt.ppm "$1"; } # popup_wie FILE
 gleiche_worte() { # gleiche_worte FILE FILE: letters may sit a part of a pixel beside: each colour is then right there or next to it
@@ -1195,7 +1361,7 @@ innen() {
     if [[ $arg == menue* ]]; then
       menue_auf
       case $arg in
-      menue-aus) tasten Down Down Down Down Down Down Down Down Down Right Right Right Return ;;
+      menue-aus) tasten Down Down Down Down Down Down Down Down Down Down Down Right Right Right Return ;;
       menue-stumm) tasten m Down ;;
       menue-bluetooth) tasten 3 Down Down Return Up ;; # the speaker fails
       menue-stream-bluetooth) tasten 3 Down ;;
@@ -1265,6 +1431,7 @@ innen() {
     testen_sitzungen
     testen_meldungen
     testen_funk
+    testen_oben
     testen_leiste # last: it closes windows
     ;;
   esac
@@ -1304,7 +1471,7 @@ last)
   ;;
 test)
   arg=${2:-}
-  [[ -z $arg || $arg == meldungen || $arg == sitzungen || $arg == leiste ]] || { echo "desktop-probe: test, oder test mit meldungen, sitzungen, leiste" >&2; exit 2; }
+  [[ -z $arg || $arg == meldungen || $arg == sitzungen || $arg == leiste || $arg == oben ]] || { echo "desktop-probe: test, oder test mit meldungen, sitzungen, leiste, oben" >&2; exit 2; }
   ;;
 hilfe | --hilfe | -h | --help) hilfe; exit 0 ;;
 *) hilfe >&2; exit 2 ;;
@@ -1325,6 +1492,7 @@ bwrap --unshare-all --die-with-parent --new-session --clearenv \
   --ro-bind "$(realpath -- "${BASH_SOURCE[0]}")" /desktop-probe --ro-bind "$PROBE_AKKU" /desktop-probe-akku \
   --ro-bind "$PROBE_MAUS" /desktop-probe-maus --ro-bind "$PROBE_FUNK" /desktop-probe-funk \
   --ro-bind "$(realpath -- "$PROBE_ROFI")" /rofi --ro-bind "$PROBE_ARBEIT" /arbeit --ro-bind "$PROBE_TMUX" /tmux.conf \
+  --ro-bind "$PROBE_PROGRAMM" /desktop-probe-programm --ro-bind "$PROBE_LOS" /tools --ro-bind "$PROBE_REGEL" /los-regel.lua \
   --ro-bind "$PROBE_KACHELN" /kacheln.lua \
   --ro-bind "$(realpath -- "$PROBE_KONFIG")" /konfig.json --setenv LEISTE_KONFIG /konfig.json \
   --setenv PATH "$PATH" --setenv HOME /tmp/home --setenv XDG_RUNTIME_DIR /tmp/rt \

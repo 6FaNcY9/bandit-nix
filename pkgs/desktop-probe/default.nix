@@ -19,6 +19,7 @@
   grim,
   hyprland,
   jq,
+  kitty,
   labwc,
   libnotify,
   pipewire,
@@ -37,7 +38,7 @@
   zeilen = lib.splitString "\n" (builtins.readFile farbdatei);
   # value of `key: "value"` in the palette file
   wert = key: lib.head (lib.concatMap (z: let m = builtins.match "[ ]*${key}: \"([^\"]*)\"" z; in lib.optionals (m != null) m) zeilen);
-  python = python3.withPackages (ps: [ps.python-dbusmock]);
+  python = python3.withPackages (ps: [ps.python-dbusmock ps.pygobject3]);
   hex = slot: lib.removePrefix "#" (wert slot);
   foot-ini = writeText "foot.ini" ''
     font=0xProto Nerd Font Mono:size=16
@@ -49,6 +50,12 @@
     regular2=${hex "base0B"}
     regular3=${hex "base0A"}
   '';
+  # the laptop's own rule for the window of `los`; the module needs its pkgs only for the start commands
+  los-regel = lib.findFirst (r: r.name == "los") null (map (r: lib.head r._args)
+    (import ../../modules/user/desktop/hyprland/rules.nix {
+      inherit lib;
+      pkgs = {};
+    }).wayland.windowManager.hyprland.settings.window_rule);
   konfig = writeText "leiste-probe.json" (builtins.toJSON (import ../../modules/user/desktop/leiste/konfig.nix {
     schema = wert "name";
     farbe = wert;
@@ -57,12 +64,13 @@
     schriftPt = 16;
     rund = 4;
     meldungen = true;
-    # every command is the logging stand-in of the script itself, only the VPN watcher (NetworkManager is mocked) and do not disturb are real
+    # every command is the logging stand-in of the script itself, only the VPN watcher (NetworkManager is mocked), do not disturb and the window of `los` are real
     befehle =
       {
         vpnWaechter = ["bash" "${../../tools/leiste-vpn.sh}"];
         anordnungVor = ["hyprctl" "eval" "kacheln.weiter(1)"];
         anordnungZurueck = ["hyprctl" "eval" "kacheln.weiter(-1)"];
+        los = ["bash" "${../../tools/leiste-los.sh}" "/tmp/home/.local/bin/los"];
         ruheAn = ["bash" "${../../tools/leiste-ruhe.sh}" "an"];
         ruheAus = ["bash" "${../../tools/leiste-ruhe.sh}" "aus"];
       }
@@ -71,6 +79,11 @@
         "netz"
         "arbeit"
         "warnungen"
+        "schritt"
+        "schrittZeigen"
+        "container"
+        "protokoll"
+        "freigabeWaechter"
         "gitZeigen"
         "portsZeigen"
         "netzWaechter"
@@ -101,6 +114,8 @@
     pfade = {
       stat = "~/falsch/stat";
       speicher = "~/falsch/meminfo";
+      netzwerk = "~/falsch/netzwerk";
+      kamera = "~/falsch/kamera";
     };
   }));
 in
@@ -108,7 +123,7 @@ in
     name = "desktop-probe";
     # German quotes and a literal ~ are text for the photo; the $ is for awk, jq and sed.
     excludeShellChecks = ["SC1111" "SC2016" "SC2088"];
-    runtimeInputs = [bash bubblewrap coreutils dbus foot fzf gawk getconf glib gnugrep gnused grim hyprland jq labwc libnotify pipewire python quickshell rofi tmux util-linux wireplumber wtype];
+    runtimeInputs = [bash bubblewrap coreutils dbus foot fzf gawk getconf glib gnugrep gnused grim hyprland jq kitty labwc libnotify pipewire python quickshell rofi tmux util-linux wireplumber wtype];
     text =
       ''
           PROBE_LEISTE=''${PROBE_LEISTE:-${../../modules/user/desktop/leiste}}
@@ -118,6 +133,12 @@ in
           PROBE_FARBEN="${hex "base04"} ${hex repo.lookRoles.${wert "name"}.focus} ${hex "base02"} ${hex "base10"}"
           PROBE_AKKU=${./akku.py}
           PROBE_FUNK=${./funk.py}
+          PROBE_PROGRAMM=${./programm.py}
+          PROBE_LOS=${lib.fileset.toSource {
+          root = ../../tools;
+          fileset = lib.fileset.unions [../../tools/los.py ../../tools/los.toml];
+        }}
+          PROBE_REGEL=${writeText "los-regel.lua" "hl.window_rule(${lib.generators.toLua {} los-regel})"}
           PROBE_MAUS=${./maus.py}
           PROBE_KACHELN=${../../modules/user/desktop/hyprland/kacheln.lua}
           PROBE_ARBEIT=${../../tools/arbeit}

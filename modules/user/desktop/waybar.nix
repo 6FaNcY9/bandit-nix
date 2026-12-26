@@ -1,6 +1,5 @@
 {
   config,
-  lib,
   pkgs,
   bandit,
   ...
@@ -181,10 +180,10 @@
   lage = "${bandit.workstation.homeDirectory}/.local/bin/lage";
 in {
   programs.waybar = {
-    enable = true;
+    # The new bar (leiste/default.nix) replaces both bars; it and the palette still use the scripts installed below.
+    enable = config.desktop.leiste == "waybar";
 
-    # The new bar (leiste/default.nix) replaces this one.
-    settings.mainBar = lib.mkIf (config.desktop.leiste == "waybar") {
+    settings.mainBar = {
       layer = "top";
       position = "top";
       # Text is Stylix's desktop size (pt); the bar is twice the text height.
@@ -701,6 +700,10 @@ in {
   home.file.".local/bin/waybar-stream".source = "${barStream}/bin/waybar-stream";
   # read raw by the rofi palette (waybar-target get)
   home.file.".local/bin/waybar-target".source = "${barTarget}/bin/waybar-target";
+  # called by the new bar (leiste/default.nix)
+  home.file.".local/bin/waybar-privacy".source = "${barPrivacy}/bin/waybar-privacy";
+  home.file.".local/bin/waybar-containers".source = "${barContainers}/bin/waybar-containers";
+  home.file.".local/bin/waybar-logs".source = "${barLogs}/bin/waybar-logs";
 
   # claude-hud writes its usage snapshot only into an existing directory (see barAi).
   xdg.cacheFile."claude-hud/.keep".text = "";

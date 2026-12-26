@@ -65,13 +65,13 @@ in {
   test-leiste =
     scriptTest "leiste" (pkgs.lib.fileset.toSource {
       root = ../.;
-      fileset = pkgs.lib.fileset.unions [../modules/user/desktop/leiste ../tools/leiste.test.sh ../modules/user/desktop/hyprland/kacheln.lua ../tools/leiste-arbeit.sh ../tools/leiste-netz.sh ../tools/leiste-ruhe.sh ../tools/leiste-vpn.sh ../tools/leiste-warnungen.sh ../tools/leiste-zu.sh];
+      fileset = pkgs.lib.fileset.unions [../modules/user/desktop/leiste ../tools/leiste.test.sh ../modules/user/desktop/hyprland/kacheln.lua ../tools/leiste-arbeit.sh ../tools/leiste-los.sh ../tools/leiste-netz.sh ../tools/leiste-ruhe.sh ../tools/leiste-vpn.sh ../tools/leiste-warnungen.sh ../tools/leiste-zu.sh];
     }) ''
       bash tools/leiste.test.sh
       cd modules/user/desktop/leiste
       node --test logik.test.js
       # Quickshell finds its singletons by itself; qmllint needs them listed, and the files with full path.
-      printf 'singleton %s 1.0 %s.qml\n' Daten Daten Funk Funk Konfig Konfig Meldungen Meldungen >qmldir
+      printf 'singleton %s 1.0 %s.qml\n' Daten Daten Funk Funk Konfig Konfig Meldungen Meldungen Programme Programme >qmldir
       qmllint --max-warnings 0 -I ${pkgs.quickshell}/lib/qt-6/qml -I ${pkgs.qt6.qtdeclarative}/lib/qt-6/qml "$PWD"/*.qml
     '' [pkgs.nodejs pkgs.qt6.qtdeclarative pkgs.git];
   test-bnet = scriptTest "bnet" ../tools/bnet "sh test_bnet.sh" [];

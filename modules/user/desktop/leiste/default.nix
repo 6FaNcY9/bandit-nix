@@ -1,5 +1,6 @@
-# The new desktop shell's bar (Quickshell, plan 2026-12-24) as a user service. "waybar" is the way back: Waybar's top bar
-# and nothing of this. The bottom Waybar stays in both until its parts have moved.
+# The new desktop shell's bar (Quickshell, plan 2026-12-24) as a user service. "waybar" is the way back: Waybar's two bars
+# and nothing of this. With "neu" Waybar does not run at all; the bar and the palette still call its scripts in ~/.local/bin
+# (waybar.nix).
 {
   config,
   lib,
@@ -39,6 +40,12 @@
     runtimeInputs = [pkgs.libnotify];
     text = builtins.readFile ../../../../tools/leiste-zu.sh;
   };
+  losFenster = pkgs.writeShellApplication {
+    name = "leiste-los";
+    # hyprctl comes from the system
+    runtimeInputs = [pkgs.kitty pkgs.util-linux];
+    text = builtins.readFile ../../../../tools/leiste-los.sh;
+  };
   # C.UTF-8: the states stay English and the names whole. It never asks for a password (that needs --ask).
   nmcli = ["${pkgs.coreutils}/bin/env" "LC_ALL=C.UTF-8" "${pkgs.networkmanager}/bin/nmcli"];
   ruhe = lib.getExe config.desktop.ruhe;
@@ -66,7 +73,13 @@
       gitZeigen = [(lib.getExe pkgs.kitty) (lib.getExe pkgs.lazygit) "-p"];
       portsZeigen = [(lib.getExe pkgs.kitty) "${pkgs.procps}/bin/watch" "-t" "-n" "2" "${pkgs.iproute2}/bin/ss -tulnp"];
       warnungen = [(lib.getExe warnungen)];
+      schritt = ["${bin}/lage" "bar" "schritt"];
+      schrittZeigen = ["${bin}/lage" "bar" "schritt" "--open"];
+      container = ["${bin}/waybar-containers"];
+      protokoll = ["${bin}/waybar-logs"];
+      los = [(lib.getExe losFenster) "${bin}/los"];
       # setpriv: ends with the bar, as in leiste-vpn.sh
+      freigabeWaechter = ["${pkgs.util-linux}/bin/setpriv" "--pdeathsig" "TERM" "${bin}/waybar-privacy"];
       netzWaechter = ["${pkgs.util-linux}/bin/setpriv" "--pdeathsig" "TERM" "${pkgs.iproute2}/bin/ip" "-o" "monitor" "link" "address" "route"];
       vpnListe = nmcli ++ ["-t" "-f" "UUID,TYPE,STATE,NAME" "connection" "show"];
       vpnWaechter = [(lib.getExe vpnWaechter)];
@@ -106,6 +119,8 @@
     # k10temp Tctl by PCI path; the numbers in both paths change between boots. No match: the bar shows no heat.
     for f in /sys/devices/pci0000:00/0000:00:18.3/hwmon/hwmon*/temp1_input; do export LEISTE_TEMPERATUR=$f; break; done
     for f in /sys/class/backlight/*; do export LEISTE_LICHT=$f; break; done
+    # The device node is an interface of the camera, its parent the USB port.
+    for f in /sys/class/video4linux/video0/device/../power/runtime_status; do export LEISTE_KAMERA=$f; break; done
     # Quickshell's own crash handler writes its whole log and a report to ~/.cache/quickshell/crashes, opens a window and starts
     # itself again in the same process, which systemd never sees. Without it a crash is one, and Restart= below does the rest.
     export QS_DISABLE_CRASH_HANDLER=1
@@ -118,7 +133,7 @@ in {
   options.desktop.leiste = lib.mkOption {
     type = lib.types.enum ["neu" "waybar"];
     default = "neu";
-    description = "The bar on top: the own Quickshell shell or Waybar as before.";
+    description = "The desktop's bar: the own Quickshell shell on top, or Waybar on top and at the bottom as before.";
   };
   options.desktop.meldungen = lib.mkOption {
     type = lib.types.enum ["leiste" "mako"];

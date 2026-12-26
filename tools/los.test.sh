@@ -76,6 +76,15 @@ los --auffrischen
 [[ $(cat "$HOME/.cache/los/zuerst.txt") == "Anzeige aufgeben (vino, 2026-12-26)" ]]
 los </dev/null
 grep -qF 'ZUERST: Anzeige aufgeben' "$t/args"
+# not in stream mode, on by itself or by hand
+mkdir "$t/rt"
+for art in auto manual; do
+  : >"$t/rt/bar-stream-$art"
+  XDG_RUNTIME_DIR=$t/rt los </dev/null
+  grep -q 'tippen = suchen' "$t/args"
+  (($(grep -c 'ZUERST\|Anzeige' "$t/args") == 0))
+  rm "$t/rt/bar-stream-$art"
+done
 
 # practice on a short list: right, alias, wrong; three right answers make it learned
 cat >"$t/kurz.toml" <<'EOF'

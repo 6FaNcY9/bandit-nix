@@ -21,7 +21,7 @@ Diese Seite ist die Landkarte. Regeln für Agenten stehen in `AGENTS.md`.
 | Fenster: Abstände, Ränder, Verhalten | `modules/user/desktop/hyprland/settings.nix` |
 | Farben | `themes/`, umschalten mit `farbe` (`hosts/bandit/farben.nix`), Rollen dazu in `lib/repository.nix` und `modules/user/look.nix` |
 | Leiste oben und Seitenmenü (Super+I) | `modules/user/desktop/leiste/`, Tasten und Zeilen in `modules/user/desktop/leiste/logik.js` |
-| Leiste unten (Waybar) | `modules/user/desktop/waybar.nix` |
+| Alte Leisten (Waybar, nur mit `desktop.leiste = "waybar"`) | `modules/user/desktop/waybar.nix` |
 | Starter und alle Auswahl-Listen | `modules/user/desktop/rofi-wayland.nix`, `tools/launcher.sh` |
 | Meldungen | `modules/user/desktop/mako.nix` |
 | Terminal (kitty) | `modules/user/terminal/kitty.nix` |

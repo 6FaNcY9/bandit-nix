@@ -149,18 +149,23 @@ function anordnungsKnopf(name) {
     }];
 }
 
-// Both halves for a bar of `platz` px. While the windows have less than GUT characters each, the buttons on the right that
-// are only good to know (weg, the highest first) make room.
+// Both halves for a bar of `platz` px. When room is short, buttons on the right leave, the highest `weg` first. Each step
+// [from which weg, characters] goes on until every window has that many: from 20 what is only good to know, from 10 what the
+// menu shows as well, below that (0 characters: only the active window and "+N" are left) the warnings. A button without `weg` always stays.
 var GUT = 8;
+var STUFEN = [[20, GUT], [10, MIN_ZEICHEN], [1, 0]];
 function zeilen(liste, rechts, platz, ch, name) {
     const vorn = anordnungsKnopf(name);
     const da = rechts.slice();
     const frei = () => platz - RAND - summe(vorn, ch) - summe(da, ch);
-    while (summe(fensterKnoepfe(liste, GUT), ch) > frei()) {
-        const weg = da.reduce((a, k) => (k.weg || 0) > (a ? a.weg : 0) ? k : a, null);
-        if (!weg)
-            break;
-        da.splice(da.indexOf(weg), 1);
+    const eng = n => summe(n ? fensterKnoepfe(liste, n) : fensterZeile(liste, frei(), ch), ch) > frei();
+    for (const [ab, n] of STUFEN) {
+        while (eng(n)) {
+            const weg = da.reduce((a, k) => (k.weg || 0) >= (a ? a.weg + 1 : ab) ? k : a, null);
+            if (!weg)
+                break;
+            da.splice(da.indexOf(weg), 1);
+        }
     }
     return {links: vorn.concat(fensterZeile(liste, frei(), ch)), rechts: da};
 }
@@ -199,7 +204,8 @@ function knopf(id, wort, wert, klick, art, zeichen) {
 
 // adds to a button: farbe = the meaning that colours its word and sign (Konfig.bedeutung), weg = see zeilen()
 function mit(k, farbe, weg) {
-    k.farbe = farbe;
+    if (farbe)
+        k.farbe = farbe;
     if (weg)
         k.weg = weg;
     return k;
@@ -231,6 +237,13 @@ function sitzungsKnopf(sitzungen, verborgen) {
     return n === 0 ? null : mit(knopf("sitzung", "", anzahl(n, "arbeitet"), ["menue", "sitzungen"], "leise", "punkt"), "gut");
 }
 
+// The newest step of a Claude session (`lage bar schritt`: its sign, then the text). It is the first to leave when room is short.
+function schrittKnopf(s) {
+    const wort = fremdText((s.text ?? "").replace(/^\S+ ?/, ""), 24);
+    const [art, zeichen] = {laeuft: ["", "punkt"], fund: ["achtung", "dreieck"], warn: ["fehler", "dreieck"]}[s.class] ?? ["leise", "ring"];
+    return wort === "" ? null : mit(knopf("schritt", "", wort, ["befehl", "schrittZeigen"], art, zeichen), "gut", 26);
+}
+
 function uhrText(d, einsatz) {
     const zwei = n => String(n).padStart(2, "0");
     const zeit = zwei(d.getHours()) + ":" + zwei(d.getMinutes());
@@ -245,12 +258,12 @@ function rechteZeile(z) {
     const einsatz = z.ziel !== "" || z.vpn !== "";
     const reihe = [];
     const an = name => (z.eigene || {})["leiste." + name] !== false; // the owner's settings (tools/schreibtisch)
-    const warnung = (id, wort, wert, klick, art) => reihe.push(knopf(id, wort, wert, klick || nichts, art || "achtung", "dreieck"));
+    const warnung = (id, wort, wert, weg, klick, art) => reihe.push(mit(knopf(id, wort, wert, klick || nichts, art || "achtung", "dreieck"), "", weg));
     const last = (id, wort, wert) => {
         if (wert >= 80)
-            warnung(id, wort, wert + "%");
+            warnung(id, wort, wert + "%", id === "ram" ? 7 : 6);
         else if (wert !== null && !einsatz && an("last"))
-            reihe.push(mit(knopf(id, wort, wert + "%", nichts), "", id === "ram" ? 4 : 3));
+            reihe.push(mit(knopf(id, wort, wert + "%", nichts), "", id === "ram" ? 24 : 23));
     };
     const adresse = (id, wort, wert, farbe, weg) => {
         if (wert !== "")
@@ -260,52 +273,58 @@ function rechteZeile(z) {
     const sitzung = sitzungsKnopf(z.sitzungen, z.verborgen);
     if (sitzung)
         reihe.push(sitzung);
+    const schritt = z.verborgen ? null : schrittKnopf(z.schritt || {});
+    if (schritt)
+        reihe.push(schritt);
     if (z.stream)
         reihe.push(knopf("stream", "", "Stream", z.streamManuell ? ["befehl", "streamAus"] : []));
     adresse("ziel", "Ziel", z.ziel, "ziel");
     // the address others reach this laptop at: the VPN's, else that of the LAN
     adresse("vpn", "VPN", z.vpn, "netz");
     if (z.vpn === "" && an("adresse"))
-        adresse("lan", "LAN", z.lan, "netz", einsatz ? 0 : 5);
+        adresse("lan", "LAN", z.lan, "netz", einsatz ? 0 : 25);
     if (z.ports.length > 0 && !z.verborgen && an("ports"))
-        reihe.push(mit(knopf("ports", "Ports", portsText(z.ports), ["befehl", "portsZeigen"]), "ziel", 1));
+        reihe.push(mit(knopf("ports", "Ports", portsText(z.ports), ["befehl", "portsZeigen"]), "ziel", 21));
     if (z.git && !z.verborgen && an("git"))
-        reihe.push(mit(knopf("git", "git", gitText(z.git), ["befehl", "gitZeigen", z.git.ordner]), "git", 2));
+        reihe.push(mit(knopf("git", "git", gitText(z.git), ["befehl", "gitZeigen", z.git.ordner]), "git", 22));
     if (z.bau !== null && an("bau"))
-        reihe.push(mit(knopf("bau", "Bau", dauerText(z.bau), nichts, "", "punkt"), "gut"));
+        reihe.push(mit(knopf("bau", "Bau", dauerText(z.bau), nichts, "", "punkt"), "gut", 13));
     if (z.mikro)
         reihe.push(knopf("mikro", "", "MIC an", nichts));
+    if (z.kamera)
+        reihe.push(knopf("kamera", "", "Kamera an", nichts));
     if (z.bild)
         reihe.push(knopf("bild", "", "Bild geteilt", nichts));
     if (z.stumm)
-        reihe.push(knopf("ton", "", "Stumm", ["tonAn"]));
+        reihe.push(mit(knopf("ton", "", "Stumm", ["tonAn"]), "", 8));
     else if (z.tonZeigen)
         reihe.push(knopf("ton", "Ton", z.ton + "%", []));
     if (!z.netz)
-        reihe.push(knopf("netz", "", "Netz weg", ["menue", "wlan"]));
+        reihe.push(mit(knopf("netz", "", "Netz weg", ["menue", "wlan"]), "", 3));
     if (z.dns === "offen")
-        reihe.push(knopf("dns", "", "DNS offen", nichts));
+        reihe.push(mit(knopf("dns", "", "DNS offen", nichts), "", 2));
     if (z.hitze >= 85)
-        warnung("hitze", "Heiß", z.hitze + "°");
+        warnung("hitze", "Heiß", z.hitze + "°", 5);
     if (z.platte >= 90)
-        warnung("platte", "Platte", z.platte + "%");
+        warnung("platte", "Platte", z.platte + "%", 4);
     if (z.fehler === null || z.fehler > 0) // null: systemd did not answer
-        warnung("fehler", "Fehler", z.fehler === null ? "?" : String(z.fehler), ["befehl", "fehlerZeigen"], "fehler");
+        warnung("fehler", "Fehler", z.fehler === null ? "?" : String(z.fehler), 1, ["befehl", "fehlerZeigen"], "fehler");
     if (z.meldungen > 0)
-        reihe.push(knopf("meldung", "Meldung", String(z.meldungen), ["menue", "meldungen"]));
+        reihe.push(mit(knopf("meldung", "Meldung", String(z.meldungen), ["menue", "meldungen"]), "", 9));
     if (z.ruhe)
-        reihe.push(knopf("ruhe", "", "Nicht stören", ["befehl", "ruheAus"]));
+        reihe.push(mit(knopf("ruhe", "", "Nicht stören", ["befehl", "ruheAus"]), "", 11));
     if (z.ki !== null && (an("ki") || z.ki >= 85))
-        reihe.push(z.ki >= 85 ? knopf("ki", "KI", z.ki + "%", nichts, "achtung", "dreieck") : knopf("ki", "KI", z.ki + "%", nichts));
+        reihe.push(mit(z.ki >= 85 ? knopf("ki", "KI", z.ki + "%", nichts, "achtung", "dreieck") : knopf("ki", "KI", z.ki + "%", nichts), "", z.ki >= 85 ? 8 : 12));
     last("cpu", "CPU", z.cpu);
     last("ram", "RAM", z.ram);
     if (z.akku !== null) {
         if (z.akku < 20 && !z.laedt)
-            warnung("akku", "Akku", z.akku + "%");
+            warnung("akku", "Akku", z.akku + "%"); // always stays
         else
-            reihe.push(knopf("akku", "Akku", z.akku + "%" + (z.laedt ? " lädt" : ""), nichts));
+            reihe.push(mit(knopf("akku", "Akku", z.akku + "%" + (z.laedt ? " lädt" : ""), nichts), "", 10));
     }
     reihe.push(knopf("uhr", "", uhrText(z.jetzt, einsatz), ["menue", "kalender"]));
+    reihe.push(knopf("los", "", "Los", ["befehl", "los"], "aktiv"));
     const menue = knopf("menue", "", "Menü", ["menue", ""], "aktiv");
     menue.nach = RAND; // the corner pixel belongs to the button
     reihe.push(menue);
@@ -350,6 +369,34 @@ function jsonOder(text, alt) {
 function kiAnteil(daten) {
     const p = daten.seven_day ? daten.seven_day.used_percentage : null;
     return typeof p === "number" ? Math.round(p) : null;
+}
+
+// /proc/net/dev -> {rein, raus} in bytes, only real devices: what goes through a tunnel or a container's bridge is in them already
+function netzwerkLesen(text) {
+    const zeilen = text.split("\n").map(z => /^\s*([^:\s]+):\s*(.*)$/.exec(z)).filter(m => m && !/^(lo$|tun|tap|wg|ppp|tailscale|docker|podman|br-|virbr|veth|vnet)/.test(m[1]));
+    const summe = i => zeilen.reduce((s, m) => s + Number(m[2].split(/\s+/)[i]), 0);
+    return {rein: summe(0), raus: summe(8)};
+}
+
+// bytes per second between two readings {rein, raus, um (ms)}; null without a first one
+function tempo(alt, neu) {
+    const s = alt ? (neu.um - alt.um) / 1000 : 0;
+    return s > 0 ? {rein: Math.max(0, neu.rein - alt.rein) / s, raus: Math.max(0, neu.raus - alt.raus) / s} : null;
+}
+
+function tempoText(b) {
+    return b >= 1e6 ? (b / 1e6).toFixed(1).replace(".", ",") + " MB/s" : Math.round(b / 1e3) + " kB/s";
+}
+
+// the JSON of waybar-containers -> their names
+function containerNamen(d) {
+    return d.tooltip ? d.tooltip.split("\n").map(z => fremdText(z.split(" ")[0], 40)) : [];
+}
+
+// the JSON of waybar-logs -> journal errors of the last 15 minutes; null: the journal did not answer
+function protokollFehler(d) {
+    const n = /last 15 min: (\d+)/.exec(d.tooltip ?? "");
+    return n && !/^ *journalctl \(15 min\)/m.test(d.tooltip) ? Number(n[1]) : null;
 }
 
 // ── the menu ──
@@ -413,7 +460,7 @@ function menueZeilen(da) {
 // The focused line. A device or network can vanish while it has the focus: then the head of its section has it, where a
 // stray Enter only closes the section.
 function menueFokus(z, da) {
-    return menueZeilen(da).includes(z.zeile) ? z.zeile : z.offen ? "b" + z.offen : "ton";
+    return menueZeilen(da).includes(z.zeile) ? z.zeile : da.bereiche.some(b => b.nr === z.offen) ? "b" + z.offen : "ton";
 }
 
 // Opens a section (0: closes it). For Bluetooth the number key puts the focus in front of the first entry of its list, so "3, down,
@@ -514,6 +561,11 @@ function menueTaste(z, taste, da) {
             weiter.seite++;
             return {z: weiter, tat: null};
         }
+        if (tat && /^programm./.test(tat[0])) { // another menu: from its first page
+            const vorn = menueGehe(z, zeile, spalte);
+            vorn.seite = 0;
+            return {z: vorn, tat: tat};
+        }
         return {z: z, tat: tat};
     }
     if (zeile === "ton" || zeile === "hell")
@@ -535,7 +587,7 @@ function menueKlick(z, zeile, i, da) {
 }
 
 // ── the sections of the menu ──
-// The numbers are fixed (plan, section 3); the missing ones come in the next steps. auf: the line its number key goes to, "" = its own.
+// The numbers are fixed (plan, section 3); the missing one comes in the next steps. auf: the line its number key goes to, "" = its own.
 
 var BEREICHE = {
     1: {name: "sitzungen", titel: "Sitzungen", auf: ""},
@@ -543,6 +595,8 @@ var BEREICHE = {
     3: {name: "bluetooth", titel: "Bluetooth", auf: ":schalter"},
     4: {name: "wlan", titel: "WLAN", auf: ""},
     5: {name: "vpn", titel: "VPN", auf: ""},
+    7: {name: "programme", titel: "Programme", auf: ""},
+    8: {name: "system", titel: "System", auf: ""},
     9: {name: "kalender", titel: "Kalender", auf: ":monat"}
 };
 var MAX_ZEILEN = 12; // lines in an open section
@@ -568,9 +622,11 @@ function staerkeWort(anteil) {
 // a Bluetooth device ("b3:/org/bluez/…") and a VPN ("b5:" + UUID) never look like one of them.
 // A line of a section. punkt: null or the sign in front; schalter: null or on/off, its buttons are then [an, aus].
 // unten: null or a second, dim line of text; such a line has no visible button, a click anywhere on it is its first one.
-// nummer: the digit that jumps to it. zu: null or {name, frage}: Delete asks this and closes the session.
+// ganz: a click anywhere on it is its first button, a right click its last one. unter: belongs to the line above, so it
+// starts further right. bild: "" or the picture in front. nummer: the digit that jumps to it. zu: null or {name, frage}: Delete
+// asks this and closes the session.
 function zeile(id, text, zustand, knoepfe, mehr) {
-    return Object.assign({id: id, punkt: "", text: text, zustand: zustand, fehler: false, schalter: null, unten: null, nummer: "", zu: null, knoepfe: knoepfe}, mehr);
+    return Object.assign({id: id, punkt: "", text: text, zustand: zustand, fehler: false, schalter: null, unten: null, ganz: false, unter: false, bild: "", nummer: "", zu: null, knoepfe: knoepfe}, mehr);
 }
 
 function schalterZeile(id, text, an, tat, zustand, mehr) {
@@ -824,6 +880,50 @@ function meldungen(m, verborgen, seite) {
     };
 }
 
+// ── programs in the background (the tray) ──
+// Titles and menus come from other programs: cut, cleaned, plain text. The menu comes first: many (all with libappindicator,
+// such as rquickshare) have nothing to open and do not say so.
+
+// ids: what the programs call themselves; two can have the same name, then the later one gets a mark
+function programmSchluessel(ids) {
+    return ids.map((id, i) => id + "'".repeat(ids.slice(0, i).filter(x => x === id).length));
+}
+
+// p: {liste: [{id, name, bild, nurMenue, hatMenue, ruft}], offen: id of the one whose menu is shown, tiefe: submenus the owner went into,
+// eintraege: [{nr, text, aktiv, an: null or on/off, mehr: has a submenu}]}
+function programme(p, verborgen, seite) {
+    const name = (n, leer) => verborgen ? "verborgen" : fremdText(n, 60) || leer;
+    const eintrag = e => zeile("b7:m:" + e.nr + ":" + e.text, name(e.text, "ohne Namen"), "",
+        e.aktiv ? [{wort: e.mehr ? "Mehr …" : "Wählen", tat: ["programmEintrag", {nr: e.nr, text: e.text}]}] : [], {ganz: true, unter: true, punkt: e.an === null ? "" : e.an ? "punkt" : "ring"});
+    const zeilen = p.liste.map(x => [zeile("b7:p:" + x.id, name(x.name, "ohne Namen"), "",
+        (x.hatMenue ? [{wort: "Menü", tat: ["programmMenue", x.id]}] : []).concat(x.nurMenue ? [] : [{wort: "Öffnen", tat: ["programm", x.id]}]), {ganz: true, punkt: x.ruft ? "dreieck" : "", bild: verborgen || x.ruft ? "" : x.bild})]
+        .concat(x.id !== p.offen ? [] : (p.tiefe ? [zeile("b7:zurueck", "", "", [{wort: "Zurück", tat: ["programmZurueck"]}], {ganz: true})] : []).concat(p.eintraege.map(eintrag))));
+    return {zustand: p.liste.length + " im Hintergrund", zeilen: blaettern(7, [].concat(...zeilen), MAX_ZEILEN, seite)};
+}
+
+// ── system ──
+
+var PROFILE = {sparen: "Sparen", normal: "Normal", leistung: "Leistung"};
+
+// s: {cpu, ram, hitze, platte, dns, fehler: failed units, as in rechteZeile; tempo, container: names, protokoll: errors in 15
+// minutes: null = not known (yet); profil: a key of PROFILE, profile: those this laptop has}
+function system(s, verborgen) {
+    const wert = (id, text, zustand, knoepfe) => zeile("b8:" + id, text, zustand, knoepfe || []);
+    const prozent = n => n === null ? "–" : n + "%";
+    return {
+        zustand: (s.fehler === null ? "Dienste unklar" : s.fehler > 0 ? s.fehler + " Fehler" : "alles ruhig") + (s.hitze === null ? "" : " · " + s.hitze + "°"),
+        zeilen: [
+            wert("strom", "Strom", PROFILE[s.profil], s.profile.map(p => ({wort: PROFILE[p], tat: ["profil", p]}))),
+            wert("last", "Last", "CPU " + prozent(s.cpu) + " · RAM " + prozent(s.ram)),
+            wert("netz", "Netz", s.tempo ? "↓ " + tempoText(s.tempo.rein) + " · ↑ " + tempoText(s.tempo.raus) : "misst …"),
+            wert("hitze", "Temperatur", s.hitze === null ? "–" : s.hitze + "°"),
+            wert("platte", "Platte", s.platte + "% voll"),
+            wert("container", "Container", !s.container ? "liest …" : s.container.length === 0 ? "keine" : verborgen ? s.container.length + " laufen" : s.container.length + ": " + kurz(s.container.join(", "), 40)),
+            wert("fehler", "Fehler in 15 min", s.protokoll === null ? "?" : s.protokoll === 0 ? "keine" : String(s.protokoll), [{wort: "Zeigen", tat: ["befehl", "fehlerZeigen"]}])
+        ].concat(s.dns === "" ? [] : [wert("dns", "DNS-Filter", s.dns === "ok" ? "an" : "aus")])
+    };
+}
+
 // ── calendar ──
 
 var MONATE = ["Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -869,12 +969,15 @@ function kalender(jetzt, seite, gewaehlt) {
 }
 
 // d: what Daten.qml knows (funk); offen/seite/tag: from the menu's state. Every section has its head; only the open one has lines.
-// Without d.meldungen (mako shows them) there is no section 2, without d.sitzungen (null: not read yet) no section 1.
+// Without d.meldungen (mako shows them) there is no section 2, without d.sitzungen (null: not read yet) no section 1, without
+// a program in the background no section 7.
 // Stream mode replaces every name and address by "verborgen"; the ids keep the real ones, they are never shown.
 function bereiche(d, offen, seite, tag) {
     const name = n => d.verborgen ? "verborgen" : einzeilig(n);
-    const inhalt = {1: () => sitzungen(d.sitzungen, d.jetzt, d.verborgen, seite, d.reihe), 2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite), 9: () => kalender(d.jetzt, seite, tag)};
-    return bereichNummern().filter(nr => nr === 1 ? d.sitzungen !== undefined : nr === 9 ? d.jetzt !== undefined : nr !== 2 || d.meldungen).map(nr => {
+    const inhalt = {1: () => sitzungen(d.sitzungen, d.jetzt, d.verborgen, seite, d.reihe), 2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite),
+        7: () => programme(d.programme, d.verborgen, seite), 8: () => system(d.system, d.verborgen), 9: () => kalender(d.jetzt, seite, tag)};
+    return bereichNummern().filter(nr => nr === 1 ? d.sitzungen !== undefined : nr === 7 ? d.programme && d.programme.liste.length > 0 : nr === 8 ? d.system !== undefined
+        : nr === 9 ? d.jetzt !== undefined : nr !== 2 || d.meldungen).map(nr => {
         const b = inhalt[nr]();
         return {nr: nr, titel: BEREICHE[nr].titel, zustand: b.zustand, zeilen: nr === offen ? b.zeilen : [], wochen: nr === offen ? b.wochen : undefined};
     });

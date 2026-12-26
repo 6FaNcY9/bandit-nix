@@ -52,6 +52,16 @@
       center = true;
     }
     {
+      # The menu `los` (tools/leiste-los.sh), opened from the bar: hangs at the right edge under it (42 px, borders of 2 px
+      # outside the window), as big as kitty asks for, at most the free area.
+      name = "los";
+      match.class = "^(los)$";
+      float = true;
+      pin = true; # on every workspace, so that the click that closes it closes what the owner sees
+      max_size = "monitor_w-4 monitor_h-46";
+      move = "monitor_w-window_w-2 44";
+    }
+    {
       name = "blueman-manager";
       match.class = "^(blueman-manager)$";
       float = true;

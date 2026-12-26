@@ -139,6 +139,34 @@ for x in 0 2 127; do # on, or nobody can tell
   ist "$(NEIN=1 STREAM=$x zu laden/kasse)" '-a|arbeit|--|Sitzung nicht geschlossen|Grund: im Terminal »arbeit zu« aufrufen|'
 done
 
+# the button Los: a click opens the window, the next one closes it, and so on
+mkdir "$t/los"
+cat >"$t/los/kitty" <<'EOS'
+#!/usr/bin/env bash
+printf '%s|' "$@" >>"$RUF"; echo >>"$RUF"
+echo $$ >"$XDG_RUNTIME_DIR/fenster"
+exec sleep 60
+EOS
+cat >"$t/los/hyprctl" <<'EOS'
+#!/usr/bin/env bash
+printf '%s|' "$@" >"$HYPR"
+kill "$(cat "$XDG_RUNTIME_DIR/fenster")"
+EOS
+chmod +x "$t/los/"*
+export HYPR=$t/hypr
+los() { PATH=$t/los:$PATH bash "$here/leiste-los.sh" /x/los 2>/dev/null; }
+rm -f "$RUF"
+for n in 1 2; do
+  rm -f "$XDG_RUNTIME_DIR/fenster" "$HYPR"
+  los & fenster=$!
+  for _ in {1..100}; do [[ -s $XDG_RUNTIME_DIR/fenster ]] && break; sleep 0.05; done
+  los
+  wait "$fenster" || true
+  ist "$(cat "$HYPR")" 'dispatch|hl.dsp.window.close({ window = "class:^(los)$" })|'
+  ist "$(wc -l <"$RUF")" "$n"
+done
+ist "$(tail -n 1 "$RUF")" "--class|los|--title|Los|-o|remember_window_size=no|-o|initial_window_width=130c|-o|initial_window_height=36c|/x/los|"
+
 # work: hyprctl, tmux, ps, ss and pgrep are stand-ins, git is the real one in an invented folder
 mkdir -p "$t/arbeit"
 cp "$t/stub/"* "$t/arbeit/"

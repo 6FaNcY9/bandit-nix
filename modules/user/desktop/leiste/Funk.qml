@@ -20,6 +20,8 @@ Singleton {
         verborgen: Daten.verborgen,
         meldungen: Konfig.meldungen ? {liste: Meldungen.liste, ruhe: Meldungen.ruhe, jetzt: Daten.jetzt} : null,
         kopiert: Daten.kopiert,
+        programme: Programme.daten,
+        system: Daten.system,
         lan: Daten.netz.lan ?? "",
         tailscale: Daten.netz.tailscale ?? "",
         bluetooth: adapter === null ? null : {

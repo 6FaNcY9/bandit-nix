@@ -6,6 +6,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
+import Quickshell.Widgets
 import "logik.js" as Logik
 
 // Quickshell creates the real window for the platform
@@ -17,7 +18,7 @@ PanelWindow { // qmllint disable uncreatable-type
     property var reihe: null // the places in the list of sessions, from its first opening until the menu closes
     readonly property var bereiche: Logik.bereiche(Object.assign({sitzungen: sitzungen, reihe: reihe, jetzt: Daten.jetzt}, Funk.daten), zustand.offen, zustand.seite, zustand.tag)
     readonly property var da: ({ausgaben: Daten.ausgaben.length, licht: Daten.licht !== null, bereiche: bereiche, bedenkzeit: bedenkzeit.running})
-    readonly property var nummern: Logik.bereichNummern().filter(nr => nr !== 2 || Konfig.meldungen)
+    readonly property string nummern: bereiche.map(b => b.nr).join(" ") // as text: only another number rebuilds the sections
     readonly property string frage: zustand.frage
     readonly property string fokus: Logik.menueFokus(zustand, da)
     readonly property int rand: 24
@@ -119,16 +120,18 @@ PanelWindow { // qmllint disable uncreatable-type
         id: punkt
         required property color farbe
         // gone from the list, but not yet from the model
-        readonly property var daten: menue.bereiche.reduce((s, b) => s ?? b.zeilen.find(z => z.id === name), undefined) ?? ({punkt: "", text: "", zustand: "", fehler: false, schalter: null, unten: null, nummer: "", zu: null, knoepfe: []})
+        readonly property var daten: menue.bereiche.reduce((s, b) => s ?? b.zeilen.find(z => z.id === name), undefined) ?? ({punkt: "", text: "", zustand: "", fehler: false, schalter: null, unten: null, ganz: false, unter: false, bild: "", nummer: "", zu: null, knoepfe: []})
         readonly property bool doppelt: daten.unten !== null
         readonly property bool gefragt: fokus && menue.zustand.frage === "zu" && daten.zu !== null
+        readonly property int links: daten.unter ? 90 : 64
         readonly property int mitte: daten.unten || gefragt ? 20 : height / 2 // of the first line of text
         height: doppelt ? 62 : 46
 
         MouseArea {
             anchors.fill: parent
-            enabled: punkt.doppelt && !punkt.gefragt
-            onClicked: menue.klick(punkt.name, 0)
+            enabled: punkt.daten.ganz || (punkt.doppelt && !punkt.gefragt)
+            acceptedButtons: punkt.daten.ganz ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
+            onClicked: maus => menue.klick(punkt.name, maus.button === Qt.RightButton ? punkt.daten.knoepfe.length - 1 : 0)
         }
         Schrift {
             x: 26
@@ -139,16 +142,24 @@ PanelWindow { // qmllint disable uncreatable-type
         }
         Zeichen {
             id: zeichen
-            x: 64
+            x: punkt.links
             y: punkt.mitte - height / 2
             visible: art !== ""
             art: punkt.daten.punkt
             farbe: punkt.daten.fehler ? Konfig.fehler : art === "punkt" ? (punkt.doppelt ? Konfig.flaechen[1] : punkt.farbe) : // a session that works is green, the accent is for the focus
                 art === "dreieck" || art === "frage" ? Konfig.achtung : Konfig.leise
         }
+        IconImage { // of a program in the background
+            id: bild
+            x: punkt.links
+            y: punkt.mitte - height / 2
+            implicitSize: 24
+            visible: status === Image.Ready
+            source: punkt.daten.bild
+        }
         Schrift {
             id: bezeichnung
-            x: 64 + (zeichen.visible ? 25 : 0)
+            x: punkt.links + (bild.visible ? 34 : zeichen.visible ? 25 : 0)
             width: Math.min(implicitWidth, rechts.x - 14 - x - (wort.text === "" ? 0 : wort.implicitWidth + 20))
             y: punkt.mitte - height / 2
             text: punkt.daten.text
@@ -203,7 +214,7 @@ PanelWindow { // qmllint disable uncreatable-type
     component Bereich: Rectangle {
         id: bereich
         required property int nr
-        readonly property var daten: menue.bereiche.find(b => b.nr === nr)
+        readonly property var daten: menue.bereiche.find(b => b.nr === nr) ?? ({titel: "", zustand: "", zeilen: []})
         readonly property bool offen: menue.zustand.offen === nr
         readonly property color farbe: Konfig.flaechenFarbe(nr)
         x: 2
@@ -443,7 +454,7 @@ PanelWindow { // qmllint disable uncreatable-type
             y: strichOben.y + 2
             width: parent.width
             Repeater {
-                model: menue.nummern
+                model: menue.nummern.split(" ").map(Number)
                 Column {
                     id: platz
                     required property int modelData

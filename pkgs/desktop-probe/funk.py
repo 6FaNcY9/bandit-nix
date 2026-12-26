@@ -1,4 +1,4 @@
-"""Mocked BlueZ and NetworkManager on the cage's system bus with invented devices and networks (tools/desktop-probe).
+"""Mocked BlueZ, NetworkManager and power profiles on the cage's system bus with invented devices and networks (tools/desktop-probe).
 
 Every call to them lands in /probe/bluez.log and /probe/nm.log. The speaker always refuses to connect."""
 import os
@@ -59,5 +59,6 @@ for nr, (name, staerke, schutz) in enumerate(netze, 1):
 heim = nm.AddWiFiConnection(wlan, "heim", "Heimnetz", "wpa-psk")
 nm.AddWiFiConnection(wlan, "werkstatt", "Werkstatt", "wpa-psk")
 nm.AddActiveConnection([wlan], heim, punkte["Heimnetz"], "heim", 2)
+starte("upower_power_profiles_daemon", "org.freedesktop.UPower.PowerProfiles", "/probe/strom.log")
 print("bereit", flush=True)
 bluez.wait()

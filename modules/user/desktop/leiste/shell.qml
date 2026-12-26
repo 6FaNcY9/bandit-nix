@@ -4,6 +4,7 @@ import Quickshell
 
 ShellRoot {
     readonly property Singleton funk: Funk // listens from the start, so the menu opens with the right words
+    readonly property Singleton programme: Programme // the tray icons need their host from the start
     readonly property Singleton meldungen: Konfig.meldungen ? Meldungen : null
 
     Variants {
