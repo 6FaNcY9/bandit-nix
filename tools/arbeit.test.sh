@@ -978,27 +978,36 @@ ln -sf "$echtes_fzf" "$t/bin/fzf"
 mkdir "$t/lauf"
 schirm() { XDG_RUNTIME_DIR=$t/lauf "$real" -L schirm -f /dev/null "$@"; }
 bild() { schirm capture-pane -p -t "$1"; }
+# taste SESSION KEY CONDITION: once more after 3 s without an effect, fzf drops a key while a command of it still runs
+taste() {
+  local i j
+  for i in 1 2 3 4 5; do
+    schirm send-keys -t "$1" "$2" 2>/dev/null || true
+    for ((j = 0; j < 60; j++)); do eval "$3" 2>/dev/null && return 0; sleep 0.05; done
+  done
+  die "key $2 without effect: $3 (lines ${BASH_LINENO[*]})"
+}
+# suche SESSION TEXT: waits for the picture, not for the clock (a busy machine is slow); no TEXT here fits Mein-Name
+suche() { schirm send-keys -t "$1" /; warte "bild $1 | gq 'Suche>'"; schirm send-keys -t "$1" "$2"; warte "bild $1 | gq 'Suche> $2'"; warte "! bild $1 | gq Mein-Name"; }
 for b in 150 45; do
   schirm new-session -d -s "b$b" -x "$b" -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl"
   warte "bild b$b | gq 'Esc zu'"; warte "bild b$b | gq farben"
   schirm send-keys -t "b$b" Down; sleep 0.2
-  schirm send-keys -t "b$b" /; sleep 0.2; schirm send-keys -t "b$b" uralte; sleep 0.3
-  warte "bild b$b | gq 'Suche> uralte'"; bild "b$b" | gq -e Mein-Name -e '[▌ ] weg ' && die "search does not filter at $b: $(bild "b$b")"
+  suche "b$b" uralte; bild "b$b" | gq -e Mein-Name -e '[▌ ] weg ' && die "search does not filter at $b: $(bild "b$b")"
   schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3 # Esc and a letter at once are Alt and that letter
   rm -f "$LOG.less"; schirm send-keys -t "b$b" l; warte 'gq "Uralte Sache" <"$LOG.less"' || die "l after the search at $b"
   # a second search starts empty; then back to the first one
   for x in farben:Farben uralte:Uralte; do
-    schirm send-keys -t "b$b" /; sleep 0.2; schirm send-keys -t "b$b" "${x%:*}"; warte "bild b$b | gq 'Suche> ${x%:*}'"; sleep 0.3
+    suche "b$b" "${x%:*}"
     schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3
     rm -f "$LOG.less"; schirm send-keys -t "b$b" l; warte "gq '${x#*:}' <\"$LOG.less\"" || die "search for $x at $b"
   done
   # another order while searching: the cursor stays on its hit
-  schirm send-keys -t "b$b" /; sleep 0.2; schirm send-keys -t "b$b" plain; warte "bild b$b | gq 'Suche> plain'"; sleep 0.3
-  bild "b$b" | gq '▌ plain/titel' || die "first hit at $b: $(bild "b$b")"
+  suche "b$b" plain; warte "bild b$b | gq '▌ plain/titel'" || die "first hit at $b: $(bild "b$b")"
   setz alpha/farben-schoener zustand fertig; sleep 2.6
   bild "b$b" | gq '▌ plain/titel' || die "the cursor left its hit at $b: $(bild "b$b")"
   setz alpha/farben-schoener zustand wartet; schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3
-  schirm send-keys -t "b$b" /; sleep 0.2; schirm send-keys -t "b$b" uralte; sleep 0.3; schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3
+  suche "b$b" uralte; schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3
   # another order: the row above goes down, and up again
   for x in fertig wartet; do setz alpha/farben-schoener zustand "$x"; warte "bild b$b | gq 'farben-sc.* $x'"; done
   im_tmux "neu-$b" "$S/alpha" "neu$b" >/dev/null; warte "bild b$b | gq 'neu$b'"
@@ -1007,19 +1016,19 @@ for b in 150 45; do
   # no key gets lost while the list is read again (fzf takes none while it looks for the row of the cursor)
   [[ $b != 45 ]] || for ((i = 0; i < 30; i++)); do schirm send-keys -t "b$b" Down; sleep 0.08; schirm send-keys -t "b$b" Up; sleep 0.08; done
   rm -f "$LOG.less"; sleep 0.3; schirm send-keys -t "b$b" l; warte 'gq "Uralte Sache" <"$LOG.less"' || die "a key got lost at $b"
-  sleep 0.5; schirm send-keys -t "b$b" Escape; warte "! schirm has-session -t =b$b" # a key pressed while a command runs is lost
+  sleep 0.5; taste "b$b" Escape "! schirm has-session -t =b$b" # a key pressed while a command runs is lost
 done
 # the menu of a row: with m or the right mouse button, in whole words, one click is enough
 klick() { # klick SESSION TEXT [BUTTON]: 0 = left, 2 = right, on the first place with this text
   local z x y
-  z=$(bild "$1" | grep -nF -- "$2" | head -n1); y=${z%%:*} z=${z#*:}; x=${z%%"$2"*}
+  warte "bild $1 | gq -F -- '$2'"; z=$(bild "$1" | grep -nF -- "$2" | head -n1); y=${z%%:*} z=${z#*:}; x=${z%%"$2"*}
   schirm send-keys -t "$1" -l $'\033[<'"${3:-0};$((${#x} + 2));${y}M"$'\033[<'"${3:-0};$((${#x} + 2));${y}m"
 }
 for b in 150 45; do
   setz alpha/farben-schoener zustand wartet; m=m$b
   schirm new-session -d -s "$m" -x "$b" -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl"
   warte "bild $m | gq 'Esc zu'"; warte "bild $m | gq titel"
-  schirm send-keys -t "$m" Down; sleep 0.3; schirm send-keys -t "$m" m; warte "bild $m | gq 'Gespräch lesen'"
+  schirm send-keys -t "$m" Down; sleep 0.3; taste "$m" m "bild $m | gq 'Gespräch lesen'"
   for x in Öffnen "Nachricht schreiben" "Änderungen ansehen" Umbenennen Schließen "Neue Sitzung starten" "Gespräch zurückholen" Suchen Hilfe "Zurück zur Liste"; do
     bild "$m" | gq -F "$x" || die "menu at $b without $x: $(bild "$m")"
   done
@@ -1036,9 +1045,9 @@ for b in 150 45; do
   klick "$m" Menü; warte "bild $m | gq 'Gespräch lesen'"; rm -f "$LOG.less"; schirm send-keys -t "$m" h; warte 'gq "Was die Zeichen bedeuten" <"$LOG.less"'
   warte "bild $m | gq 'Esc zu'"; sleep 0.3
   # what the list itself does, from the menu
-  schirm send-keys -t "$m" m; warte "bild $m | gq 'Gespräch lesen'"; klick "$m" Suchen; warte "bild $m | gq 'Suche>'"; schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.5
-  schirm send-keys -t "$m" m; warte "bild $m | gq 'Gespräch lesen'"; schirm send-keys -t "$m" n; warte "bild $m | gq 'Projekt>'"; schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.5
-  schirm send-keys -t "$m" Escape; warte "! schirm has-session -t =$m"
+  taste "$m" m "bild $m | gq 'Gespräch lesen'"; klick "$m" Suchen; warte "bild $m | gq 'Suche>'"; schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.5
+  taste "$m" m "bild $m | gq 'Gespräch lesen'"; schirm send-keys -t "$m" n; warte "bild $m | gq 'Projekt>'"; schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.5
+  taste "$m" Escape "! schirm has-session -t =$m"
 done
 # the menu has the state of the list: a dead Claude is closed there as well
 setz Mein-Name zustand arbeitet sid tot start 1
@@ -1067,7 +1076,7 @@ git -C "$S/alpha" rm -q -f neu.txt
 nein 2 "nichts geändert" a _griff d beta-repo/suche-bauen
 # n: project, task, and it is there
 schirm new-session -d -s n -x 100 -y 34 "env -u TMUX -u TMUX_PANE ARBEIT_NAME=alpha/farben-schoener SHELL=$BASH $BASH $tool wahl 2>&1; echo RC \$?; sleep 60"
-warte "bild n | gq 'Esc zu'"; schirm send-keys -t n n; warte "bild n | gq 'Projekt>'"; schirm send-keys -t n boxy; sleep 0.3; schirm send-keys -t n Enter
+warte "bild n | gq 'Esc zu'"; schirm send-keys -t n n; warte "bild n | gq 'Projekt>'"; schirm send-keys -t n boxy; warte "bild n | gq 'Projekt> boxy'"; sleep 0.3; schirm send-keys -t n Enter
 warte "bild n | gq 'Auftrag für boxy'"; schirm send-keys -t n "Neue Aufgabe" Enter; warte '[[ -f $t/state/sitzungen/boxy.json ]]'
 [[ $(claim boxy auftrag) == "Neue Aufgabe" ]] || die "n: $(claim boxy auftrag)"
 [[ $(claim boxy von) == vino ]] || die "the popup has the name of the session below it: $(claim boxy von)"
@@ -1075,7 +1084,7 @@ sleep 0.5; bild n | gq "keine Sitzung" && die "n takes its own output for a row:
 # what it refuses stays on the screen
 ausserhalb d-proj "$S/my.proj"
 schirm new-session -d -s nein -x 100 -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl 2>&1"
-warte "bild nein | gq 'Esc zu'"; schirm send-keys -t nein n; warte "bild nein | gq 'Projekt>'"; schirm send-keys -t nein my.proj; sleep 0.3; schirm send-keys -t nein Enter
+warte "bild nein | gq 'Esc zu'"; schirm send-keys -t nein n; warte "bild nein | gq 'Projekt>'"; schirm send-keys -t nein my.proj; warte "bild nein | gq 'Projekt> my.proj'"; sleep 0.3; schirm send-keys -t nein Enter
 warte "bild nein | gq 'Auftrag für my.proj'"; schirm send-keys -t nein Enter; warte "bild nein | gq 'Weiter mit einer Taste'"
 bild nein | gq "außerhalb von tmux" || die "n, refused: $(bild nein)"
 schirm send-keys -t nein q; warte '! schirm has-session -t =nein'
@@ -1543,7 +1552,8 @@ a plain >/dev/null
 ln -sf "$echtes_fzf" "$t/bin/fzf"
 tmux display-popup -E -c "$(klient)" -e CLAUDECODE=1 -e "ARBEIT_STATE=$ARBEIT_STATE" -e "SHELL=$BASH" -w 100% -h 100% "$BASH $tool wahl" &
 warte 'aussen eins capture-pane -p | gq -F "x schließen"'; warte 'aussen eins capture-pane -p | gq "plain "'
-aussen eins send-keys /; sleep 0.2; aussen eins send-keys plain; sleep 0.5; aussen eins send-keys C-x
+aussen eins send-keys /; warte 'aussen eins capture-pane -p | gq "Suche>"'; aussen eins send-keys plain
+warte 'aussen eins capture-pane -p | gq "Suche> plain"'; warte '! aussen eins capture-pane -p | gq "beta-repo "'; aussen eins send-keys C-x
 warte 'aussen eins capture-pane -p | gq -F "Sitzung plain schließen? [j/N]"'
 aussen eins send-keys j Enter
 warte '! gibt plain && [[ -f $t/state/sitzungen/alt/plain.json ]]'
