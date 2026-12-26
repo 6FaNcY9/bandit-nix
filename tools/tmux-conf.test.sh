@@ -19,7 +19,9 @@ with=$(keys "$t/mit")
 for k in M-m M-s M-0 M-z M-n M-x; do
   grep -qE "bind-key +-T root +$k " <<<"$with" || { echo "FAIL: $k missing"; exit 1; }
 done
-grep -qE 'M-s +display-popup .*arbeit wahl' <<<"$with"
+# the list fills the screen of a phone, elsewhere it leaves a margin; the same from the menu
+grep -E 'M-s +if-shell -F .*client_width.*display-popup -E -h "100%" -w "100%" .*arbeit wahl.*display-popup -E -h "80%" -w "90%" .*arbeit wahl' <<<"$with" >/dev/null || { echo "FAIL: M-s: $(grep 'M-s ' <<<"$with")"; exit 1; }
+grep -E 'M-m .*wählen.*client_width.*100%.*90%.*100%.*80%.*arbeit wahl' <<<"$with" >/dev/null || { echo "FAIL: the menu opens the list in another size"; exit 1; }
 grep -qE 'M-z +switch-client -l' <<<"$with"
 # the older keys stay
 for k in M-t M-w M-Left M-Right M-Enter M-d M-o M-h M-j M-k M-l; do
