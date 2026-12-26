@@ -744,7 +744,7 @@ done
 FAKE
 cat >"$t/bin/egress" <<'FAKE'
 #!/usr/bin/env bash
-scrub() { sed 's/geheim[0-9]*/[REDACTED]/g'; }
+scrub() { local x; x=$(cat); printf '%s\n' "$x" | sed 's/geheim[0-9]*/[REDACTED]/g'; } # an empty line for nothing, as the real one
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   [[ $1 == */sec/live/* ]] || { [[ -n ${2:-} ]] && grep -q sec/live "$2"; }
 fi
@@ -893,8 +893,12 @@ gespraech z-alt "$S/plain" "Uralte Sache"; touch -d '3 days ago' "$ARBEIT_PROJEC
 gespraech z-sdk "$S/plain" "claude -p" "" sdk-cli
 gespraech z-eng "$S/sec/live/kunde" "Geheimer Auftrag"
 gespraech z-neu "$S/plain" "Neue Sache, geheim77" "plain/neue-sache"
+# one that begins with a picture: its content is a list
+v=$(echo "$ARBEIT_PROJECTS"/*/z-alt.jsonl); v=${v%/*}/z-bild.jsonl
+jq -cn --arg d "$S/plain" '{type: "user", message: {content: [{type: "image"}, {type: "text", text: "Was ist auf dem Bild"}]}, cwd: $d, entrypoint: "cli"},
+  {type: "user", message: {content: "und noch etwas"}, cwd: $d, entrypoint: "cli"}' >"$v"; touch -d '2 days ago' "$v"
 PICK=z-alt a einreihen </dev/null >/dev/null
-gq -E '^z-alt.*3 T.*plain.*Uralte Sache' <"$LOG.fzf" && gq -E '^z-neu.*plain/neue-sache' <"$LOG.fzf" || die "last conversations: $(cat "$LOG.fzf")"
+gq -E '^z-alt.*3 T.*plain.*Uralte Sache' <"$LOG.fzf" && gq -E '^z-neu.*plain/neue-sache' <"$LOG.fzf" && gq -E '^z-bild.*Was ist auf dem Bild' <"$LOG.fzf" || die "last conversations: $(cat "$LOG.fzf")"
 [[ $(grep -nE '^(d-leer|z-neu|z-alt)' "$LOG.fzf" | cut -d: -f2 | cut -f1 | paste -sd' ') == "d-leer z-neu z-alt" ]] || die "order: $(cat "$LOG.fzf")"
 grep -E 'z-sdk|s-eins|d-eins|geheim77|Geheimer' "$LOG.fzf" && die "this does not belong there"
 warte 'lebt_noch z-alt'; passt "$(claim plain/uralte-sache pane)" plain/uralte-sache
@@ -906,6 +910,10 @@ for x in z-alt ""; do
   warte 'lebt_noch z-alt'
 done
 PICK='' a einreihen </dev/null >/dev/null || die "Esc in the choice is no mistake"
+mkdir -p "$t/leer"; PICK='' ARBEIT_PROJECTS=$t/leer a einreihen </dev/null >/dev/null; grep -q '^$' "$LOG.fzf" && die "an empty row without old conversations"
+# chosen before the old ones are read
+mkdir "$t/schnell"; printf '#!/bin/sh\nIFS= read -r x; printf "%%s\\n" "$x"\n' >"$t/schnell/fzf"; chmod +x "$t/schnell/fzf"
+nein 1 "noch kein Gespräch" env PATH="$t/schnell:$PATH" bash "$tool" einreihen
 nein 2 "kein Gespräch" a einreihen gibt-es-nicht
 nein 2 "kein Gespräch" a einreihen '../../x'
 
@@ -920,10 +928,27 @@ a _griff l w-eins; gq "Hallo wild" <"$LOG.less" || die "read a wild one: $(cat "
 a _griff l alpha/farben-schoener; gq "Bitte mach die Farben" <"$LOG.less" || die "read: $(cat "$LOG.less")"
 nein 2 "nichts nach außen" a _griff l kunde
 nein 2 "nur HEAD" env CLAUDECODE=1 bash "$tool" _griff l w-eins
+# the rules of `arbeit lies` count for one without a claim as well: what its helpers read, the log of what HEAD does
+env CLAUDECODE=1 ARBEIT_NAME=HEAD bash "$tool" _lies w-eins </dev/null >/dev/null; gq -P '\tHEAD\tlies w-eins$' <"$t/state/protokoll" || die "not in the log: $(cat "$t/state/protokoll")"
+v=$(echo "$ARBEIT_PROJECTS"/*/w-eins.jsonl); mkdir -p "${v%.jsonl}/subagents"; echo '{"x":"/src/sec/live/kunde"}' >"${v%.jsonl}/subagents/h.jsonl"
+nein 2 "nach außen" a _griff l w-eins; rm "${v%.jsonl}/subagents/h.jsonl"
+# the rows show vino the results, another Claude not
+setz kunde zustand fertig ergebnis Vertraulich
+[[ $(zeile_von kunde) == *Vertraulich* ]] || die "result: $(zeile_von kunde)"
+env CLAUDECODE=1 bash "$tool" _auswahl 150 </dev/null | gq Vertraulich && die "a Claude reads the result of another one"
 gq -P '^\d+\t\tw-eins\t\t\ttaste:l$' <"$t/state/verlauf.tsv" || die "keys are not counted: $(cat "$t/state/verlauf.tsv")"
 # nothing written: nothing typed, no note
 a _griff s alpha/farben-schoener <<<"" >/dev/null; [[ ! -e $t/state/sitzungen/alpha__farben-schoener.post ]] || die "an empty line was sent"
 a _griff x w-eins <<<j >/dev/null; warte '! tmux has-session -t =fremd'
+# another Claude in the window of a closed one: the claim is about the new one, and only that
+p=$(im_tmux r-eins "$S/alpha" wieder); warte 'lebt_noch r-eins'; a einreihen r-eins </dev/null >/dev/null; passt "$p" wieder
+f=$(akte r-eins); setz wieder zustand zu auftrag "Alte Aufgabe" ergebnis Altes
+tmux respawn-pane -k -t "$p" -c "$S/my.proj" -e NEUE_SID=r-zwei claude; rm -f "$f"; warte 'lebt_noch r-zwei'
+a einreihen r-zwei </dev/null >/dev/null || die "the window of a closed one"
+passt "$p" wieder
+[[ $(claim wieder projekt) == my.proj && $(claim wieder ordner) == "$S/my.proj" && -z $(claim wieder auftrag) && -z $(claim wieder ergebnis) && $(claim wieder sid) == r-zwei ]] ||
+  die "old things in the claim: $(cat "$t/state/sitzungen/wieder.json")"
+f=$(akte r-zwei); tmux kill-session -t =wieder; warte '! lebt_noch r-zwei'; rm -f "$f"
 # the context of the conversation, from Claude's own status line
 echo '{"kontext":63}' >"$ARBEIT_STATUS/s-eins.json"; [[ $(zeile_von alpha/farben-schoener) == *" 63 %"* ]] || die "context: $(zeile_von alpha/farben-schoener)"
 
@@ -938,7 +963,15 @@ wissen; echo "$live_ids" >"$AGENTEN"
 mkdir "$t/alt-akten"; cp "$ARBEIT_SESSIONS"/*.json "$t/alt-akten"
 for f in "$ARBEIT_SESSIONS"/*.json; do jq 'del(.procStart)' "$f" >"$t/x" && mv "$t/x" "$f"; done
 a zeilen --json | jq -e 'any(.[]; .sid == "d-leer" and .wild)' >/dev/null || die "without procStart: $(a zeilen --json)"
-cp "$t/alt-akten"/*.json "$ARBEIT_SESSIONS"; unset AGENTEN
+cp "$t/alt-akten"/*.json "$ARBEIT_SESSIONS"
+# an old file of a dead one is no reason to ask it
+echo '[{"sessionId":"geist","kind":"interactive","pid":1,"cwd":"/x","status":"idle"}]' >"$AGENTEN"; echo '{"pid":999999999}' >"$ARBEIT_SESSIONS/999999999.json"
+a zeilen --json | jq -e 'any(.[]; .sid == "geist")' >/dev/null && die "asked because of a dead one"
+rm "$ARBEIT_SESSIONS/999999999.json"; unset AGENTEN
+# the first file is gone between the glob and the reading
+ln -s /gibt-es-nicht "$ARBEIT_SESSIONS/0.json"
+a zeilen --json | jq -e 'any(.[]; .sid == "d-leer")' >/dev/null || die "one file gone, all gone"
+rm "$ARBEIT_SESSIONS/0.json"
 
 # the real fzf, wide and on a phone: letters act, "/" searches, Esc goes back and then out, the list is read again below the cursor
 ln -sf "$echtes_fzf" "$t/bin/fzf"
@@ -959,6 +992,13 @@ for b in 150 45; do
     schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3
     rm -f "$LOG.less"; schirm send-keys -t "b$b" l; warte "gq '${x#*:}' <\"$LOG.less\"" || die "search for $x at $b"
   done
+  # another order while searching: the cursor stays on its hit
+  schirm send-keys -t "b$b" /; sleep 0.2; schirm send-keys -t "b$b" plain; warte "bild b$b | gq 'Suche> plain'"; sleep 0.3
+  bild "b$b" | gq '▌ plain/titel' || die "first hit at $b: $(bild "b$b")"
+  setz alpha/farben-schoener zustand fertig; sleep 2.6
+  bild "b$b" | gq '▌ plain/titel' || die "the cursor left its hit at $b: $(bild "b$b")"
+  setz alpha/farben-schoener zustand wartet; schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3
+  schirm send-keys -t "b$b" /; sleep 0.2; schirm send-keys -t "b$b" uralte; sleep 0.3; schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3
   # another order: the row above goes down, and up again
   for x in fertig wartet; do setz alpha/farben-schoener zustand "$x"; warte "bild b$b | gq 'farben-sc.* $x'"; done
   im_tmux "neu-$b" "$S/alpha" "neu$b" >/dev/null; warte "bild b$b | gq 'neu$b'"
@@ -970,11 +1010,25 @@ for b in 150 45; do
   sleep 0.5; schirm send-keys -t "b$b" Escape; warte "! schirm has-session -t =b$b" # a key pressed while a command runs is lost
 done
 # n: project, task, and it is there
-schirm new-session -d -s n -x 100 -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl 2>&1; echo RC \$?; sleep 60"
+schirm new-session -d -s n -x 100 -y 34 "env -u TMUX -u TMUX_PANE ARBEIT_NAME=alpha/farben-schoener SHELL=$BASH $BASH $tool wahl 2>&1; echo RC \$?; sleep 60"
 warte "bild n | gq 'Esc zu'"; schirm send-keys -t n n; warte "bild n | gq 'Projekt>'"; schirm send-keys -t n boxy; sleep 0.3; schirm send-keys -t n Enter
 warte "bild n | gq 'Auftrag für boxy'"; schirm send-keys -t n "Neue Aufgabe" Enter; warte '[[ -f $t/state/sitzungen/boxy.json ]]'
 [[ $(claim boxy auftrag) == "Neue Aufgabe" ]] || die "n: $(claim boxy auftrag)"
+[[ $(claim boxy von) == vino ]] || die "the popup has the name of the session below it: $(claim boxy von)"
 sleep 0.5; bild n | gq "keine Sitzung" && die "n takes its own output for a row: $(bild n)"
+# what it refuses stays on the screen
+ausserhalb d-proj "$S/my.proj"
+schirm new-session -d -s nein -x 100 -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl 2>&1"
+warte "bild nein | gq 'Esc zu'"; schirm send-keys -t nein n; warte "bild nein | gq 'Projekt>'"; schirm send-keys -t nein my.proj; sleep 0.3; schirm send-keys -t nein Enter
+warte "bild nein | gq 'Auftrag für my.proj'"; schirm send-keys -t nein Enter; warte "bild nein | gq 'Weiter mit einer Taste'"
+bild nein | gq "außerhalb von tmux" || die "n, refused: $(bild nein)"
+schirm send-keys -t nein q; warte '! schirm has-session -t =nein'
+# no session at all: the keys are there, and e brings an old conversation back
+mkdir "$t/keine"
+schirm new-session -d -s leer -x 100 -y 34 "env -u TMUX -u TMUX_PANE ARBEIT_STATE=$t/keine ARBEIT_SESSIONS=$t/keine SHELL=$BASH $BASH $tool wahl 2>&1"
+warte "bild leer | gq 'Noch keine Sitzung'"; sleep 0.5; bild leer | gq 'e einreihen' || die "no keys without sessions: $(bild leer)"
+schirm send-keys -t leer e; warte "bild leer | gq 'Welches Gespräch'"; schirm send-keys -t leer Escape; warte "bild leer | gq 'Noch keine Sitzung'"; sleep 0.5; schirm send-keys -t leer Escape
+warte '! schirm has-session -t =leer'
 ls "$t/lauf"/arbeit-wahl.* 2>/dev/null && die "the picker leaves files behind"
 
 echo "part 5 passed"
