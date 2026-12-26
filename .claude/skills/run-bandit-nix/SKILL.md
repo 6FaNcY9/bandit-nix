@@ -33,7 +33,8 @@ EOF
 ```
 
 Photos land in `/tmp/shots/<name>.png` (2256x1504), the last state always in `end.png`. Look at them. The volume
-prints `0.50`: the menu took the key. Exit code 1 when a step failed.
+prints `0.50`: the menu took the key. Exit code 1 when a step failed;
+`FAILED: <step>` names it and the next steps still run.
 
 | step | what it does |
 |---|---|
@@ -46,7 +47,7 @@ prints `0.50`: the menu took the key. Exit code 1 when a step failed.
 | `calls` | which commands the bar has called (they are all stand-ins) |
 | `layers`, `windows` | positions of bar, menu and popups; the invented windows |
 | `log` | log of the bar without the known noise |
-| `wait SECONDS`, `sh CODE` | pause; any bash inside the cage (`hyprctl`, `wpctl`, `jq`) |
+| `wait SECONDS`, `sh CODE` | pause; any bash inside the cage (`hyprctl`, `wpctl`, `jq`), each step in a shell of its own |
 
 The second word is the scene, the invented data to start with: `alltag`, `leer`, `stream`, `warnungen`, `einsatz` …
 (`nix run .#desktop-probe -- hilfe` lists them).
@@ -70,13 +71,14 @@ nix run .#desktop-probe -- foto menue /tmp/menue.png
 
 ## Test
 
-The probe's own checks, each part in its own cage, all at the same time. 194 checks, about 2 minutes:
+The probe's own checks, each part in its own cage, all at the same time. About 200 checks in 2 minutes: run it in the
+background or with a timeout of 5 minutes.
 
 ```bash
 .claude/skills/run-bandit-nix/driver.sh tests
 ```
 
-While working on one part, name it (`menue`, `sitzungen`, `meldungen`, `funk`):
+While working on one part, name it (`menue`, or `NAME` of a `testen_NAME` in `tools/desktop-probe`):
 
 ```bash
 .claude/skills/run-bandit-nix/driver.sh tests funk
