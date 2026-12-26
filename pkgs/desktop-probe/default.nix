@@ -76,6 +76,7 @@
         "tailscaleKopieren"
         "bluetoothMehr"
         "wlanMehr"
+        "kalenderMehr"
         "hin"
         "zu"
         "head"

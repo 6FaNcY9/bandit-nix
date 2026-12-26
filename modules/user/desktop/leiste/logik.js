@@ -286,8 +286,9 @@ function kiAnteil(daten) {
 }
 
 // ── the menu ──
-// Its state is {zeile, spalte, frage, offen, seite}: the focused line, the focused button in it, the command that waits for
-// a yes ("" = none; "zu" = closing the session of the focused line), the number of the open section (0 = all closed) and the page of its list.
+// Its state is {zeile, spalte, frage, offen, seite, tag}: the focused line, the focused button in it, the command that waits for
+// a yes ("" = none; "zu" = closing the session of the focused line), the number of the open section (0 = all closed) and the page of its list,
+// in the calendar the months from now and the chosen day of that month (0 = none yet).
 
 var FUSS = [
     {wort: "Sperren", befehl: "sperren"},
@@ -298,12 +299,12 @@ var FUSS = [
 ];
 
 function menueStart() {
-    return {zeile: "ton", spalte: 0, frage: "", offen: 0, seite: 0};
+    return {zeile: "ton", spalte: 0, frage: "", offen: 0, seite: 0, tag: 0};
 }
 
 // the same state with the focus on another line; an open question is taken back
 function menueGehe(z, zeile, spalte) {
-    return {zeile: zeile, spalte: spalte, frage: "", offen: z.offen, seite: z.seite};
+    return {zeile: zeile, spalte: spalte, frage: "", offen: z.offen, seite: z.seite, tag: z.tag};
 }
 
 function bereichsZeile(bereiche, id) {
@@ -351,7 +352,7 @@ function menueFokus(z, da) {
 // Opens a section (0: closes it). For Bluetooth the number key puts the focus in front of the first entry of its list, so "3, down,
 // Enter" connects the first device. Elsewhere it stays on the section's own line: "4, Enter" closes and never cuts the WLAN by accident.
 function menueBereich(z, nr, mitListe) {
-    return {zeile: nr && mitListe && BEREICHE[nr].auf ? "b" + nr + BEREICHE[nr].auf : "b" + (nr || z.offen), spalte: 0, frage: "", offen: nr, seite: 0};
+    return {zeile: nr && mitListe && BEREICHE[nr].auf ? "b" + nr + BEREICHE[nr].auf : "b" + (nr || z.offen), spalte: 0, frage: "", offen: nr, seite: 0, tag: 0};
 }
 
 // The focus is in the list of sessions, not only on the section's own line: the digits mean sessions and no sections.
@@ -367,6 +368,7 @@ function menueBei(nr, da) {
 
 function menueHinweis(zeile) {
     return inSitzungen(zeile) ? "0 HEAD · 1–9 Sitzung · Enter springt · Entf schließt · Esc zu"
+        : zeile === "b9:tag" ? "← → Tag · ↑ ↓ Woche · Pos1 heute · Enter öffnet Thunderbird · Esc zu"
         : zeile === "b9:monat" ? "← → Monat · Pos1 heute · Zahl öffnet · Esc zu" : "Pfeile wählen · Enter löst aus · Zahl öffnet · M stumm · Esc zu";
 }
 
@@ -374,6 +376,15 @@ function menueHinweis(zeile) {
 function kalenderSeite(z, zeile, um) {
     const neu = menueGehe(z, zeile, 0);
     neu.seite = um && z.seite + um;
+    neu.tag = 0;
+    return neu;
+}
+
+// this day of the month `seite` months from now is the chosen one
+function kalenderTag(z, seite, tag) {
+    const neu = menueGehe(z, "b9:tag", 0);
+    neu.seite = seite;
+    neu.tag = tag;
     return neu;
 }
 
@@ -392,6 +403,9 @@ function menueTaste(z, taste, da) {
     if (taste === "stumm")
         return {z: z, tat: ["stumm"]};
     const imKalender = z.offen === 9 && /^b9/.test(zeile);
+    const ziel = zeile === "b9:tag" && inBereich.ziele[taste]; // up and down leave the days at the month's first and last week
+    if (ziel)
+        return {z: kalenderTag(z, ziel[0], ziel[1]), tat: null};
     if (taste === "pos1" || (imKalender && /^(links|rechts)$/.test(taste)))
         return {z: imKalender ? kalenderSeite(z, zeile, taste === "pos1" ? 0 : richtung) : z, tat: null};
     if (/^[0-9]$/.test(taste)) {
@@ -748,26 +762,51 @@ function meldungen(m, verborgen, seite) {
 var MONATE = ["Jänner", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 var WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
-// wochen: rows of seven {tag: "" outside the month, heute}, Monday first; seite: months from now
-function kalender(jetzt, seite) {
+// the ISO week: that of its Thursday
+function kalenderWoche(d) {
+    const donnerstag = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 3 - (d.getDay() + 6) % 7);
+    return 1 + Math.floor(tageZwischen(new Date(donnerstag.getFullYear(), 0, 1), donnerstag) / 7);
+}
+
+// calendar days, also over the change to summer time
+function tageZwischen(von, bis) {
+    const nr = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5;
+    return nr(bis) - nr(von);
+}
+
+// wochen: rows of seven {tag: "" outside the month, heute, wahl}, Monday first; seite: months from now; gewaehlt: the chosen
+// day, 0 = none yet: today, in another month its first. ziele of the day's line: arrow -> [seite, tag]
+function kalender(jetzt, seite, gewaehlt) {
     const spalte = d => (d.getDay() + 6) % 7;
     const erster = new Date(jetzt.getFullYear(), jetzt.getMonth() + seite, 1);
     const tage = new Date(erster.getFullYear(), erster.getMonth() + 1, 0).getDate();
+    const wahl = Math.min(tage, gewaehlt || (seite === 0 ? jetzt.getDate() : 1)); // midnight can bring a shorter month
+    const tag = new Date(erster.getFullYear(), erster.getMonth(), wahl);
+    const um = tageZwischen(jetzt, tag);
+    const abstand = {"-1": "gestern", "0": "heute", "1": "morgen"}[um] || (um < 0 ? "vor " + -um : "in " + um) + " Tagen";
+    const name = d => WOCHENTAGE[spalte(d)] + " " + d.getDate() + ". " + MONATE[d.getMonth()];
+    const vormonat = new Date(erster.getFullYear(), erster.getMonth(), 0).getDate();
     const wochen = [];
     for (let tag = 1 - spalte(erster); tag <= tage; tag += 7)
-        wochen.push(WOCHENTAGE.map((_, i) => ({tag: tag + i >= 1 && tag + i <= tage ? String(tag + i) : "", heute: seite === 0 && tag + i === jetzt.getDate()})));
+        wochen.push(WOCHENTAGE.map((_, i) => ({tag: tag + i >= 1 && tag + i <= tage ? String(tag + i) : "", heute: seite === 0 && tag + i === jetzt.getDate(), wahl: tag + i === wahl})));
     return {
-        zustand: WOCHENTAGE[spalte(jetzt)] + " " + jetzt.getDate() + ". " + MONATE[jetzt.getMonth()], wochen: wochen,
-        zeilen: [zeile("b9:monat", MONATE[erster.getMonth()] + " " + erster.getFullYear(), "", [{wort: "heute", tat: ["monat", 0]}, {wort: "‹", tat: ["monat", -1]}, {wort: "›", tat: ["monat", 1]}])]
+        zustand: name(jetzt), wochen: wochen,
+        zeilen: [zeile("b9:monat", MONATE[erster.getMonth()] + " " + erster.getFullYear(), "", [{wort: "heute", tat: ["monat", 0]}, {wort: "‹", tat: ["monat", -1]}, {wort: "›", tat: ["monat", 1]}]),
+            zeile("b9:tag", name(tag), abstand + " · KW " + kalenderWoche(tag), [{wort: "Öffnen", tat: ["befehl", "kalenderMehr"]}], {ziele: {
+                links: wahl > 1 ? [seite, wahl - 1] : [seite - 1, vormonat],
+                rechts: wahl < tage ? [seite, wahl + 1] : [seite + 1, 1],
+                hoch: wahl > 7 ? [seite, wahl - 7] : null,
+                runter: wahl + 7 <= tage ? [seite, wahl + 7] : null
+            }})]
     };
 }
 
-// d: what Daten.qml knows (funk); offen/seite: from the menu's state. Every section has its head; only the open one has lines.
+// d: what Daten.qml knows (funk); offen/seite/tag: from the menu's state. Every section has its head; only the open one has lines.
 // Without d.meldungen (mako shows them) there is no section 2, without d.sitzungen (null: not read yet) no section 1.
 // Stream mode replaces every name and address by "verborgen"; the ids keep the real ones, they are never shown.
-function bereiche(d, offen, seite) {
+function bereiche(d, offen, seite, tag) {
     const name = n => d.verborgen ? "verborgen" : einzeilig(n);
-    const inhalt = {1: () => sitzungen(d.sitzungen, d.jetzt, d.verborgen, seite, d.reihe), 2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite), 9: () => kalender(d.jetzt, seite)};
+    const inhalt = {1: () => sitzungen(d.sitzungen, d.jetzt, d.verborgen, seite, d.reihe), 2: () => meldungen(d.meldungen, d.verborgen, seite), 3: () => bluetooth(d.bluetooth, name, seite), 4: () => wlan(d.wlan, d, name, seite), 5: () => vpn(d.vpn, name, seite), 9: () => kalender(d.jetzt, seite, tag)};
     return bereichNummern().filter(nr => nr === 1 ? d.sitzungen !== undefined : nr === 9 ? d.jetzt !== undefined : nr !== 2 || d.meldungen).map(nr => {
         const b = inhalt[nr]();
         return {nr: nr, titel: BEREICHE[nr].titel, zustand: b.zustand, zeilen: nr === offen ? b.zeilen : [], wochen: nr === offen ? b.wochen : undefined};

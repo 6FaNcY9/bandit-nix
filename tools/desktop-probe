@@ -781,14 +781,21 @@ testen_sitzungen() {
   klick 2120 20
   pruefe "Klick auf die Uhr öffnet das Menü" menue_da
   sleep 0.4
-  monat() { grim -g "1564,584 450x228" -t ppm "$1"; } # the days
+  monat() { grim -g "1564,630 450x228" -t ppm "$1"; } # the days
   monat /probe/monat.ppm
   tasten Right
   pruefe "Pfeil rechts: ein anderer Monat" eval 'monat /probe/jetzt.ppm && ! gleiche_worte /probe/jetzt.ppm /probe/monat.ppm'
   tasten Home
   pruefe "Pos1: wieder dieser" eval 'monat /probe/jetzt.ppm && gleiche_worte /probe/jetzt.ppm /probe/monat.ppm'
-  tasten Escape
-  bis menue_weg
+  klick 1592 723 # Monday and Tuesday of the second week: there in every month
+  monat /probe/monat.ppm
+  klick 1656 723
+  pruefe "Klick auf einen Tag wählt ihn" eval 'monat /probe/jetzt.ppm && ! gleiche_worte /probe/jetzt.ppm /probe/monat.ppm'
+  tasten Left
+  pruefe "Pfeil links: der Tag davor" eval 'monat /probe/jetzt.ppm && gleiche_worte /probe/jetzt.ppm /probe/monat.ppm'
+  tasten Return
+  pruefe "Enter öffnet den Kalender in Thunderbird" gerufen kalenderMehr 1
+  pruefe "und schließt das Menü" menue_weg
 
   # stream mode: other names, steps and questions give the same picture; days, because minutes go by meanwhile
   local tage='.[4].seit -= 200000'
@@ -826,20 +833,17 @@ testen_sitzungen() {
   merke
   terminal
   altS
-  pruefe "Alt+S in tmux öffnet das Menü" menue_da
-  sleep 0.4
-  pruefe "bei Sitzungen, ohne die Auswahl im Terminal" eval 'gefuellt 230 && waehler 0'
-  tasten Escape
-  bis menue_weg
+  pruefe "Alt+S in tmux öffnet die Auswahl im Terminal, auch mit Leiste" waehler 1
+  pruefe "und kein Menü" menue_weg
   leiste_aus
   altS
-  pruefe "ohne Leiste: Alt+S öffnet die Auswahl im Terminal" waehler 1
+  pruefe "ohne Leiste: Alt+S öffnet die Auswahl im Terminal" waehler 2
   leiste_an
   sleep 1.5
   tmux -L probe kill-server
   terminal SSH_CONNECTION="192.0.2.7 50000 192.0.2.8 22"
   altS
-  pruefe "über SSH: die Auswahl im Terminal" waehler 2
+  pruefe "über SSH: die Auswahl im Terminal" waehler 3
   pruefe "und kein Menü" menue_weg
   tmux -L probe kill-server
   cp "$F/alltag.json" "$F/sitzungen.json" # for the next tests

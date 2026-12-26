@@ -6,7 +6,7 @@
 #   data (one JSON line on stdout): sitzungen, netz, warnungen; vpnListe prints nmcli lines (logik.js vpnLesen)
 #   run on, one line per change: netzWaechter vpnWaechter
 #   actions: hin zu head zielKopieren vpnKopieren streamAus fehlerZeigen ruheAn ruheAus fensterSuche tonMehr lichtSetzen
-#     lanKopieren tailscaleKopieren bluetoothMehr wlanMehr vpnAn vpnAus sperren schlafen neustart aus abmelden
+#     lanKopieren tailscaleKopieren bluetoothMehr wlanMehr kalenderMehr vpnAn vpnAus sperren schlafen neustart aus abmelden
 # meldungen: the shell is the notification service; false: mako is.
 # pfade: a leading ~ and $VAR are expanded by Konfig.qml.
 {

@@ -69,6 +69,7 @@
       lanKopieren = [(lib.getExe netz) "kopieren" "lan"];
       tailscaleKopieren = [(lib.getExe netz) "kopieren" "tailscale"];
       bluetoothMehr = ["${pkgs.blueman}/bin/blueman-manager"];
+      kalenderMehr = ["${pkgs.thunderbird}/bin/thunderbird" "-calendar"];
       wlanMehr = ["${pkgs.networkmanagerapplet}/bin/nm-connection-editor"];
       streamAus = ["${bin}/waybar-stream" "toggle"];
       # what the old bar had on its left and right click, in one window

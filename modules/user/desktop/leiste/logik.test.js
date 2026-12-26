@@ -6,7 +6,7 @@ const path = require("node:path");
 
 // ".pragma library" is QML, not JavaScript
 const quelle = fs.readFileSync(path.join(__dirname, "logik.js"), "utf8").replace(/^\.pragma library/, "");
-const L = new Function(quelle + "; return {kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGezeigt, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsReihe, sitzungsZiel, menueBei, menueHinweis};")();
+const L = new Function(quelle + "; return {kalenderTag, kurz, breite, summe, fensterName, fensterListe, fensterZeile, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGezeigt, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsReihe, sitzungsZiel, menueBei, menueHinweis};")();
 
 const CH = 16 * 4 / 3 * 0.62; // 0xProto at 16 pt
 const sitzung = (name, zustand, seit = 0, mehr = {}) => ({name, tmux: name, zustand, seit, art: name === "HEAD" ? "head" : "projekt", wild: false, sid: "s-" + name, ...mehr});
@@ -200,6 +200,44 @@ test("calendar: weeks from Monday, today marked, months back and forth", () => {
     assert.match(L.menueHinweis("b9:monat"), /Pos1/);
 });
 
+test("calendar: a day can be chosen, with the mouse and with the arrows", () => {
+    const xmas = new Date(2026, 11, 25, 9, 0);
+    const b = (seite = 0, tag = 0, d = xmas) => L.bereiche({...funk, jetzt: d}, 9, seite, tag).find(b => b.nr === 9);
+    const zeile = (...a) => { const z = b(...a).zeilen.find(z => z.id === "b9:tag"); return z.text + " | " + z.zustand; };
+    const wahl = (...a) => b(...a).wochen.flat().filter(t => t.wahl).map(t => t.tag);
+    assert.equal(zeile(), "Fr 25. Dezember | heute · KW 52"); // nothing chosen yet: today
+    assert.equal(zeile(1), "Fr 1. Jänner | in 7 Tagen · KW 53"); // in another month its first; the ISO week of the old year
+    assert.equal(zeile(0, 26), "Sa 26. Dezember | morgen · KW 52");
+    assert.equal(zeile(0, 24), "Do 24. Dezember | gestern · KW 52");
+    assert.equal(zeile(0, 1), "Di 1. Dezember | vor 24 Tagen · KW 49");
+    assert.equal(zeile(3, 29, new Date(2026, 0, 25)), "Mi 29. April | in 94 Tagen · KW 18"); // over the change to summer time
+    assert.equal(zeile(0, 1, new Date(2029, 0, 5)), "Mo 1. Jänner | vor 4 Tagen · KW 1");
+    assert.deepEqual([wahl(), wahl(0, 3), wahl(1)], [["25"], ["3"], ["1"]]);
+
+    const d = {...funk, jetzt: xmas};
+    const stand = tasten => {
+        const z = tasten.split(" ").reduce((z, t) => L.menueTaste(z, t, {...alles, bereiche: L.bereiche(d, z.offen, z.seite, z.tag)}).z, L.menueStart());
+        return [z.zeile, z.seite, z.tag];
+    };
+    assert.deepEqual(stand("9 runter"), ["b9:tag", 0, 0]);
+    assert.deepEqual(stand("9 runter rechts"), ["b9:tag", 0, 26]);
+    assert.deepEqual(stand("9 runter links links"), ["b9:tag", 0, 23]);
+    assert.deepEqual(stand("9 runter" + " rechts".repeat(7)), ["b9:tag", 1, 1]); // into the next month
+    assert.deepEqual(stand("9 rechts runter links"), ["b9:tag", 0, 31]); // and back into the last one
+    assert.deepEqual(stand("9 runter hoch"), ["b9:tag", 0, 18]); // a week
+    assert.deepEqual(stand("9 runter hoch hoch hoch hoch"), ["b9:monat", 0, 4]); // from the first week back to the month
+    assert.deepEqual(stand("9 runter runter"), ["fuss", 0, 0]); // from the last week on to the end
+    assert.deepEqual(stand("9 runter hoch runter"), ["b9:tag", 0, 25]);
+    assert.deepEqual(stand("9 runter rechts pos1"), ["b9:tag", 0, 0]);
+    assert.deepEqual(stand("9 runter links hoch hoch hoch hoch rechts"), ["b9:monat", 1, 0]); // another month starts afresh
+    assert.deepEqual(drueck("9 runter enter", d).taten, ["befehl kalenderMehr"]);
+
+    const z = {...L.menueGehe(L.menueStart(), "ton", 0), offen: 9, seite: 1};
+    const geklickt = L.kalenderTag(z, 1, 14);
+    assert.deepEqual([geklickt.zeile, geklickt.offen, geklickt.seite, geklickt.tag], ["b9:tag", 9, 1, 14]);
+    assert.match(L.menueHinweis("b9:tag"), /Thunderbird/);
+});
+
 test("clock is German without LANG", () => {
     assert.equal(L.uhrText(new Date(2027, 2, 7, 4, 5), false), "So 07.03. 04:05");
     assert.equal(L.uhrText(new Date(2027, 2, 7, 4, 5), true), "04:05");
@@ -260,12 +298,12 @@ test("menu: the footer asks before off, restart and logging out, and only then",
     for (const [weg, befehl, frage] of [["rechts rechts", "neustart", "Wirklich neu starten?"], ["rechts rechts rechts", "aus", "Wirklich ausschalten?"],
         ["rechts rechts rechts rechts", "abmelden", "Wirklich abmelden?"]]) {
         const gefragt = tippe(fuss + weg + " enter");
-        assert.deepEqual(gefragt, {zeile: "fuss", spalte: 0, frage: befehl, offen: 0, seite: 0, taten: []});
+        assert.deepEqual(gefragt, {zeile: "fuss", spalte: 0, frage: befehl, offen: 0, seite: 0, tag: 0, taten: []});
         assert.equal(L.menueFrage(gefragt.frage), frage);
         assert.deepEqual(tippe(fuss + weg + " enter rechts enter").taten, ["befehl " + befehl]);
         // Enter twice says no, and the focus is back where it was
-        assert.deepEqual(tippe(fuss + weg + " enter enter"), {zeile: "fuss", spalte: weg.split(" ").length, frage: "", offen: 0, seite: 0, taten: []});
-        assert.deepEqual(tippe(fuss + weg + " enter hoch"), {zeile: "hell", spalte: 0, frage: "", offen: 0, seite: 0, taten: []});
+        assert.deepEqual(tippe(fuss + weg + " enter enter"), {zeile: "fuss", spalte: weg.split(" ").length, frage: "", offen: 0, seite: 0, tag: 0, taten: []});
+        assert.deepEqual(tippe(fuss + weg + " enter hoch"), {zeile: "hell", spalte: 0, frage: "", offen: 0, seite: 0, tag: 0, taten: []});
         assert.equal(tippe(fuss + weg + " enter runter").frage, befehl);
     }
     assert.equal(tippe(fuss + "rechts rechts rechts rechts rechts enter").frage, "abmelden"); // the last one, further right is nothing
@@ -328,7 +366,7 @@ const bild = b => b.zeilen.map(z => [z.id, z.text, z.zustand, z.knoepfe.map(k =>
 const drueck = (tasten, d = funk, z = L.menueStart()) => {
     const taten = [];
     for (const t of tasten.split(" ")) {
-        const r = L.menueTaste(z, t, {...alles, bereiche: L.bereiche(d, z.offen, z.seite)});
+        const r = L.menueTaste(z, t, {...alles, bereiche: L.bereiche(d, z.offen, z.seite, z.tag)});
         z = r.z;
         if (r.tat)
             taten.push(r.tat.join(" "));

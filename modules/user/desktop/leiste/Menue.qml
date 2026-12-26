@@ -15,7 +15,7 @@ PanelWindow { // qmllint disable uncreatable-type
     property var zustand: Logik.menueStart()
     readonly property var sitzungen: Daten.sitzungenDa ? Daten.sitzungen : null
     property var reihe: null // the places in the list of sessions, from its first opening until the menu closes
-    readonly property var bereiche: Logik.bereiche(Object.assign({sitzungen: sitzungen, reihe: reihe, jetzt: Daten.jetzt}, Funk.daten), zustand.offen, zustand.seite)
+    readonly property var bereiche: Logik.bereiche(Object.assign({sitzungen: sitzungen, reihe: reihe, jetzt: Daten.jetzt}, Funk.daten), zustand.offen, zustand.seite, zustand.tag)
     readonly property var da: ({ausgaben: Daten.ausgaben.length, licht: Daten.licht !== null, bereiche: bereiche, bedenkzeit: bedenkzeit.running})
     readonly property var nummern: Logik.bereichNummern().filter(nr => nr !== 2 || Konfig.meldungen)
     readonly property string frage: zustand.frage
@@ -276,7 +276,7 @@ PanelWindow { // qmllint disable uncreatable-type
             Column { // the month
                 x: 64
                 Repeater {
-                    model: bereich.daten.wochen ? [Logik.WOCHENTAGE.map(t => ({tag: t, heute: false, kopf: true}))].concat(bereich.daten.wochen) : []
+                    model: bereich.daten.wochen ? [Logik.WOCHENTAGE.map(t => ({tag: t, heute: false, wahl: false, kopf: true}))].concat(bereich.daten.wochen) : []
                     Row {
                         id: woche
                         required property var modelData
@@ -288,14 +288,21 @@ PanelWindow { // qmllint disable uncreatable-type
                                 width: 64
                                 height: 38
                                 radius: Konfig.rund
-                                color: "transparent"
+                                color: modelData.wahl ? bereich.farbe : flaeche.containsMouse ? Konfig.grund : "transparent"
                                 border.width: modelData.heute ? 2 : 0
                                 border.color: Konfig.akzent
                                 Schrift {
                                     anchors.centerIn: parent
                                     text: tag.modelData.tag
-                                    color: tag.modelData.kopf ? Konfig.leise : Konfig.text
-                                    font.bold: tag.modelData.heute
+                                    color: tag.modelData.kopf ? Konfig.leise : tag.modelData.wahl ? Konfig.grund : Konfig.text
+                                    font.bold: tag.modelData.heute || tag.modelData.wahl
+                                }
+                                MouseArea {
+                                    id: flaeche
+                                    anchors.fill: parent
+                                    enabled: !tag.modelData.kopf && tag.modelData.tag !== ""
+                                    hoverEnabled: enabled
+                                    onClicked: menue.zustand = Logik.kalenderTag(menue.zustand, menue.zustand.seite, Number(tag.modelData.tag))
                                 }
                             }
                         }
