@@ -57,6 +57,7 @@ in {
   test-tmux-leiste = scriptTest "tmux-leiste" ../tools "bash tmux-leiste.test.sh ${tmuxConf}" [pkgs.tmux];
   test-wie = scriptTest "wie" ../tools "bash wie.test.sh" [];
   test-los = scriptTest "los" ../tools "bash los.test.sh" [];
+  test-tafel = scriptTest "tafel" ../tools "bash tafel.test.sh" [pkgs.fzf pkgs.tmux pkgs.less];
   test-farbe = scriptTest "farbe" ../tools "bash farbe.test.sh" [];
   test-palette = scriptTest "palette" ../tools "bash palette.test.sh" [];
   test-launcher = scriptTest "launcher" ../tools "bash launcher.test.sh" [];

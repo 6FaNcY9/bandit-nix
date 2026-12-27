@@ -36,7 +36,7 @@ fall() { # fall NR COUNTERS NAME WIDTH HINT
   tmux -L aussen kill-server
   tmux -L innen kill-server
 }
-lang=bandit-nix/head-als-chef-und-automa alle='Alt+m Menü · Alt+s Sitzungen · Alt+0 HEAD' n=0
+lang=bandit-nix/head-als-chef-und-automa alle='Alt+m Menü · Alt+s Sitzungen · Alt+a Claude · Alt+0 HEAD' n=0
 start() { n=$((n + 1)); (fall "$(printf %02d $n)" "$@") & }
 for name in HEAD "$lang"; do
   start normal "$name" 60 'Alt+m'
@@ -45,7 +45,7 @@ for name in HEAD "$lang"; do
     start "$z" "$name" 180 "$alle"
   done
 done
-start voll HEAD 120 "$alle"
+start voll HEAD 124 "$alle"
 start voll "$lang" 120 'Alt+m Menü'
 wait
 cat "$t"/*/aus 2>/dev/null || true

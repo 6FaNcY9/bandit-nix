@@ -81,6 +81,34 @@ probe = { Name = "bandit-nix" }
 teile = [["arbeit", "verwaltet deine Claude-Sitzungen"], ["zu", "schließt eine"], ["<Name>", "der Name aus: arbeit liste"]]
 woerter = "sitzung beenden tmux"
 
+[[befehl]]
+gruppe = "Claude"
+was = "Was tun und fragen meine Claude-Sitzungen? (in tmux: Alt+A)"
+befehl = "arbeit wahl --claude"
+teile = [["arbeit", "verwaltet deine Claude-Sitzungen"], ["wahl", "das Menü dazu"], ["--claude", "mit Frage, Schritt und Kontext"]]
+woerter = "menü frage antworten lesen schreiben anhalten tmux"
+
+[[befehl]]
+gruppe = "Claude"
+was = "Wie steht der Code in diesem Ordner? (in tmux: Alt+G)"
+befehl = "tafel git"
+teile = [["tafel", "kleine Menüs zum Ansehen und Kopieren"], ["git", "geänderte Dateien, Zweige, Commits, Liefer-Schlange"]]
+woerter = "menü git zweig branch commit diff geändert"
+
+[[befehl]]
+gruppe = "Netz"
+was = "Pentest: Ziel, Freigabe, VPN und eigene Adressen sehen (in tmux: Alt+E)"
+befehl = "tafel einsatz"
+teile = [["tafel", "kleine Menüs zum Ansehen und Kopieren"], ["einsatz", "Ziel, scope.md, VPN, Adressen, Ordner; startet nichts"]]
+woerter = "menü pentest ziel scope lhost rhost listener"
+
+[[befehl]]
+gruppe = "System"
+was = "Was läuft und horcht auf dem Laptop? (in tmux: Alt+R)"
+befehl = "tafel rechner"
+teile = [["tafel", "kleine Menüs zum Ansehen und Kopieren"], ["rechner", "Ports, Bau, Container, kaputte Dienste, Last"]]
+woerter = "menü port bau docker podman dienst last"
+
 # ── Programme (Nix) ────────────────────────────────────
 [[befehl]]
 gruppe = "Programme"

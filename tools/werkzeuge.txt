@@ -7,6 +7,7 @@ los | das Menü für alles: zeigt, erklärt und startet den richtigen Befehl | m
 wie | findet das passende Werkzeug zu einem Wort | suchen finden hilfe werkzeug tool befehl vergessen | wie minecraft | hm | ok
 liefern | liefert die wartenden Skripte aus (Laptop, Lab, Deploy) | deploy ausliefern schlange queue rebuild installieren update | liefern -n | hm | ok
 arbeit | startet eine Claude-Sitzung pro Projekt, mit Namen in tmux | arbeit sitzung claude projekt tmux head auftrag delegieren liste einreihen resume | arbeit bandit-nix "Prüfe den Flake-Check" | hm | ok
+tafel | drei kleine Menüs in tmux zum Ansehen und Kopieren: Git (Alt+G), Einsatz (Alt+E), Rechner (Alt+R) | git zweig pentest ziel vpn port dienst container bau menü tmux | tafel git | hm | ok
 arbeit-messen | misst, wie lange deine Claude-Sitzungen auf dich warten, als Bericht | messen messung zahlen statistik warten sitzung claude bericht tasten | arbeit-messen --name heute --tage 1 | hm | ok
 farbe | wechselt die Farben vom ganzen Desktop | farbe farben palette thema dunkel hell gruvbox dracula catppuccin bernstein nachtblau papier aussehen | farbe papier | hm | ok
 einstellungen | ändert Fenster, Maus, Tasten, Aussehen und Sperrzeiten, sofort | einstellungen settings fenster lücke rahmen ecken maus touchpad tastatur schrift sperren | einstellungen setze fenster.luecke 8 | hm | ok

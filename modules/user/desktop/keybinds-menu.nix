@@ -16,7 +16,7 @@
     ["Wichtig" "Super+Strg+C" "Sitzung wählen"]
     ["Wichtig" "cockpit ORDNER" "Cockpit im Ordner (im Terminal tippen)"]
     ["Wichtig" "Super+W" "Werkbank für ein Projekt"]
-    ["Wichtig" "Alt+M" "tmux: Menü mit allen tmux-Tasten"]
+    ["Wichtig" "Alt+M" "tmux: Menü, führt zu allem"]
     ["Wichtig" "Alt+H / J / K / L" "tmux: Teil wechseln (wie vim)"]
     ["Wichtig" "Alt+← / Alt+→" "tmux: Fenster/Projekt wechseln"]
     ["Wichtig" "Alt+T" "tmux: neues Fenster"]
@@ -24,8 +24,12 @@
   ];
   # Static rows for tmux, the browser and IntelliJ (their defaults or tools.nix), as [group keys desc].
   staticRows = [
-    ["tmux" "Alt+M" "Menü mit allen tmux-Tasten"]
-    ["tmux" "Alt+S" "Sitzung wählen"]
+    ["tmux" "Alt+M" "Menü, führt zu allem"]
+    ["tmux" "Alt+S" "Sitzungen: hingehen, neu, umbenennen, schließen"]
+    ["tmux" "Alt+A" "Claude: was sie tun und fragen, lesen, schreiben"]
+    ["tmux" "Alt+G" "Git: geänderte Dateien, Zweige, Commits"]
+    ["tmux" "Alt+E" "Einsatz: Ziel, Freigabe, VPN, Adressen"]
+    ["tmux" "Alt+R" "Rechner: Ports, Bau, Container, Dienste"]
     ["tmux" "Alt+0" "HEAD"]
     ["tmux" "Alt+N" "Nächste Sitzung, die wartet"]
     ["tmux" "Alt+Z" "Zurück zur letzten Sitzung"]

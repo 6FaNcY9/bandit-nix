@@ -24,6 +24,15 @@ in {
   pult = pkgs.writers.writePython3Bin "pult" {flakeIgnore = ["E501"];} (builtins.readFile ./pult.py);
   wie = pkgs.writers.writePython3Bin "wie" {flakeIgnore = ["E501"];} (builtins.readFile ./wie.py);
   los = pkgs.writers.writePython3Bin "los" {flakeIgnore = ["E501"];} (builtins.readFile ./los.py);
+  # The tmux menus git, einsatz and rechner (tools/tafel.py). docker, podman, systemctl and journalctl come from the system.
+  tafel = let
+    kern = pkgs.writers.writePython3Bin "tafel" {flakeIgnore = ["E501" "W503"];} (builtins.readFile ./tafel.py);
+  in
+    pkgs.writeShellApplication {
+      name = "tafel";
+      runtimeInputs = with pkgs; [coreutils gnused git fzf tmux less iproute2];
+      text = ''exec ${kern}/bin/tafel "$@"'';
+    };
   liefern = pkgs.writeShellApplication {
     name = "liefern";
     # The queued scripts inherit this PATH: no util-linux here, its mount and su would hide the system's setuid ones.

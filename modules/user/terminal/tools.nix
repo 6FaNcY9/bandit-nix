@@ -47,6 +47,8 @@ in {
           set -g @teilen "${config.look.text.base0C}"
           set -g @achtung "${config.look.text.base0A}"
           set -g @gut "${config.look.text.base0B}"
+          set -g @blau "${config.look.text.base0D}"
+          set -g @fehler "${config.look.text.base08}"
           set -g @leise "${config.look.text.base04}"
           # Left: session name, then the branch of the pane's folder. Right: what the arbeit sessions do, key hints
           # (a terminal has no hover tips), time. tmux cuts off the START of the right side when a line is full, which
@@ -57,7 +59,7 @@ in {
           set -g status-left-length 70
           set -g status-left "#[fg=${farbe.base05},bg=${farbe.base02},bold] #{?#{e|<:#{client_width},70},#{=/12/…:session_name},#{?#{e|<:#{client_width},100},#{=/20/…:session_name},#{session_name}}} #[default] #{?#{e|<:#{client_width},160},,#[fg=${farbe.base04}]#(git -C #{q:pane_current_path} branch --show-current 2>/dev/null)#[default] }"
           set -g status-right-length 120
-          set -g status-right "#(~/.local/bin/arbeit zeile --tmux 2>/dev/null | sed 's/fg=red/fg=#${farbe.base08},bold/')#[fg=${farbe.base04}]#{?#{e|<:#{client_width},70},Alt+m ,#{?#{e|<:#{e|-:#{client_width},#{n:session_name}},105},Alt+m Menü ,Alt+m Menü · Alt+s Sitzungen · Alt+0 HEAD }}#{?#{e|<:#{client_width},90},,· %H:%M }"
+          set -g status-right "#(~/.local/bin/arbeit zeile --tmux 2>/dev/null | sed 's/fg=red/fg=#${farbe.base08},bold/')#[fg=${farbe.base04}]#{?#{e|<:#{client_width},70},Alt+m ,#{?#{e|<:#{e|-:#{client_width},#{n:session_name}},120},Alt+m Menü ,Alt+m Menü · Alt+s Sitzungen · Alt+a Claude · Alt+0 HEAD }}#{?#{e|<:#{client_width},90},,· %H:%M }"
           # one window needs no list when it is tight
           set -g window-status-format "#{?#{&&:#{e|<:#{client_width},100},#{==:#{session_windows},1}},,#I:#W#{?window_flags,#{window_flags}, }}"
           set -g window-status-current-format "#{?#{&&:#{e|<:#{client_width},100},#{==:#{session_windows},1}},,#[bold]#I:#W#{?window_flags,#{window_flags}, }}"

@@ -13,6 +13,7 @@
     pult
     wie
     los
+    tafel
     liefern
     wt
     farbe
@@ -149,6 +150,8 @@ in {
       ".config/wie/werkzeuge.ausnahmen".source = ../../../../tools/werkzeuge.ausnahmen;
       # `los`: the learning menu, plain German to the real command (tools/los.py, rows in tools/los.toml).
       ".local/bin/los".source = "${los}/bin/los";
+      # `tafel`: the tmux menus Alt+G, Alt+E and Alt+R (modules/shared/tmux.conf).
+      ".local/bin/tafel".source = "${tafel}/bin/tafel";
       ".config/los/los.toml".source = ../../../../tools/los.toml;
       # Headless-Chrome jobs on the first free cluster node (tools/auslagern).
       ".local/bin/auslagern".source = "${auslagern}/bin/auslagern";

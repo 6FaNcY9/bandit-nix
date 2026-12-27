@@ -537,6 +537,7 @@
         test-tmux-leiste
         test-wie
         test-los
+        test-tafel
         test-farbe
         test-palette
         test-launcher
