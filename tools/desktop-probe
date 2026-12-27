@@ -463,6 +463,7 @@ testen_leiste() {
 
   echo '{"git":null,"ports":[],"bau":null}' >"$F/arbeit.json"
   vorne_neu
+  echo '{"leiste.geraete": false}' >~/.config/desktop/einstellungen.json # the net speed would be another in each photo
   sleep 1.5
   leiste_foto /tmp/leer.ppm
   echo "$voll" >"$F/arbeit.json"
@@ -471,11 +472,24 @@ testen_leiste() {
   sleep 0.5
   leiste_foto /tmp/voll.ppm
 
-  echo '{"leiste.git": false, "leiste.ports": false, "leiste.bau": false}' >~/.config/desktop/neu
+  echo '{"leiste.git": false, "leiste.ports": false, "leiste.bau": false, "leiste.geraete": false}' >~/.config/desktop/neu
   mv ~/.config/desktop/neu ~/.config/desktop/einstellungen.json
   pruefe "in den Einstellungen aus: sofort weg" wie_foto /tmp/leer.ppm
+  echo '{"leiste.geraete": false}' >~/.config/desktop/neu
+  mv ~/.config/desktop/neu ~/.config/desktop/einstellungen.json
+  pruefe "wieder an: sofort da" wie_foto /tmp/voll.ppm
+  echo '{"git":null,"ports":[],"bau":null}' >"$F/arbeit.json"
+  vorne_neu
   rm ~/.config/desktop/einstellungen.json
-  pruefe "ohne die Datei wieder an: sofort da" wie_foto /tmp/voll.ppm
+  pruefe "ohne die Datei gelten die Vorgaben: Ton, BT, Netz und DNS sind da" eval 'anders /tmp/leer.ppm && anders /tmp/voll.ppm'
+  sleep 6 # the net speed needs two readings
+  klick 1005 20
+  pruefe "Klick auf „BT“ öffnet das Menü bei Bluetooth" eval 'menue_da && gefuellt 338'
+  tasten Escape
+  echo "$voll" >"$F/arbeit.json"
+  vorne_neu
+  echo '{"leiste.geraete": false}' >~/.config/desktop/einstellungen.json
+  pruefe "und wieder ohne sie" wie_foto /tmp/voll.ppm
 
   : >"$XDG_RUNTIME_DIR/bar-stream-auto"
   pruefe "Stream-Modus verändert die Leiste" anders /tmp/voll.ppm
@@ -559,12 +573,13 @@ testen_oben() {
   kill "$a"
   pruefe "Aufnahme zu Ende: es ist weg" wie_foto /tmp/mit.ppm
   while ((10#$(date +%S) > 25)); do sleep 1; done
+  echo '{"leiste.geraete": false}' >~/.config/desktop/einstellungen.json # the net speed would be another in each photo
   : >"$XDG_RUNTIME_DIR/bar-stream-auto"
   sleep 1
   leiste_foto /tmp/strom1.ppm
   schritt_neu "● Etwas ganz Geheimes"
   pruefe "Stream-Modus: kein Schritt, anderer Text, gleiches Bild" wie_foto /tmp/strom1.ppm
-  rm "$XDG_RUNTIME_DIR/bar-stream-auto"
+  rm "$XDG_RUNTIME_DIR/bar-stream-auto" ~/.config/desktop/einstellungen.json
   schritt_neu "● Links prüfen"
   klick "$(schritt_x)" 20
   pruefe "Klick auf den Schritt öffnet die Arbeitsansicht" gerufen schrittZeigen 1
@@ -1135,8 +1150,8 @@ beispiele() { # beispiele [kurz]: invented notifications, all stay
 testen_meldungen() {
   local keine a b id
   sleep 2.5 # the sound is shown for a moment
-  # without these two there is free room for knopf_da to look at
-  echo '{"leiste.adresse": false, "leiste.git": false}' >~/.config/desktop/einstellungen.json
+  # without these there is free room for knopf_da to look at
+  echo '{"leiste.adresse": false, "leiste.git": false, "leiste.geraete": false}' >~/.config/desktop/einstellungen.json
   pruefe "ohne Meldung kein Knopf in der Leiste" eval '! knopf_da'
   menue_auf
   # shellcheck disable=SC2034 # used in the eval strings below

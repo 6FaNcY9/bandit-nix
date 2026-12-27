@@ -33,6 +33,7 @@
     "leiste.git" = true;
     "leiste.bau" = true;
     "leiste.last" = true;
+    "leiste.geraete" = true;
     "leiste.ki" = true;
     "maus.folgt" = true;
     "maus.tempo" = 0;

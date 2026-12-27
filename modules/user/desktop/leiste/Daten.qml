@@ -72,8 +72,10 @@ Singleton {
         bild: Pipewire.nodes.values.some(n => n.type === PwNodeType.VideoSource && /xdph|xdg-desktop-portal/.test(n.name)),
         // qmllint enable missing-property
         stumm: ton.audio?.muted ?? false,
-        ton: ton.prozent,
+        ton: ton.audio ? ton.prozent : null,
         tonZeigen: tonAnzeige.running,
+        bt: Funk.btKurz,
+        tempo: tempo,
         dns: warnungen.dns,
         platte: warnungen.platte,
         fehler: warnungen.fehler,
@@ -89,7 +91,7 @@ Singleton {
     }))
     readonly property UPowerDevice akku: UPower.displayDevice
 
-    // the section "System": the last four are only read while it is open
+    // the section "System": container and protokoll are only read while it is open
     readonly property bool systemOffen: Funk.bereich === Logik.bereichNummer("system")
     property var netzwerkZuletzt: null
     property var tempo: null
@@ -106,6 +108,12 @@ Singleton {
         tempo: tempo,
         container: container,
         protokoll: protokoll,
+        akku: !akku.ready || !akku.isPresent ? null : {
+            prozent: Math.round(akku.percentage * 100),
+            laedt: akku.state === UPowerDeviceState.Charging,
+            rest: Math.round(akku.state === UPowerDeviceState.Charging ? akku.timeToFull : akku.timeToEmpty),
+            watt: Math.abs(akku.changeRate)
+        },
         profil: Object.keys(profile).find(p => profile[p] === PowerProfiles.profile),
         profile: Object.keys(profile).filter(p => p !== "leistung" || PowerProfiles.hasPerformanceProfile)
     })
@@ -606,14 +614,10 @@ Singleton {
         onLoaded: daten.hitze = Logik.grad(text())
     }
 
-    // ── the section "System" while it is open ──
-    onSystemOffenChanged: {
-        netzwerkZuletzt = null;
-        tempo = null;
-    }
+    // ── net speed, quicker while the section "System" shows it ──
     Timer {
-        interval: 2000
-        running: daten.systemOffen
+        interval: daten.tempo === null || daten.systemOffen ? 2000 : 5000 // the first value needs two readings
+        running: daten.systemOffen || daten.eigene["leiste.geraete"] !== false
         repeat: true
         triggeredOnStart: true
         onTriggered: netzwerk.reload()
@@ -627,6 +631,8 @@ Singleton {
             daten.netzwerkZuletzt = neu;
         }
     }
+
+    // ── the section "System" while it is open ──
     Abfrage {
         id: containerHolen
         command: Konfig.befehle.container

@@ -4,6 +4,7 @@
 // (padding, border included), nach (gap to the next button, still clickable), klick and mitte (see Daten.tun).
 
 var FENSTER_POLSTER = 10, KNOPF_POLSTER = 12;
+var PFEIL = 4; // the font has no ↑ and ↓: the one that steps in is this much wider
 var ZEICHEN = 15, ZEICHEN_ABSTAND = 8, WORT_ABSTAND = 9;
 var RAND = 8; // free space at the left and right end of the bar
 var MIN_ZEICHEN = 4, MAX_ZEICHEN = 12;
@@ -15,7 +16,7 @@ function kurz(text, n) {
 // width in px; ch: advance of one character of the (monospaced) font
 function breite(k, ch) {
     return Math.ceil(k.links + (k.zeichen ? ZEICHEN + ZEICHEN_ABSTAND : 0) + (k.wort ? k.wort.length * ch + (k.wert ? WORT_ABSTAND : 0) : 0)
-        + k.wert.length * ch + k.rechts + k.nach);
+        + k.wert.length * ch + k.wert.replace(/[^↑↓]/g, "").length * PFEIL + k.rechts + k.nach);
 }
 
 function summe(knoepfe, ch) {
@@ -222,6 +223,11 @@ function portsText(ports) {
     return da.join(" ") + (ports.length > 3 ? " +" + (ports.length - 3) : "");
 }
 
+// b: {an, verbunden: how many devices, akku: of the first that tells it, else null}
+function btText(b) {
+    return !b.an ? "aus" : b.verbunden === 0 ? "an" : b.akku !== null ? b.akku + "%" : b.verbunden === 1 ? "1 Gerät" : b.verbunden + " Geräte";
+}
+
 function dauerText(s) {
     return s < 60 ? s + " s" : s < 3600 ? Math.floor(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min";
 }
@@ -237,7 +243,7 @@ function sitzungsKnopf(sitzungen, verborgen) {
     return n === 0 ? null : mit(knopf("sitzung", "", anzahl(n, "arbeitet"), ["menue", "sitzungen"], "leise", "punkt"), "gut");
 }
 
-// The newest step of a Claude session (`lage bar schritt`: its sign, then the text). It is the first to leave when room is short.
+// The newest step of a Claude session (`lage bar schritt`: its sign, then the text). When room is short it leaves first of what only the bar shows, after the words the menu has too.
 function schrittKnopf(s) {
     const wort = fremdText((s.text ?? "").replace(/^\S+ ?/, ""), 24);
     const [art, zeichen] = {laeuft: ["", "punkt"], fund: ["achtung", "dreieck"], warn: ["fehler", "dreieck"]}[s.class] ?? ["leise", "ring"];
@@ -282,7 +288,7 @@ function rechteZeile(z) {
     // the address others reach this laptop at: the VPN's, else that of the LAN
     adresse("vpn", "VPN", z.vpn, "netz");
     if (z.vpn === "" && an("adresse"))
-        adresse("lan", "LAN", z.lan, "netz", einsatz ? 0 : 25);
+        adresse("lan", "LAN", z.lan, "netz", einsatz ? 0 : 30);
     if (z.ports.length > 0 && !z.verborgen && an("ports"))
         reihe.push(mit(knopf("ports", "Ports", portsText(z.ports), ["befehl", "portsZeigen"]), "ziel", 21));
     if (z.git && !z.verborgen && an("git"))
@@ -297,12 +303,18 @@ function rechteZeile(z) {
         reihe.push(knopf("bild", "", "Bild geteilt", nichts));
     if (z.stumm)
         reihe.push(mit(knopf("ton", "", "Stumm", ["tonAn"]), "", 8));
-    else if (z.tonZeigen)
-        reihe.push(knopf("ton", "Ton", z.ton + "%", []));
+    else if (z.ton !== null && (z.tonZeigen || an("geraete")))
+        reihe.push(mit(knopf("ton", "Ton", z.ton + "%", ["menue", ""]), "", z.tonZeigen ? 0 : 27));
+    if (z.bt && an("geraete"))
+        reihe.push(mit(knopf("bt", "BT", btText(z.bt), ["menue", "bluetooth"]), "", 28));
     if (!z.netz)
         reihe.push(mit(knopf("netz", "", "Netz weg", ["menue", "wlan"]), "", 3));
+    else if (z.tempo && an("geraete"))
+        reihe.push(mit(knopf("netz", "Netz", "↓" + tempoKurz(z.tempo.rein) + " ↑" + tempoKurz(z.tempo.raus), ["menue", "wlan"]), "", 29));
     if (z.dns === "offen")
         reihe.push(mit(knopf("dns", "", "DNS offen", nichts), "", 2));
+    else if (z.dns === "ok" && an("geraete"))
+        reihe.push(mit(knopf("dns", "DNS", "an", ["menue", "system"]), "gut", 31));
     if (z.hitze >= 85)
         warnung("hitze", "Heiß", z.hitze + "°", 5);
     if (z.platte >= 90)
@@ -378,14 +390,20 @@ function netzwerkLesen(text) {
     return {rein: summe(0), raus: summe(8)};
 }
 
-// bytes per second between two readings {rein, raus, um (ms)}; null without a first one
+// bytes per second between two readings {rein, raus, um (ms)}; null without a first one or right after it
 function tempo(alt, neu) {
     const s = alt ? (neu.um - alt.um) / 1000 : 0;
-    return s > 0 ? {rein: Math.max(0, neu.rein - alt.rein) / s, raus: Math.max(0, neu.raus - alt.raus) / s} : null;
+    return s >= 1 ? {rein: Math.max(0, neu.rein - alt.rein) / s, raus: Math.max(0, neu.raus - alt.raus) / s} : null;
 }
 
 function tempoText(b) {
     return b >= 1e6 ? (b / 1e6).toFixed(1).replace(".", ",") + " MB/s" : Math.round(b / 1e3) + " kB/s";
+}
+
+// always four characters, for the bar
+function tempoKurz(b) {
+    const text = b >= 9.95e6 ? Math.round(b / 1e6) + "M" : b >= 999500 ? (b / 1e6).toFixed(1).replace(".", ",") + "M" : Math.round(b / 1e3) + "k";
+    return text.padStart(4);
 }
 
 // the JSON of waybar-containers -> their names
@@ -906,7 +924,8 @@ function programme(p, verborgen, seite) {
 var PROFILE = {sparen: "Sparen", normal: "Normal", leistung: "Leistung"};
 
 // s: {cpu, ram, hitze, platte, dns, fehler: failed units, as in rechteZeile; tempo, container: names, protokoll: errors in 15
-// minutes: null = not known (yet); profil: a key of PROFILE, profile: those this laptop has}
+// minutes: null = not known (yet); profil: a key of PROFILE, profile: those this laptop has; akku: null without a battery,
+// rest: seconds until empty or full, 0 = not known}
 function system(s, verborgen) {
     const wert = (id, text, zustand, knoepfe) => zeile("b8:" + id, text, zustand, knoepfe || []);
     const prozent = n => n === null ? "–" : n + "%";
@@ -921,6 +940,11 @@ function system(s, verborgen) {
             wert("container", "Container", !s.container ? "liest …" : s.container.length === 0 ? "keine" : verborgen ? s.container.length + " laufen" : s.container.length + ": " + kurz(s.container.join(", "), 40)),
             wert("fehler", "Fehler in 15 min", s.protokoll === null ? "?" : s.protokoll === 0 ? "keine" : String(s.protokoll), [{wort: "Zeigen", tat: ["befehl", "fehlerZeigen"]}])
         ].concat(s.dns === "" ? [] : [wert("dns", "DNS-Filter", s.dns === "ok" ? "an" : "aus")])
+            .concat(!s.akku ? [] : [wert("akku", "Akku", [
+                s.akku.prozent + "%",
+                s.akku.rest > 0 ? (s.akku.laedt ? "voll in " : "noch ") + dauerText(s.akku.rest) : "",
+                s.akku.watt > 0 ? s.akku.watt.toFixed(1).replace(".", ",") + " W" : ""
+            ].filter(Boolean).join(" · "))])
     };
 }
 

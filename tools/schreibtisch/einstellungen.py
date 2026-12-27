@@ -135,6 +135,7 @@ PUNKTE = [
     P("leiste.git", "git-Stand", "Zweig und Änderungen vom Ordner im Terminal vor dir.", "schalter", ziel="leiste"),
     P("leiste.bau", "Laufender Bau", "Wie lange nix, cargo oder make schon bauen.", "schalter", ziel="leiste"),
     P("leiste.last", "CPU und RAM", "Ab 80 Prozent warnt die Leiste auch, wenn es aus ist.", "schalter", ziel="leiste"),
+    P("leiste.geraete", "Ton, BT, Netz, DNS", "„Stumm“, „Netz weg“ und „DNS offen“ stehen dort auch, wenn es aus ist.", "schalter", ziel="leiste"),
     P("leiste.ki", "KI-Verbrauch", "Ab 85 Prozent warnt die Leiste auch, wenn es aus ist.", "schalter", ziel="leiste"),
 
     P("maus.folgt", "Fokus folgt der Maus", "Das Fenster unter der Maus bekommt den Fokus ohne Klick.", "schalter",

@@ -135,6 +135,16 @@ Singleton {
 
     // ── Bluetooth ──
     readonly property BluetoothAdapter adapter: Bluetooth.defaultAdapter
+    // for the bar: no name in it, so it is the same in stream mode
+    readonly property var btKurz: {
+        if (adapter === null)
+            return null;
+        // qmllint disable missing-property
+        const da = adapter.devices.values.filter(g => g.connected);
+        const mitAkku = da.find(g => g.batteryAvailable);
+        return {an: adapter.enabled, verbunden: da.length, akku: mitAkku ? Math.round(mitAkku.battery * 100) : null};
+        // qmllint enable missing-property
+    }
     property string btZiel: "" // the device the owner wants connected, until it is or failed
     property bool btSuche: false
     property bool btGestartet: false // the running search is ours; another program's search is left alone
