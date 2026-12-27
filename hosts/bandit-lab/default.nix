@@ -168,8 +168,8 @@ in {
   # The same stick on albert: llama-server for the bnet router (services/bnet, /v1); quiet while albert runs Windows.
   bandit-lab.inferenceHosts.albert-live.enable = true;
 
-  # Qwen4 on this card, port 8085, for LiteLLM on the laptop (modules/system/qwen4-proxy.nix). While it is awake, Ollama
-  # models run almost entirely on the CPU; it leaves the card after 5 idle minutes.
+  # Qwen4 on this card, port 8085, for LiteLLM on the laptop (modules/system/qwen4-proxy.nix). It starts for the
+  # first request and ends after 5 idle minutes; meanwhile Ollama models run almost entirely on the CPU.
   bandit-lab.qwen4.enable = true;
 
   users.users.${repoConfig.workstation.username}.openssh.authorizedKeys.keys = import ./authorized-keys.nix;

@@ -10,11 +10,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798377508,
-        "narHash": "sha256-T9kK3Nc/8xSP9UKIPzFzOz0LJ/IeGTs7VI93OTaku/0=",
+        "lastModified": 1798390345,
+        "narHash": "sha256-EonCTK/H4Ic/Fk9hJEroAll7J8R/87OJT58QwErWLTk=",
         "ref": "refs/heads/main",
-        "rev": "d7bec8ab3920dafe780aca6de1d4785b9afcf6d2",
-        "revCount": 7,
+        "rev": "f97a4b7e9ca426f93e78bbbe28fd0c7ed12830f7",
+        "revCount": 10,
         "type": "git",
         "url": "ssh://git@github.com/6FaNcY9/bandit-cluster"
       },
