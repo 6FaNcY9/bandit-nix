@@ -62,6 +62,14 @@
       move = "monitor_w-window_w-2 44";
     }
     {
+      # The deploy queue (tools/liefern): at the bottom right, so that the tiled windows stay as they are.
+      name = "liefern";
+      match.class = "^(liefern)$";
+      float = true;
+      size = "1100 620";
+      move = "monitor_w-window_w-12 monitor_h-window_h-48";
+    }
+    {
       name = "blueman-manager";
       match.class = "^(blueman-manager)$";
       float = true;

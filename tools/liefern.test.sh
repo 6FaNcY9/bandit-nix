@@ -6,6 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 export HOME=$t/home LIEFERN_DIR=$t/q
+unset HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY LIEFERN_FENSTER
 mkdir -p "$HOME" "$t/bin"
 # fake gpg: logs the call, fails as often as $t/gpg-fehler says; the real key is never touched
 cat >"$t/bin/gpg" <<'EOF'
@@ -213,6 +214,57 @@ printf '#!/usr/bin/env bash\nread -r -p "Passwort: " _\n(sleep 0.5; echo BEREIT;
 l add "$HOME/faengt.sh" "Faengt" >/dev/null; l add "$HOME/zdanach.sh" "Danach" >/dev/null
 out=$(python3 "$t/terminal.py" "$here/liefern")
 [[ $out == *"Abgebrochen."*"1 von 2"* && ! -e $t/log && $(l -n) == "1. Danach" ]]
+
+# in a terminal: asks before every next one; exit 20 can be tried again at once; n leaves the rest in the queue
+cat >"$t/dialog.py" <<'EOF'
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", sys.argv[1]])
+out, ab, ende = b"", 0, time.time() + 15
+schritte = [(a.encode(), b"\x03" if b == "STRG-C" else b.encode() + b"\n") for a, b in (x.rsplit("=", 1) for x in sys.argv[2:])]
+while time.time() < ende:
+    if select.select([fd], [], [], 0.2)[0]:
+        try:
+            neu = os.read(fd, 4096)
+        except OSError:
+            break
+        out += neu
+    if schritte and (k := out.find(schritte[0][0], ab)) >= 0:
+        ab = k + len(schritte[0][0])
+        os.write(fd, schritte.pop(0)[1])
+sys.stdout.buffer.write(out)
+sys.exit(1 if schritte else os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+EOF
+d() { python3 "$t/dialog.py" "$here/liefern" "$@"; }
+leer; mk eins; mk drei
+printf '#!/usr/bin/env bash\necho "Browser ist offen"; echo Notiz >>"$LIEFERN_NOTIZ"\n[[ -e %q ]] || { : >%q; exit 20; }\necho zwei >>%q\n' "$t/zu" "$t/zu" "$t/log" >"$HOME/zwei.sh"
+for x in eins zwei drei; do l add "$HOME/$x.sh" "Ding $x. Mehr dazu" >/dev/null; done
+out=$(d 'Nr. 1 anfangen?=j' 'Weiter mit Nr. 2 von 3: Ding zwei?=' 'nochmal versuchen=' 'Weiter mit Nr. 3 von 3: Ding drei?=n' 'Enter schlie=')
+[[ $(<"$t/log") == $'eins\nzwei' && $out == *"Angehalten."*"2 von 3"* && $(grep -c Hinweis <<<"$out") == 1 && $(l -n) == "1. Ding drei. Mehr dazu" ]]
+# not now: stays queued, the next one is asked for
+leer; mk eins; printf '#!/usr/bin/env bash\nexit 20\n' >"$HOME/zwei.sh"
+for x in zwei eins; do l add "$HOME/$x.sh" "Ding $x" >/dev/null; done
+out=$(d 'anfangen?=j' 'nochmal versuchen=n' 'Weiter mit Nr. 2=' 'Enter schlie=')
+[[ $(<"$t/log") == eins && $(l -n) == "1. Ding zwei" ]]
+
+# Ctrl-C at these two questions stops, the rest stays queued
+for erste in 0 20; do
+  leer; printf '#!/usr/bin/env bash\nexit %s\n' "$erste" >"$HOME/eins.sh"; mk zwei
+  for x in eins zwei; do l add "$HOME/$x.sh" "Ding $x" >/dev/null; done
+  out=$(d 'anfangen?=j' 'Enter ==STRG-C' 'Enter schlie=')
+  [[ ! -e $t/log && $out == *"Angehalten."* && $(l -n | wc -l) == $((erste ? 2 : 1)) ]]
+done
+
+# on the desktop: a window of its own, once; an empty queue opens none
+leer; mk zwei; l add "$HOME/zwei.sh" "Ding zwei" >/dev/null
+printf '#!/usr/bin/env bash\necho "$LIEFERN_FENSTER $*" >>"$T/kitty.log"\n' >"$t/bin/kitty"; chmod +x "$t/bin/kitty"
+python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$t/wl"
+w() { HYPRLAND_INSTANCE_SIGNATURE=x XDG_RUNTIME_DIR=$t WAYLAND_DISPLAY=wl d "$@"; }
+out=$(w); for _ in {1..30}; do [[ ! -e $t/kitty.log ]] || break; sleep 0.1; done
+[[ $out == *"im kleinen Fenster"* && $(<"$t/kitty.log") == "1 --class liefern --title liefern "*"/liefern" && $(l -n) == "1. Ding zwei" ]]
+rm "$t/kitty.log"; out=$(LIEFERN_FENSTER=1 w 'Liefern?=n'); [[ $out == *"Nichts geliefert."* && ! -e $t/kitty.log ]]
+leer; out=$(w); [[ $out == *"Nichts zu liefern."* && ! -e $t/kitty.log ]]
 
 leer
 # a script that is gone is reported and stays queued

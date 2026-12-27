@@ -2,8 +2,10 @@
 # liefern: one queue for the owner's deploy scripts. Sessions add them, the owner runs them all with one command.
 #   liefern add SKRIPT "Satz"   queue SKRIPT with one sentence in simple German (order = order of adding)
 #                               [--gruppe G]: entries of one group depend on each other (default: see gruppe())
-#   liefern                     show the queue, ask once, run each script in this terminal. A failure blocks only the
-#                               later entries of its group; the rest runs on.
+#   liefern                     show the queue, ask, run the scripts one after the other: on the desktop in a floating window
+#                               of its own (class liefern, rules.nix), else in this terminal. In a terminal it asks before
+#                               every next one, and after an exit 20 whether to try again. A failure blocks only the later
+#                               entries of its group; the rest runs on.
 #   liefern -n                  show the queue only
 #   liefern schau               read-only: last run and the masked end of each failed log (for Claude)
 # The scripts keep their own finger/sudo prompts; the signing key is unlocked once at the start. Nothing here repairs
@@ -20,7 +22,7 @@ if [[ $# == 1 && $1 =~ ^(--hilfe|hilfe|-h|--help)$ ]]; then
 liefern – liefert die wartenden Skripte aus (Laptop, Lab, Deploy).
 
   liefern -n                  zeigt nur, was wartet
-  liefern                     zeigt, was wartet, fragt einmal, dann läuft alles
+  liefern                     öffnet ein kleines Fenster und liefert eins nach dem anderen, Enter = das nächste
   liefern schau               zeigt den letzten Lauf und seine Fehler
   liefern add SKRIPT "Satz"   stellt ein Skript in die Schlange (macht Claude)
 
@@ -102,6 +104,12 @@ entsperren() {
   return 1
 }
 
+# frage TEXT → a. In a subshell, because `read` goes on waiting after a Ctrl-C that is trapped or ignored here.
+frage() {
+  printf '\a'
+  a=$(trap - INT && read -r -p "$1" a && printf '%s' "$a") || a=halt
+}
+
 case "${1:-}" in
 add)
   shift
@@ -174,6 +182,12 @@ schau)
     exit 1
   }
   list || exit 0
+  if [[ -z ${LIEFERN_FENSTER:-} && -t 0 && -t 1 && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} && -n ${WAYLAND_DISPLAY:-} ]] &&
+    [[ -S ${XDG_RUNTIME_DIR:-}/$WAYLAND_DISPLAY ]] && command -v kitty >/dev/null; then
+    LIEFERN_FENSTER=1 setsid -f kitty --class liefern --title liefern "$BASH" "$(realpath -s -- "$0")" >/dev/null 2>&1 9>&-
+    echo "Weiter geht es im kleinen Fenster."
+    exit 0
+  fi
   # What the owner says yes to is fixed here: later entries wait, a script changed after this point does not run.
   summen=() skripte=() saetze=() gruppen=() braucht=0
   for e in "${q[@]}"; do
@@ -192,7 +206,8 @@ schau)
       if signiert "$s"; then braucht=1; fi
     fi
   done
-  read -r -p "Alles liefern? [j/N] " a || a=
+  if ((${#q[@]} > 1)); then a="Mit Nr. 1 anfangen?"; else a="Liefern?"; fi
+  read -r -p "$a [j/N] " a || a=
   [[ $a == [jJyY]* ]] || {
     echo "Nichts geliefert."
     exit 0
@@ -206,16 +221,24 @@ schau)
   (umask 077 && mkdir -p "$dir/laeufe" && mkdir "$lauf")
   ln -sfn "$lauf" "$dir/laeufe/letzter"
   export LIEFERN_NOTIZ=$lauf/notiz
-  n=${#q[@]} i=0 gut=0 schlecht=0 abbruch=0 offen=()
+  n=${#q[@]} i=0 gut=0 schlecht=0 abbruch=0 halt=0 offen=()
   declare -A zu=()
   # Ctrl-C ends the whole run, also when the running program turns it into a normal exit. While a script runs it is a
   # trap, not '' (ignore), which the script would inherit. Afterwards it is ignored until the result is written down.
   for e in "${q[@]}"; do
     trap 'abbruch=1' INT
-    ((abbruch == 0)) || break
+    ((abbruch == 0 && halt == 0)) || break
     i=$((i + 1))
     s=${skripte[i - 1]} satz=${saetze[i - 1]} g=${gruppen[i - 1]}
     satz=${satz//$'\t'/ }
+    if ((i > 1)) && [[ -t 0 && -z ${zu[$g]:-} ]]; then
+      echo
+      frage "Weiter mit Nr. $i von $n: ${satz%%[.:]*}? Enter = ja, n = aufhören. "
+      if [[ $a == [nN]* || $a == halt ]]; then
+        halt=1 abbruch=0
+        break
+      fi
+    fi
     printf '\n== %d/%d: %s\n   %s\n' "$i" "$n" "$satz" "$s"
     rc=- status=fehler why=
     if [[ -n ${zu[$g]:-} ]]; then
@@ -230,27 +253,36 @@ schau)
       # Run the checked copy: bash reads a script while it runs, so an edit meanwhile would run too. A script that
       # uses its own path needs the original.
       if grep -qE 'BASH_SOURCE|\$\{?0' "$kopie"; then kopie=$s; fi
-      # Stays as the last word when this run is killed; the real result follows below.
-      printf '%s\tabgebrochen\t-\t%s\t%s\t%s\n' "$i" "$g" "$s" "$satz" >>"$lauf/stand.tsv"
-      # A process substitution, not a pipe: a program the script leaves running must not hold up the queue.
-      # stdin stays the terminal, so passwords and questions work.
-      exec {aus}> >(exec 9>&- && tee -- "$lauf/$i-$(basename "$s").log")
-      tee_pid=$! rc=0
-      bash "$kopie" >&"$aus" 2>&1 9>&- {aus}>&- || rc=$?
-      waehrend=$abbruch
-      exec {aus}>&-
-      for _ in {1..20}; do
-        kill -0 "$tee_pid" 2>/dev/null || break
-        sleep 0.1 || true # Ctrl-C ends it
+      while :; do
+        # Stays as the last word when this run is killed; the real result follows below.
+        printf '%s\tabgebrochen\t-\t%s\t%s\t%s\n' "$i" "$g" "$s" "$satz" >>"$lauf/stand.tsv"
+        # A process substitution, not a pipe: a program the script leaves running must not hold up the queue.
+        # stdin stays the terminal, so passwords and questions work.
+        exec {aus}> >(exec 9>&- && tee -- "$lauf/$i-$(basename "$s").log")
+        tee_pid=$! rc=0
+        bash "$kopie" >&"$aus" 2>&1 9>&- {aus}>&- || rc=$?
+        waehrend=$abbruch
+        exec {aus}>&-
+        for _ in {1..20}; do
+          kill -0 "$tee_pid" 2>/dev/null || break
+          sleep 0.1 || true # Ctrl-C ends it
+        done
+        trap '' INT
+        case $rc in
+        0) status=geliefert ;;
+        20) status=verschoben why="geht gerade nicht" ;;
+        *) why="Fehler, Exit-Code $rc" ;;
+        esac
+        # exit 0 proves nothing here: a script may go on after its interrupted program
+        if ((waehrend)); then status=abgebrochen why="von dir abgebrochen, vielleicht halb fertig"; fi
+        # not possible right now, for example a program is open: the owner puts it right and goes on at once
+        [[ $status == verschoben && -t 0 ]] || break
+        frage "Geht gerade nicht, siehe oben. Enter = nochmal versuchen, n = nicht jetzt. "
+        [[ $a != halt ]] || halt=1
+        [[ $a != [nN]* && $a != halt ]] || break
+        status=fehler why=
+        trap 'abbruch=1' INT
       done
-      trap '' INT
-      case $rc in
-      0) status=geliefert ;;
-      20) status=verschoben why="geht gerade nicht" ;;
-      *) why="Fehler, Exit-Code $rc" ;;
-      esac
-      # exit 0 proves nothing here: a script may go on after its interrupted program
-      if ((waehrend)); then status=abgebrochen why="von dir abgebrochen, vielleicht halb fertig"; fi
     fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "$status" "$rc" "$g" "$s" "$satz" >>"$lauf/stand.tsv"
     if [[ $status != geliefert ]]; then
@@ -277,14 +309,15 @@ schau)
     echo "Abgebrochen. Was danach kam, wurde nicht gestartet und bleibt in der Schlange."
     schlecht=$((schlecht + 1))
   fi
+  ((halt == 0)) || echo "Angehalten. Der Rest bleibt in der Schlange, weiter geht es mit: liefern"
   if ((gut == n)); then
     echo "Alles geliefert ($n)."
   else
     echo "Fertig: $gut von $n geliefert."
     ((${#offen[@]} == 0)) || printf '  offen: %s\n' "${offen[@]}"
   fi
-  [[ ! -s $LIEFERN_NOTIZ ]] || sed 's/^/Hinweis: /' "$LIEFERN_NOTIZ"
-  ((gut < n)) || exit 0
+  [[ ! -s $LIEFERN_NOTIZ ]] || awk '!da[$0]++ {print "Hinweis: " $0}' "$LIEFERN_NOTIZ"
+  ((gut < n)) || [[ -n ${LIEFERN_FENSTER:-} ]] || exit 0
   ((schlecht == 0)) || echo "Nächster Schritt: Sag Claude: liefern schau. Kopieren musst du nichts."
   read -r -p "Enter schließt das Fenster. " _ || true
   ((schlecht == 0)) || exit 1
