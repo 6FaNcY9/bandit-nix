@@ -1145,6 +1145,15 @@ def oeffnen(menue):
             os.execvp(sys.argv[0], [sys.argv[0], name])
 
 
+HILFE = """tafel – die kleinen Menüs in tmux: Git, Einsatz und Rechner.
+
+  tafel git       was du im Projekt geändert hast, Zweige, letzte Commits (Alt+G)
+  tafel einsatz   dein aktueller Test: Ziel, Freigabe, VPN, Ordner (Alt+E)
+  tafel rechner   offene Ports, Container, laufender Bau, kaputte Dienste, Last (Alt+R)
+
+Beispiel: tafel git"""
+
+
 def main(a):
     sys.stdout.reconfigure(errors="surrogateescape")  # a diff may hold any bytes
     if len(a) == 1 and a[0] in BUCHSTABE:
@@ -1172,7 +1181,7 @@ def main(a):
         else:
             return 2
         return 0
-    print("Aufruf: tafel git | einsatz | rechner    (in tmux: Alt+G, Alt+E, Alt+R)", file=sys.stderr if a and a[0] not in ("-h", "--help", "--hilfe") else sys.stdout)
+    print(HILFE, file=sys.stderr if a and a[0] not in ("-h", "--help", "--hilfe") else sys.stdout)
     return 0 if not a or a[0] in ("-h", "--help", "--hilfe") else 2
 
 

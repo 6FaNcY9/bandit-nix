@@ -253,6 +253,6 @@ wartet '[[ $(i_ list-windows -t eins -F "#{pane_current_path}" | paste -sd" ") =
 taste M-r; sieht 'DIENST +✗ kaputt'; taste /; taste -l kaputt; sieht 'Suche> kaputt'; sleep 0.5; taste Enter; sieht 'protokoll: --user -u kaputt\.service -n 60'; taste q; taste Escape; taste Escape
 # nothing left behind
 wartet '! ls "$XDG_RUNTIME_DIR"/tafel.* >/dev/null 2>&1'
-[[ $(tafel --hilfe) == Aufruf:* ]]
+[[ $(tafel --hilfe) == 'tafel – '*Beispiel:* ]]
 if tafel quatsch 2>/dev/null; then echo "FAIL: an unknown word is accepted"; exit 1; fi
 echo "tafel: all tests passed"
