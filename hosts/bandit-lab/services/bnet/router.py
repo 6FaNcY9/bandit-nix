@@ -93,6 +93,7 @@ class Router:
         self.last_seen = {}
         self.llama_up = set()
         self.misses = {}  # host -> polls missed in a row
+        self.logged_up = {}  # host -> what the journal last said about it
         self.inflight = {}  # host -> requests it works on right now, so parallel requests spread
         self.batch_slots = threading.Semaphore(LAB_BATCH_MAX)
         self.lock = threading.Lock()
@@ -141,9 +142,9 @@ class Router:
         with ThreadPoolExecutor(max_workers=len(agents) + len(sticks) + 1) as ex:
             online = ex.submit(self.tailnet_online)
             got = ex.map(self._fetch_state, agents)
-            up = ex.map(self._llama_ok, sticks)
+            sticks_ok = ex.map(self._llama_ok, sticks)
             states = {d["host"]: s for d, s in zip(agents, got) if s}
-            llama_up = {d["host"] for d, ok in zip(sticks, up) if ok}
+            llama_up = {d["host"] for d, ok in zip(sticks, sticks_ok) if ok}
             online = online.result()
         now = time.time()
         with self.lock:
@@ -152,7 +153,11 @@ class Router:
             self.online = online
             for d in agents + sticks:
                 h = d["host"]
-                self.misses[h] = 0 if h in states or h in llama_up else self.misses.get(h, 0) + 1
+                up = h in states or h in llama_up
+                self.misses[h] = 0 if up else self.misses.get(h, 0) + 1
+                if up != self.logged_up.get(h) and (up or self.misses[h] >= GONE_MISSES):
+                    self.logged_up[h] = up
+                    print(f"{h} {'is up' if up else 'is gone'}", flush=True)  # journal: once per change
             for d in self.devices:
                 if self._is_online(d):
                     self.last_seen[d["host"]] = now

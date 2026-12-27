@@ -433,6 +433,16 @@ def test_slow_stick_is_not_abandoned(lab, missed):
     assert r.inflight == {"albert-live": 0}
 
 
+def test_journal_says_once_when_a_pc_goes_and_returns(lab, capsys):
+    r, _ = make_router([stick("http://127.0.0.1:1")], lab)
+    answers = iter([True, True, False, True, False, False, False, True])
+    r._llama_ok = lambda d: next(answers)
+    for _ in range(8):
+        r.poll_once()
+    # One missed poll is no outage, and a lasting one is said once.
+    assert capsys.readouterr().out.splitlines() == ["albert-live is up", "albert-live is gone", "albert-live is up"]
+
+
 def test_missed_polls_only_count_in_a_row(lab):
     srv, url = fake_llama()
     pc = Stall(srv)
