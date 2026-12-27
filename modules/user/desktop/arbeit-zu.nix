@@ -8,6 +8,8 @@
       Type = "oneshot";
       ExecStart = "${config.home.file.".local/bin/arbeit".source} _auto_zu";
       LogLevelMax = "notice"; # not three lines in the journal every minute
+      SyslogLevel = "notice"; # but what arbeit itself says
+      TimeoutStartSec = 50; # oneshot has no limit of its own; a run that hangs would stop the timer
       Nice = 10;
     };
   };

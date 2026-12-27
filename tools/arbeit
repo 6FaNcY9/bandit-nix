@@ -211,21 +211,27 @@ beendet() { # beendet CLAIM, one that is woanders: its server has ended. Only th
     ! tmux -S "$s" list-sessions >/dev/null 2>&1
 }
 pane_info() { tmux display -p -t "$1" "$2" 2>/dev/null; } # empty for a dead pane
+eintraege() { # jq over all claims. It stops at a broken file, so then one by one: a broken file costs only itself
+  local f
+  jq -r "$@" "$sitz"/*.json 2>/dev/null || for f in "$sitz"/*.json; do jq -r "$@" "$f" 2>/dev/null || true; done
+}
 eintrag_von_pane() { # PANE → its claim (path without suffix)
   local t0 s hit
   [[ $1 =~ ^%[0-9]+$ ]] || return 1
   IFS=$'\t' read -r t0 s < <(pane_info "$1" '#{start_time}	#{session_name}') || return 1
   [[ $t0 =~ ^[0-9]+$ && -n $s ]] || return 1 # a dead pane still answers with the server's start time
   # a new tmux server counts panes from %0 again: older claims do not count (60 s: the claim comes before its server)
-  hit=$(jq -r --arg p "$1" --arg s "$s" --argjson t "$((t0 - 60))" --arg u "$(ueblich)" --arg v "$(server_pfad)" 'select(.pane == $p and .start >= $t)
+  # shellcheck disable=SC2016 # jq
+  hit=$(eintraege --arg p "$1" --arg s "$s" --argjson t "$((t0 - 60))" --arg u "$(ueblich)" --arg v "$(server_pfad)" 'select(.pane == $p and .start >= $t)
     | select((if (.server // "") == "" then $u else .server end) == $v)
-    | [(if (.name | gsub("[^A-Za-z0-9_/-]"; "_")) == $s then 1 else 0 end), .start, input_filename] | @tsv' \
-    "$sitz"/*.json 2>/dev/null | sort -rn | awk -F'\t' 'NR == 1 {print $3}') || true # a broken file costs only itself
+    | [(if (.name | gsub("[^A-Za-z0-9_/-]"; "_")) == $s then 1 else 0 end), .start, input_filename] | @tsv' |
+    sort -rn | awk -F'\t' 'NR == 1 {print $3}') || true
   [[ -n $hit ]] && printf '%s' "${hit%.json}"
 }
 eintrag_von_tmux() { # TMUX-SESSION → its claim
   local hit
-  hit=$(jq -r --arg s "$1" 'select((.name | gsub("[^A-Za-z0-9_/-]"; "_")) == $s) | input_filename' "$sitz"/*.json 2>/dev/null | head -n1) || true
+  # shellcheck disable=SC2016 # jq
+  hit=$(eintraege --arg s "$1" 'select((.name | gsub("[^A-Za-z0-9_/-]"; "_")) == $s) | input_filename' | head -n1) || true
   [[ -n $hit ]] && printf '%s' "${hit%.json}"
 }
 claude_pids() { # the live Claudes above this process, nearest first

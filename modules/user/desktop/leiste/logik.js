@@ -936,7 +936,7 @@ function system(s, verborgen) {
             wert("last", "Last", "CPU " + prozent(s.cpu) + " · RAM " + prozent(s.ram)),
             wert("netz", "Netz", s.tempo ? "↓ " + tempoText(s.tempo.rein) + " · ↑ " + tempoText(s.tempo.raus) : "misst …"),
             wert("hitze", "Temperatur", s.hitze === null ? "–" : s.hitze + "°"),
-            wert("platte", "Platte", s.platte + "% voll"),
+            wert("platte", "Platte", s.platte === null ? "–" : s.platte + "% voll"),
             wert("container", "Container", !s.container ? "liest …" : s.container.length === 0 ? "keine" : verborgen ? s.container.length + " laufen" : s.container.length + ": " + kurz(s.container.join(", "), 40)),
             wert("fehler", "Fehler in 15 min", s.protokoll === null ? "?" : s.protokoll === 0 ? "keine" : String(s.protokoll), [{wort: "Zeigen", tat: ["befehl", "fehlerZeigen"]}])
         ].concat(s.dns === "" ? [] : [wert("dns", "DNS-Filter", s.dns === "ok" ? "an" : "aus")])

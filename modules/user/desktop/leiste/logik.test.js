@@ -301,7 +301,7 @@ test("right half: only when it counts", () => {
     assert.equal(finde({fehler: 1}, "fehler").art, "fehler");
     assert.equal(text(finde({fehler: null}, "fehler")), "▲ Fehler ?");
     assert.equal(finde({hitze: 85}, "hitze").art, "achtung");
-    for (const [z, id] of [[{hitze: 84}, "hitze"], [{hitze: null}, "hitze"], [{platte: 89}, "platte"], [{ki: null}, "ki"], [{cpu: null}, "cpu"], [{akku: null}, "akku"]])
+    for (const [z, id] of [[{hitze: 84}, "hitze"], [{hitze: null}, "hitze"], [{platte: 89}, "platte"], [{platte: null}, "platte"], [{ki: null}, "ki"], [{cpu: null}, "cpu"], [{akku: null}, "akku"]])
         assert.equal(finde(z, id), undefined, id);
     assert.equal(finde({ki: 84}, "ki").art, "");
     assert.equal(finde({ki: 85}, "ki").art, "achtung");

@@ -66,13 +66,13 @@
     befehle = {
       # timeout ends the children of a hanging call too; the bar's own limit (Abfrage.qml) reaches only the first process
       sitzungen = ["${pkgs.coreutils}/bin/timeout" "-k" "1" "12" "${bin}/arbeit" "zeilen" "--json"];
-      netz = [(lib.getExe netz)];
-      arbeit = [(lib.getExe arbeit)];
+      netz = ["${pkgs.coreutils}/bin/timeout" "-k" "1" "12" (lib.getExe netz)];
+      arbeit = ["${pkgs.coreutils}/bin/timeout" "-k" "1" "12" (lib.getExe arbeit)];
       anordnungVor = ["hyprctl" "eval" "kacheln.weiter(1)"];
       anordnungZurueck = ["hyprctl" "eval" "kacheln.weiter(-1)"];
       gitZeigen = [(lib.getExe pkgs.kitty) (lib.getExe pkgs.lazygit) "-p"];
       portsZeigen = [(lib.getExe pkgs.kitty) "${pkgs.procps}/bin/watch" "-t" "-n" "2" "${pkgs.iproute2}/bin/ss -tulnp"];
-      warnungen = [(lib.getExe warnungen)];
+      warnungen = ["${pkgs.coreutils}/bin/timeout" "-k" "1" "12" (lib.getExe warnungen)];
       schritt = ["${bin}/lage" "bar" "schritt"];
       schrittZeigen = ["${bin}/lage" "bar" "schritt" "--open"];
       container = ["${bin}/waybar-containers"];

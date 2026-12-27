@@ -50,6 +50,7 @@ for n in $u; do echo "$n loaded failed failed Beispiel"; done
 EOF
 stub df <<'EOF'
 #!/usr/bin/env bash
+[[ ${PLATTE:-} != kaputt ]] || exit 1
 printf 'Use%%\n %s%%\n' "${PLATTE:-41}"
 EOF
 stub waybar-dns <<'EOF'
@@ -112,6 +113,7 @@ ist "$rc" 2
 
 ist "$(warn)" '{"fehler":0,"platte":41,"dns":"ok"}'
 ist "$(SYS="a.service b.service" USR=c.service PLATTE=92 DNS=off warn)" '{"fehler":3,"platte":92,"dns":"offen"}'
+ist "$(SYS="a.service" PLATTE=kaputt warn)" '{"fehler":1,"platte":null,"dns":"ok"}'
 ist "$(USR=kaputt DNS=none warn)" '{"fehler":null,"platte":41,"dns":""}'
 ist "$(DNS=kaputt warn)" '{"fehler":0,"platte":41,"dns":""}'
 

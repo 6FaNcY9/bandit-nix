@@ -22,7 +22,7 @@ if [[ ${1:-} == kopieren ]]; then
   exit 0
 fi
 
-{ IFS= read -r vpn || true; IFS= read -r ziel || true; } < <(waybar-target get 2>/dev/null)
+{ IFS= read -r vpn || true; IFS= read -r ziel || true; } < <(timeout 2 waybar-target get 2>/dev/null)
 netz=false
 for v in -4 -6; do
   if timeout 2 ip "$v" -j route show default 2>/dev/null | jq -e 'length > 0' >/dev/null 2>&1; then netz=true; fi

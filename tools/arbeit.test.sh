@@ -1236,7 +1236,7 @@ rm -f "$f"; tmux kill-session -t =langeruhe
 p=$(im_tmux q-zwei "$S/alpha" 91); warte 'lebt_noch q-zwei'; a einreihen q-zwei "ist zu" </dev/null >/dev/null; q=ist-zu
 f=$(akte q-zwei); tmux respawn-pane -k -t "$p" "$BASH --norc"; rm -f "$f"; setz $q zustand zu zustand_seit "$(vor 14)"
 bleibts "noch nicht so weit"; setz $q zustand_seit "$(vor 16)"
-echo '{' >"$t/state/sitzungen/000.json"; [[ -n $(grund) ]] && a _auto_zu 2>/dev/null || die "a broken claim ends the whole run"; mv "$t/state/sitzungen/000.json" "$t/kaputt-000"
+echo '{' >"$t/state/sitzungen/000.json"; x=$(grund); [[ $x == schließt ]] || die "a broken claim keeps the others open: $x"; mv "$t/state/sitzungen/000.json" "$t/kaputt-000"
 a _auto_zu; tmux has-session -t =$q 2>/dev/null && die "zu for 16 min and still there: $(grund)"
 p=$(im_tmux q-drei "$S/alpha" 92); warte 'lebt_noch q-drei'; a einreihen q-drei "geht eben" </dev/null >/dev/null; q=geht-eben
 setz $q zustand fertig zustand_seit "$(vor 16)"; [[ $(grund) == schließt ]] || die "q-drei: $(grund)"

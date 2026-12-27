@@ -28,7 +28,7 @@ case $dir/ in
 // | "$live/"* | "$pentest/"*) ;;
 *)
   # a repository around such a folder: without that part
-  oben=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || oben=""
+  oben=$(timeout 3 git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || oben=""
   ohne=()
   for x in "$live" "$pentest"; do
     if [[ -n $oben && $x == "$oben"/* ]]; then ohne+=(":(top,exclude,literal)${x#"$oben"/}"); fi

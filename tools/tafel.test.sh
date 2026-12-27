@@ -10,7 +10,7 @@ unset TMUX TMUX_PANE FZF_DEFAULT_OPTS FZF_COLUMNS
 export HOME=$t/heim XDG_RUNTIME_DIR=$t/lauf XDG_STATE_HOME='' LIEFERN_DIR=$t/schlange TMUX_TMPDIR=$t PATH=$t/stub:$PATH
 export GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@x GIT_CONFIG_NOSYSTEM=1
 kinder=()
-ende() { tmux -L innen kill-server 2>/dev/null || true; tmux -L aussen kill-server 2>/dev/null || true; tmux -L zweiter kill-server 2>/dev/null || true; ((${#kinder[@]} == 0)) || kill "${kinder[@]}" 2>/dev/null || true; }
+ende() { tmux -L innen kill-server 2>/dev/null || true; tmux -L aussen kill-server 2>/dev/null || true; tmux -L zweiter kill-server 2>/dev/null || true; tmux -L niedrig kill-server 2>/dev/null || true; ((${#kinder[@]} == 0)) || kill "${kinder[@]}" 2>/dev/null || true; }
 trap ende EXIT
 mkdir -p "$HOME/.local/bin" "$HOME/src/sec/live/geheim" "$XDG_RUNTIME_DIR" "$t/stub" "$t/schlange/warten"
 tafel() { python3 "$here/tafel.py" "$@"; }
@@ -257,11 +257,14 @@ taste M-g; sieht 'REPO +projekt'; taste /; taste -l .worktrees/neben; sieht 'Suc
 wartet '[[ $(i_ list-windows -t eins -F "#{pane_current_path}" | paste -sd" ") == *"$r/.worktrees/neben"* ]]'
 taste M-r; sieht 'DIENST +✗ kaputt'; taste /; taste -l kaputt; sieht 'Suche> kaputt'; sleep 0.5; taste Enter; sieht 'protokoll: --user -u kaputt\.service -n 60'; taste q; taste Escape; taste Escape
 # a low window shows rows, not a preview
-for m in "git REPO" "einsatz ZIEL" "rechner PORT"; do
-  tmux -L zweiter -f "$t/conf" new-session -d -s niedrig -x 90 -y 11 "$HOME/.local/bin/tafel ${m% *}"
-  wartet 'tmux -L zweiter capture-pane -p -t niedrig | grep "${m#* }" >/dev/null'; wartet 'tmux -L zweiter capture-pane -p -t niedrig | grep "Esc zu" >/dev/null'
-  tmux -L zweiter kill-server
+for m in git einsatz rechner; do tmux -L niedrig -f "$t/conf" new-session -d -s $m -x 90 -y 11 "$HOME/.local/bin/tafel $m"; done
+for m in "git REPO|DATEI|ZWEIG" "einsatz ZIEL|HORCHT" "rechner PORT|DIENST"; do
+  for z in "${m#* }" 'Esc zu'; do
+    for ((i = 0; i < 100; i++)); do ! tmux -L niedrig capture-pane -p -t "${m%% *}" | grep -E "$z" >/dev/null || break; sleep 0.1; done
+    ((i < 100)) || { echo "FAIL: no '$z' in the low window:"; tmux -L niedrig capture-pane -p -t "${m%% *}"; exit 1; }
+  done
 done
+tmux -L niedrig kill-server
 # nothing left behind
 wartet '! ls "$XDG_RUNTIME_DIR"/tafel.* >/dev/null 2>&1'
 [[ $(tafel --hilfe) == 'tafel – '*Beispiel:* ]]
