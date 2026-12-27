@@ -15,54 +15,39 @@ in {
 
       palettes.stylix = {
         color_fg0 = c.base05;
-        color_bg1 = c.base01;
-        # Frame lines: base02 vanishes on a dark look's base00, its dim text colour stays visible.
-        color_bg3 =
-          if config.look.textOnDark != {}
-          then c.base03
-          else c.base02;
-        color_blue = c.base0D;
+        color_block = c.base02;
         color_aqua = c.base0C;
         color_green = c.base0B;
         color_orange = c.base09;
-        color_purple = c.base0E;
         color_red = c.base08;
         color_yellow = c.base0A;
       };
 
-      # ╭─[ bandit ]─[ ~/src/bandit-nix ]─[  main ]─[ ~2⇡1 ]────[ 3s ]
-      # ╰─$ _
-      format = "[╭─](color_bg3)$hostname$directory$git_branch$git_status$nix_shell$rust$python$nodejs$golang$fill$cmd_duration$line_break[╰─](color_bg3)$character";
+      # One line for narrow tmux panes. The directory is a block like the session name in the tmux
+      # status line (modules/shared/tmux.conf); everything after it only shows up when it has news.
+      #  bandit-nix  main ~⇡1 nix 3s $ _
+      add_newline = false;
+      format = "$hostname$directory$git_branch$git_status$nix_shell$cmd_duration$character";
 
-      fill = {
-        symbol = "─";
-        style = "color_bg3";
-      };
-
+      # Only over ssh: on the laptop itself the name is noise.
       hostname = {
-        ssh_only = false;
-        format = "[\\[ $hostname \\]](color_green bold)[─](color_bg3)";
+        ssh_only = true;
+        format = "[$hostname](color_green bold) ";
       };
 
-      username = {
-        style_user = "color_green bold";
-        style_root = "color_red bold";
-        format = "[\\[ $user \\]]($style)[─](color_bg3)";
-        show_always = false;
-      };
-
+      # Inside a repo the path starts at the repo, so a worktree shows its own name.
       directory = {
-        style = "color_blue bold";
-        format = "[\\[ $path$read_only \\]]($style)[─](color_bg3)";
-        truncation_length = 4;
-        truncate_to_repo = false;
+        style = "fg:color_fg0 bg:color_block bold";
+        format = "[ $path$read_only ]($style) ";
+        truncation_length = 2;
+        truncate_to_repo = true;
         read_only = " ro";
       };
 
       git_branch = {
-        style = "color_yellow bold";
-        format = "[\\[ $symbol$branch \\]]($style)[─](color_bg3)";
-        symbol = " ";
+        style = "color_yellow";
+        format = "[$branch]($style) ";
+        truncation_length = 20;
       };
 
       git_status = {
@@ -75,43 +60,25 @@ in {
         untracked = "?";
         staged = "+";
         deleted = "✘";
-        # ( ) hides the box when the repo is clean; it showed as an empty red [  ].
-        format = "([\\[ $all_status$ahead_behind \\]]($style)[─](color_bg3))";
+        # Default is a "$", which reads as a second prompt sign; all worktrees share one stash anyway.
+        stashed = "";
+        # ( ) hides the segment and its space when the repo is clean.
+        format = "([$all_status$ahead_behind]($style) )";
       };
 
       nix_shell = {
-        format = "[\\[ nix:$state \\]](color_aqua bold)[─](color_bg3)";
-        impure_msg = "impure";
-        pure_msg = "pure";
+        format = "[nix](color_aqua) ";
       };
 
       cmd_duration = {
         min_time = 2000;
-        format = "[\\[ $duration \\]](color_orange bold)";
-        style = "color_orange bold";
+        format = "[$duration](color_orange) ";
       };
 
       character = {
         success_symbol = "[\\$](color_green bold)";
         error_symbol = "[\\$](color_red bold)";
         vimcmd_symbol = "[\\$](color_yellow bold)";
-      };
-
-      rust = {
-        style = "color_orange bold";
-        format = "[\\[ $symbol$version \\]]($style)[─](color_bg3)";
-      };
-      python = {
-        style = "color_blue bold";
-        format = "[\\[ $symbol$pyenv_prefix$version($virtualenv) \\]]($style)[─](color_bg3)";
-      };
-      nodejs = {
-        style = "color_green bold";
-        format = "[\\[ $symbol$version \\]]($style)[─](color_bg3)";
-      };
-      golang = {
-        style = "color_aqua bold";
-        format = "[\\[ $symbol$version \\]]($style)[─](color_bg3)";
       };
     };
   };
