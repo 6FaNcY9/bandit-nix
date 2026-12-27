@@ -323,8 +323,9 @@ a head >/dev/null
 calls | gq "^new-session .* -c $HOME .*-e ARBEIT_NAME=HEAD "
 a _lauf HEAD
 mapfile -d '' args <"$LOG.claude-args"
-[[ "${args[*]}" == "--agent head --name HEAD --permission-mode auto" ]] || die "head args: ${args[*]}"
+[[ "${args[*]}" == "--agent head --name HEAD --permission-mode auto --autocompact 200k" ]] || die "head args: ${args[*]}"
 grep -qx ARBEIT_NAME=HEAD "$LOG.claude-env"
+grep -qx CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000 "$LOG.claude-env"
 # head_continues: Claude closed (zustand zu) + idle shell → restarted once in the same pane, with --continue
 [[ $(claim HEAD zustand) == zu ]] || die "head zustand: $(claim HEAD zustand)"
 PANECMD=vim a head >/dev/null
@@ -337,7 +338,7 @@ mkdir -p "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}"
 touch "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}/x.jsonl"
 a _lauf HEAD
 mapfile -d '' -t args <"$LOG.claude-args"
-[[ "${args[*]}" == "--agent head --name HEAD --permission-mode auto --continue" ]] || die "head continue args: ${args[*]}"
+[[ "${args[*]}" == "--agent head --name HEAD --permission-mode auto --autocompact 200k --continue" ]] || die "head continue args: ${args[*]}"
 
 # sag_wartet_types_once: literal keys into the exact pane, then Enter; the chat note too
 reset
@@ -1009,12 +1010,12 @@ export ARBEIT_TAKT=0.2
 tmux kill-session -t =alpha; im_tmux h-zwei "$S/plain" platz >/dev/null; warte 'lebt_noch h-zwei'; a einreihen h-zwei </dev/null >/dev/null; a unter HEAD platz >/dev/null
 setz platz pane "$(claim alpha pane)"; for x in alpha "$suche" hier platz; do setz "$x" zustand_seit "$(($(date +%s) - 60))"; done
 out=$(TMUX_PANE=$k a wache </dev/null | sort | paste -sd' '); [[ $out == "alpha: wartet $suche: wartet hier: wartet platz: wartet" ]] || die "wache: $out"
-mv "$t/state/sitzungen/platz.json" "$t/platz"; out=$(TMUX_PANE=$k timeout 20 bash "$tool" wache </dev/null) || true; [[ $out == "platz: weg" ]] || die "wache, same number: $out"
+mv "$t/state/sitzungen/platz.json" "$t/platz"; setz alpha zustand_seit 5; setz hier zustand arbeitet; out=$(TMUX_PANE=$k timeout 20 bash "$tool" wache </dev/null) || true; [[ $out == "alpha: wartet" ]] || die "wache, same number, and closed is no news: $out"
 # its Claude there ends: HEAD hears of it
 kill "$(jq .pid "$(akte o-eins)")"; warte '! lebt_noch o-eins'
 rc=0; out=$(TMUX_PANE=$k timeout 2 bash "$tool" wache </dev/null) || rc=$?; [[ $rc == 124 && -z $out ]] || die "wache: gone, but its claim does not say so: $out"
 setz alpha zustand zu
-out=$(TMUX_PANE=$k timeout 20 bash "$tool" wache </dev/null) || true; [[ $out == "alpha: weg" ]] || die "wache, ended there: $out"
+rc=0; out=$(TMUX_PANE=$k timeout 2 bash "$tool" wache </dev/null) || rc=$?; [[ $rc == 124 && -z $out ]] || die "wache, ended there: $out"
 
 # taken in: the question for vino as for one outside tmux, then it goes on here under its name
 nein 2 "vino selbst" env CLAUDECODE=1 bash "$tool" einreihen o-zwei; lebt_noch o-zwei || die "a Claude ended it"
@@ -2119,6 +2120,34 @@ rc=0; TMUX_PANE=$k timeout 2 bash "$tool" wache >"$t/w" || rc=$?; [[ $rc == 124 
 # a session that worked and is killed: news, and its claim goes to alt/
 setz plain zustand arbeitet; TMUX_PANE=$k timeout 2 bash "$tool" wache >/dev/null || true
 tmux kill-session -t =plain; im "$k" 'bash "$ARBEIT_TOOL" wache'; [[ $out == "plain: weg" && ! -e $t/state/sitzungen/plain.json ]] || die "wache gone: $out"
+# no news: only summed up, told by a message already, closed while it waited. News: a new answer, a message to somebody else
+still() { rc=0; TMUX_PANE=$k timeout 2 bash "$tool" wache >"$t/w" || rc=$?; [[ $rc == 124 && ! -s $t/w ]] || die "wache, $1: $(<"$t/w")"; }
+sagt() { im "$k" 'bash "$ARBEIT_TOOL" wache'; [[ $out == "$1" ]] || die "wache, $2: $out"; }
+g=$ARBEIT_PROJECTS/p/$sidb.jsonl; mkdir -p "${g%/*}"; vor=$(date +%s)
+zeit() { vor=$((vor - 1)); setz beta-repo zustand wartet zustand_seit "$((vor - ${1:-100}))"; } # another time each call
+frage_an() { echo '{"type":"user","message":{"content":"mach weiter"}}' >>"$g"; }
+sagt_was() { jq -cn --arg i "$1" '{type: "assistant", message: {id: $i, content: [{type: "text", text: "da"}]}}' >>"$g"; }
+schickt() { # TO [is_error]
+  jq -cn --arg to "$1" '{type: "assistant", message: {id: "m-\($to)", content: [{type: "tool_use", id: "tu", name: "SendMessage", input: {to: $to}}]}}' >>"$g"
+  jq -cn --argjson e "${2:-false}" '{type: "user", message: {content: [{type: "tool_result", tool_use_id: "tu", is_error: $e, content: "x"}]}}' >>"$g"
+}
+frage_an; sagt_was m1; zeit; sagt "beta-repo: wartet" "first answer"
+echo '{"type":"user","isCompactSummary":true,"message":{"content":"This session is being continued"}}' >>"$g"; zeit; still "summed up"
+frage_an; sagt_was m2; zeit; sagt "beta-repo: wartet" "new answer"
+frage_an; schickt HEAD; sagt_was m3; zeit; still "message to HEAD"
+frage_an; schickt "HEAD [3fa9c1]"; sagt_was m4; zeit; still "message to HEAD with its ref"
+setz beta-repo zustand fertig ergebnis "Schon gesagt" zustand_seit 7; still "message and fertig"
+frage_an; schickt HEAD true; sagt_was m5; zeit; sagt "beta-repo: wartet" "message that failed"
+tut() { jq -cn --arg c "$1" '{type: "assistant", message: {id: "m-w", content: [{type: "tool_use", id: "w", name: "Bash", input: {command: $c}}]}}' >>"$g"; }
+frage_an; schickt HEAD; tut 'arbeit fertig "x"'; zeit; still "message, then arbeit fertig"
+frage_an; schickt HEAD; tut 'make'; sagt_was m5b; zeit; sagt "beta-repo: wartet" "worked on after the message"
+frage_an; schickt HEADER; sagt_was m6; zeit; sagt "beta-repo: wartet" "message to another one"
+frage_an; schickt HEAD; setz beta-repo zustand fragt zustand_seit 8; sagt "beta-repo: fragt" "a question after a message"
+# "wartet" is held for a minute and goes along with a question; nothing of it is lost when wache ends meanwhile
+frage_an; sagt_was m7; zeit 20; still "held"
+a plain >/dev/null; setz plain von HEAD zustand fragt zustand_seit 9; im "$k" 'bash "$ARBEIT_TOOL" wache | sort | paste -sd" "'; [[ $out == "beta-repo: wartet plain: fragt" ]] || die "wache, together: $out"
+still "both told"; frage_an; sagt_was m8; zeit 20; still "held again"; setz beta-repo zustand zu; still "closed"
+setz beta-repo zustand arbeitet; still "works"; zeit; setz beta-repo zustand zu; sagt "beta-repo: zu" "closed in the middle of its work"
 # its Claude dies: wache ends, the next one can start
 waechter=$(tmux new-window -d -P -F '#{pane_id}' -t =HEAD: claude); da "$waechter"
 im "$waechter" 'setsid bash "$ARBEIT_TOOL" wache >/dev/null 2>&1 & sleep 1'

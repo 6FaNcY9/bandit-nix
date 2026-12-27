@@ -2,7 +2,7 @@
 # arbeit: one named Claude session per folder, each in its own tmux session; one HEAD that delegates.
 # Spec: docs/specs/2026-12-18-werkbank-arbeit-design.md, sections 5-7.
 #   arbeit <projekt> ["auftrag"]   jump to the project's session or start one (busy folder + auftrag: new worktree)
-#   arbeit wache [alle]            waits for the next session that asks, waits or is done (HEAD, in the background)
+#   arbeit wache [alle]            waits for the next session that asks, waits or is done with something new (HEAD, in the background)
 #   arbeit vollmacht [NAME|alle TIME | weg [NAME]]   only the owner: HEAD may act there for that long
 #   arbeit antwort NAME ANSWER… | plan NAME ja|CHANGE | stopp NAME | zu NAME --ja   HEAD with that authority
 #   arbeit unter HEAD NAME|alle    HEAD gets the news of this session (wache) and the lists show it below HEAD; no authority comes with it
@@ -431,7 +431,10 @@ lauf() {
     args+=("$a")
   done
   if [[ $art == head ]]; then
-    set -- --agent head --name "$name" --permission-mode auto "${args[@]}"
+    # HEAD lives all day and every message sends its whole conversation again: Claude sums it up at about 167k tokens (its own
+    # default: 367k), and from 120k when nothing happened for an hour. For this start only; a later flag in args wins
+    set -- --agent head --name "$name" --permission-mode auto --autocompact 200k "${args[@]}"
+    export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=${CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS:-120000}
     # Only HEAD works in ~, so the newest conversation there is HEAD's: go on with it. None yet: start fresh.
     # no compgen in this script: the bash of the package is built without it
     for a in "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}"/*.jsonl; do
@@ -1361,11 +1364,14 @@ vollmacht() { # vollmacht [NAME|alle TIME | weg [NAME]]
   fi
 }
 
-# wache [alle]: waits until a session that this one started asks, waits, is done or gone, prints it and ends. For HEAD
-# as a background command: its end wakes HEAD, which starts it again. $state/wache-<caller> keeps pane, state and name
-# of every session, so nothing between two runs is lost. A state counts after 10 s: a turn that goes on at once is no news.
+# wache [alle]: waits until a session that this one started asks, waits or is done, prints it and ends. For HEAD
+# as a background command: its end wakes HEAD, which starts it again. $state/wache-<caller> keeps pane, state, name and last
+# answer of every session, so nothing between two runs is lost. A state counts after 10 s: a turn that goes on at once is no
+# news. "wartet" counts after a minute and goes along with anything told before that, so several come as one.
+# No news, only noted: closed (unless in the middle of its work), and "wartet" without a new answer (Claude only summed up its
+# conversation) or, like "fertig", after a turn that ended with a message to the caller.
 wache() {
-  local wer datei_w claude rang n z p v zs erg neu alt aus da
+  local wer datei_w claude rang n z p v zs erg neu alt aus da vorher m m_alt post mit neu_mit neu_ohne
   # the same pane number on another tmux server is another session
   # shellcheck disable=SC2016 # jq
   local fenster='def fenster: if (.server // "") | . == "" or . == $hier then .pane else "\(.pane)@\(.server)" end; ' hier
@@ -1376,38 +1382,72 @@ wache() {
   exec 8>"$datei_w.lock"
   flock -n 8 || die "die Wache läuft schon"
   while [[ -z $claude ]] || kill -0 "$claude" 2>/dev/null; do # its Claude is gone: nobody to wake
-    neu="" aus="" da=$'\n'
+    neu="" aus="" da=$'\n' mit="" neu_mit="" neu_ohne=""
     alt=$(cat "$datei_w" 2>/dev/null) || alt=""
     while IFS=$'\t' read -r rang n z zs; do
       [[ $n != wild && $n != HEAD && $n != "$wer" ]] || continue
       IFS=$'\x1f' read -r p v erg < <(jq -r --arg hier "$hier" "$fenster"'[fenster, .von, .ergebnis] | map(tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")' "$(datei "$n").json" 2>/dev/null) || continue
       [[ ${1:-} == alle || $v == "${wer:-vino}" ]] || continue
       z=${z% ✉} da+=$p$'\n'
-      if [[ $rang != 4 ]] && ! cut -f1,2 <<<"$alt" | grep -xF -- "$p	$z $zs" >/dev/null; then # working is no news
-        if (($(now) - zs < 10)); then
-          neu+=$p$'\t?\t'$n$'\n'
-          continue
-        fi
-        if [[ $z != fertig ]] || gesperrt "$(datei "$n")" >/dev/null; then erg=""; fi
-        aus+="$n: $z${erg:+ ($erg)}"$'\n'
+      IFS=$'\x1f' read -r vorher m_alt < <(awk -F'\t' -v p="$p" '$1 == p {print $2 "\037" $4; exit}' <<<"$alt") || true
+      if [[ $rang == 4 || $vorher == "$z $zs" ]]; then # working is no news
+        neu+="$p	$z $zs	$n	$m_alt"$'\n'
+        continue
       fi
-      neu+="$p	$z $zs	$n"$'\n'
+      if (($(now) - zs < 10)); then
+        neu+="$p	?	$n	$m_alt"$'\n'
+        continue
+      fi
+      IFS=$'\x1f' read -r m post < <(letzte "$(feld "$(datei "$n")" sid)" "$wer" "$claude") || true
+      [[ $z != fragt ]] || post=0 # what it asks is not in a message
+      if [[ ($z == zu && $vorher != arbeitet*) || $post == 1 || ($z == wartet && -n $m && $m == "$m_alt") ]]; then
+        neu+="$p	$z $zs	$n	${m:-$m_alt}"$'\n'
+        continue
+      fi
+      if [[ $z != fertig ]] || gesperrt "$(datei "$n")" >/dev/null; then erg=""; fi
+      if [[ $z == wartet ]] && (($(now) - zs < ${ARBEIT_SAMMELN:-60})); then
+        mit+="$n: $z"$'\n' neu_mit+="$p	$z $zs	$n	${m:-$m_alt}"$'\n' neu_ohne+="$p	?	$n	$m_alt"$'\n'
+        continue
+      fi
+      aus+="$n: $z${erg:+ ($erg)}"$'\n' neu+="$p	$z $zs	$n	${m:-$m_alt}"$'\n'
     done < <(zeilen | awk -F'\t' '{print $1 "\t" $2 "\t" $3 "\t" $6}')
-    while IFS=$'\t' read -r p z n; do
+    while IFS=$'\x1f' read -r p z n m; do
       [[ -n $p && $da != *$'\n'"$p"$'\n'* ]] || continue
       if jq -r --arg hier "$hier" "$fenster"'select(.zustand != "zu" or fenster == .pane) | fenster' "$sitz"/*.json 2>/dev/null | grep -xF -- "$p" >/dev/null; then # not in the list right now, but there
-        neu+="$p	$z	$n"$'\n'
-      else
+        neu+="$p	$z	$n	$m"$'\n'
+      elif [[ $z == arbeitet* ]]; then
         aus+="$n: weg"$'\n'
       fi
-    done <<<"$alt"
-    printf '%s' "$neu" >"$datei_w"
+    done <<<"${alt//$'\t'/$'\x1f'}"
+    [[ -z $aus ]] || { aus+=$mit neu_ohne=$neu_mit; }
+    printf '%s' "$neu$neu_ohne" >"$datei_w"
     if [[ -n $aus ]]; then
       printf '%s' "$aus"
       return 0
     fi
     sleep "${ARBEIT_TAKT:-5}" 8>&-
   done
+}
+letzte() { # letzte SID NAME PID: id of the last answer in this conversation<US>1 when its turn ended with a message to the session NAME, whose Claude is PID. No text
+  local v=()
+  [[ $1 =~ ^[A-Za-z0-9-]+$ ]] && v=("$projects"/*/"$1.jsonl")
+  [[ -f ${v[0]:-} ]] || return 1
+  # a prompt starts a turn, a summary does not. Work after the message is news again, `arbeit fertig` and notes are none. The end of the file is enough, as in gespraech
+  # shellcheck disable=SC2016 # jq
+  tail -c 4000000 -- "${v[0]}" | jq -Rrn --arg name "$2" --arg pid "$3" '
+    def an: tostring | ($name != "" and (. == $name or startswith($name + " ["))) or ($pid != "" and endswith("/\($pid).sock"));
+    reduce (inputs | fromjson? | objects | select(.isSidechain | not)) as $d ({m: "", ids: [], ok: 0};
+      ($d.message.content? | if type == "string" then [{type: "text"}] else arrays // [] end) as $c
+      | if $d.type == "assistant" then .m = ($d.message.id // .m) | reduce ($c[] | objects | select(.type == "tool_use")) as $w (.;
+          if $w.name == "SendMessage" and ($w.input.to // "" | an) then .ids += [$w.id]
+          elif $w.name == "Bash" and ($w.input.command // "" | tostring | test("^\\s*(arbeit fertig|bm (read|edit|write)) ")) then .
+          else .ids = [] | .ok = 0 end)
+        elif $d.type == "user" then
+          .ids as $ids
+          | if any($c[]; objects | .type == "tool_result" and (.is_error | not) and (.tool_use_id | IN($ids[]))) then .ok = 1
+            elif ($d.isCompactSummary | not) and any($c[]; objects | .type == "text") then .ids = [] | .ok = 0
+            else . end
+        else . end) | "\(.m)\u001f\(.ok)"' 2>/dev/null
 }
 
 # ── names that keep themselves right ──
