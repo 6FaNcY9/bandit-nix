@@ -40,6 +40,7 @@ new-session)
 kill-session) n=${3#=}; grep -vxF -- "$n" "$TS" >"$TS.n" || true; mv "$TS.n" "$TS" ;;
 display) [[ -n ${PANECMD:-} ]] && echo "$PANECMD"; [[ -n ${CURSESSION:-} ]] && echo "$CURSESSION"; true ;;
 capture-pane) echo "pane text" ;;
+list-panes) [[ $* != *session_windows* ]] || awk '{printf "P\t$%d\t%s\t1\t0\t%d\t1\tzsh\t%s\n", NR, $0, systime(), ENVIRON["HOME"]}' "$TS" ;;
 *) true ;;
 esac
 FAKE
@@ -446,24 +447,74 @@ setz my.proj zustand wartet
 # wahl_lists_sorted: fzf gets the lines of liste, need first; a preview of the pane
 : >"$LOG"
 TMUX=x PICK='' a wahl >/dev/null || true
-[[ $(sed 1d "$LOG.fzf" | awk '{print $1}' | paste -sd' ') == "plain beta-repo my.proj alpha" ]] || die "wahl order: $(cat "$LOG.fzf")"
+[[ $(sed 1,2d "$LOG.fzf" | awk '{print $1}' | paste -sd' ') == "plain beta-repo my.proj alpha" ]] || die "wahl order: $(cat "$LOG.fzf")"
 grep -q -- '--preview' "$LOG.fzf-args"
 # wahl_names_its_keys: single letters act, "/" searches, the cursor stays on its row while the list is read again
 for x in --no-input --footer; do grep -qxF -- "$x" "$LOG.fzf-args" || die "picker without $x"; done
 for x in l s a x ctrl-x n e m / esc right-click click-footer 'every(2)' focus,result; do grep -qF -- "$x:" "$LOG.fzf-args" || die "picker: no key $x"; done
 # the header counts, each row brings the keys that do something for it
-[[ $(sed -n 1p "$LOG.fzf") == *"1 fragt · 2 warten · 1 arbeitet"* ]] || die "header: $(sed -n 1p "$LOG.fzf")"
+[[ $(sed -n 2p "$LOG.fzf") == *"1 fragt · 2 warten · 1 arbeitet"* ]] || die "header: $(sed -n 2p "$LOG.fzf")"
 fuss() { grep "^$1"$'\t' "$LOG.fzf" | cut -f3 | sed 's/\\033\[[0-9;]*m//g'; }
-[[ $(fuss plain) == "Enter hin und antworten · l lesen · x schließen"*"m Menü · n neu · e einreihen · / suchen · Esc zu" ]] || die "keys, asks: $(fuss plain)"
-[[ $(fuss beta-repo) == "Enter hin · s schreiben · l lesen · x schließen"* ]] || die "keys, waits: $(fuss beta-repo)"
-[[ $(fuss alpha) == "Enter hin · a anhalten · s schreiben · l lesen · x schließen"* ]] || die "keys, works: $(fuss alpha)"
-# wahl_most_useful_line: the question, a missing yes, the result, else the task
-info() { a _auswahl 150 | sed 's/\x1b\[[0-9;]*m//g' | grep "^$1"$'\t' | cut -f2; }
+for x in r t; do grep -qF -- "$x:" "$LOG.fzf-args" || die "picker: no key $x"; done
+[[ $(fuss plain) == 'Enter hin · r umbenennen · x schließen\nn neu mit Claude · t neues Terminal · m Menü in Worten · / suchen · Esc zu' ]] || die "keys: $(fuss plain)"
+[[ $(sed -n 2p "$LOG.fzf") == *"4 Sitzungen · "* ]] || die "header: $(sed -n 2p "$LOG.fzf")"
+# wahl_most_useful_line: in Alt+A the question, a missing yes, the result, else the task; Alt+S only counts and points there
+a _auswahl 150 | gq 'braucht ein Ja' && die "the question stands in Alt+S"
+info() { a _auswahl --claude 150 | sed 's/\x1b\[[0-9;]*m//g' | grep "^$1"$'\t' | cut -f2; }
 [[ $(info plain) == *"braucht ein Ja von dir"* ]] || die "permission prompt: $(info plain)"
 setz plain zustand fertig ergebnis "Kernel baut"
 [[ $(info plain) == *"✓ Kernel baut"* ]] || die "result: $(info plain)"
 setz plain zustand fragt
 [[ $(info beta-repo) == *"wartet auf dich" ]] || die "waits without a task: $(info beta-repo)"
+# the first line: the menus, the open one as a block; narrow only the letters; tafel only when it is there
+reiter() { a _auswahl ${2:-} "$1" | sed -n 1p | cut -f2; }
+rein() { sed 's/\x1b\[[0-9;]*m//g'; }
+[[ $(reiter 133 | rein) == " S Sitzungen  A Claude "*" Alt+Buchstabe wechselt das Menü" && $(reiter 45 --claude | rein) == " S  A Claude " ]] || die "first line without tafel: $(reiter 133)"
+mkdir -p "$HOME/.local/bin"; printf '#!/bin/sh\n' >"$HOME/.local/bin/tafel"; chmod +x "$HOME/.local/bin/tafel"
+out=$(reiter 133 | rein)
+[[ $out == " S Sitzungen  A Claude  G Git  E Einsatz  R Rechner "*" Alt+Buchstabe wechselt das Menü" && $(LC_ALL=C.UTF-8 wc -L <<<"$out") == 132 ]] || die "first line: $out"
+[[ $(reiter 43 | rein) == " S Sitzungen  A  G  E  R " && $(reiter 43 --claude | rein) == " S  A Claude  G  E  R " ]] || die "first line, narrow: $(reiter 43)"
+[[ $(reiter 43 --claude | tr '\033' '~') == *"~[35;1;40m A Claude ~[0m"* ]] || die "the open one is no block: $(reiter 43 --claude | tr '\033' '~')"
+mkdir -p "$t/rt-an"; touch "$t/rt-an/bar-stream-auto"
+for x in 43 133; do
+  out=$(XDG_RUNTIME_DIR=$t/rt-an TMUX_TMPDIR=/tmp reiter "$x")
+  [[ $(tr '\033' '~' <<<"$out") == *"~[30;1;43m STREAM ~[0m" && $(rein <<<"$out" | wc -L) == $((x - 1)) ]] || die "STREAM at $x: $out"
+done
+chmod -x "$HOME/.local/bin/tafel"
+# ── Alt+A: what each Claude does and asks (wahl --claude) ──
+mkdir -p "$t/kontext"; export ARBEIT_STATUS=$t/kontext
+a_info() { a _auswahl --claude "${2:-150}" | sed 's/\x1b\[[0-9;]*m//g' | grep "^$1"$'\t' | cut -f2; }
+TMUX=x PICK='' a wahl --claude >/dev/null || true
+for x in l s a d e m h / esc right-click click-footer 'every(2)' focus,result; do grep -qF -- "$x:" "$LOG.fzf-args" || die "Alt+A: no key $x"; done
+grep -qE '^(n|x|ctrl-x):' "$LOG.fzf-args" && die "Alt+A opens or closes: $(cat "$LOG.fzf-args")"
+grep -q '4 Claude · 1 fragt · 2 warten · 1 arbeitet' "$LOG.fzf" || die "Alt+A, counts: $(head -n 2 "$LOG.fzf")"
+[[ $(fuss plain) == 'Enter hin und antworten · l Gespräch lesen · s schreiben · a anhalten · d Änderungen ansehen\ne einreihen · m Menü in Worten · h Hilfe · / suchen · Esc zu     Schließen und neu: Alt+S' ]] || die "Alt+A, keys, asks: $(fuss plain)"
+[[ $(fuss beta-repo) == 'Enter hin · l Gespräch lesen · s schreiben · d Änderungen'* && $(fuss alpha) == *'a anhalten'* ]] || die "Alt+A, keys: $(fuss beta-repo) $(fuss alpha)"
+[[ $(a_info plain) == *"braucht ein Ja von dir" && $(a_info beta-repo) == *"wartet auf dich" ]] || die "Alt+A, info: $(a_info plain)"
+setz plain zustand fertig ergebnis "Kernel baut"; [[ $(a_info plain) == *"○ fertig"*"✓ Kernel baut" ]] || die "Alt+A, result: $(a_info plain)"; setz plain zustand fragt
+# the bar: ten cells, green, yellow from 60, red from 80; the model; the changed files of the folder
+setz beta-repo sid s-balken
+balken() { echo "{\"kontext\":$1,\"modell\":\"Opus 5.6\"}" >"$t/kontext/s-balken.json"; a _auswahl --claude 150 | grep "^beta-repo"$'\t' | cut -f2 | tr '\033' '~'; }
+for x in "59 32 6" "60 33 6" "79 33 8" "80 31 8" "100 31 10" "4 32 0"; do
+  read -r p f n <<<"$x"; out=$(balken "$p"); v=""; for ((i = 0; i < n; i++)); do v+=━; done
+  gq -E "~\[${f}m *$p % $v~\[0m" <<<"$out" || die "bar at $p %: $out"
+  [[ $(grep -o ━ <<<"$out" | wc -l) == 10 ]] || die "bar at $p % is not ten cells"
+done
+touch "$S/beta-repo/eins" "$S/beta-repo/zwei"
+[[ $(a_info beta-repo) == *"4 % "*"Opus 5.6  ±2 "* && $(a_info alpha) == *" –  "*" ±0 "* && $(a_info plain) != *±* ]] || die "model and files: $(a_info beta-repo) $(a_info alpha) $(a_info plain)"
+echo '{"kontext":null,"modell":"Sonnet 5.5"}' >"$t/kontext/s-balken.json"; [[ $(a_info beta-repo) == *" –  "*"Sonnet  "* ]] || die "model without context: $(a_info beta-repo)"
+[[ $(a_info beta-repo 45) == "beta-repo        ▲ wartet   –     "* ]] || die "Alt+A narrow: $(a_info beta-repo 45)"
+rm "$S/beta-repo/eins" "$S/beta-repo/zwei"; setz beta-repo sid ""
+# the preview: wide with task and screen, narrow the question first
+setz plain auftrag "Prüfe den Kernel"
+out=$(FZF_PREVIEW_COLUMNS=130 FZF_PREVIEW_LINES=7 a _vorschau_claude plain "? Blau oder rot?" | sed 's/\x1b\[[0-9;]*m//g; s/^ //')
+[[ $out == "plain · fragt · gestartet von vino gerade eben"*"keine Vollmacht"$'\n'"Auftrag: Prüfe den Kernel"$'\n'"? Blau oder rot?"$'\n'"── Schirm ──"$'\n'"pane text" ]] || die "Alt+A, preview: $out"
+out=$(FZF_PREVIEW_COLUMNS=42 a _vorschau_claude plain "? Blau oder rot?" | sed 's/\x1b\[[0-9;]*m//g; s/^ //')
+[[ $out == "? Blau oder rot?"$'\n'"Auftrag: Prüfe den Kernel"* && $out != *Schirm* ]] || die "Alt+A, narrow preview: $out"
+setz plain auftrag ""
+for x in 45 70 109 110 133 150; do
+  (($(FZF_COLUMNS=$x a _auswahl --claude | sed 's/\x1b\[[0-9;]*m//g' | cut -f2 | LC_ALL=C.UTF-8 wc -L) < x)) || die "Alt+A wider than $x: $(FZF_COLUMNS=$x a _auswahl --claude)"
+done
 # wahl_narrow: nothing wider than a phone, nor than any other terminal
 for x in 45 70 150; do
   (($(FZF_COLUMNS=$x a _auswahl | sed 's/\x1b\[[0-9;]*m//g' | cut -f2 | LC_ALL=C.UTF-8 wc -L) <= x)) || die "wider than $x: $(FZF_COLUMNS=$x a _auswahl)"
@@ -473,17 +524,17 @@ a head >/dev/null
 for p in alpha plain; do setz "$p" von HEAD; done
 setz my.proj von alpha
 TMUX=x PICK='' a wahl >/dev/null || true
-[[ $(sed 1d "$LOG.fzf" | cut -f2 | awk '{match($0, /^ */); print RLENGTH $1}' | paste -sd' ') == "0HEAD 2plain 2alpha 4my.proj 0beta-repo" ]] || die "rank: $(cat "$LOG.fzf")"
+[[ $(sed 1,2d "$LOG.fzf" | cut -f2 | awk '{match($0, /^ */); print RLENGTH $1}' | paste -sd' ') == "0HEAD 2plain 2alpha 4my.proj 0beta-repo" ]] || die "rank: $(cat "$LOG.fzf")"
 # the colours of the bar, from the options of tmux: attention, work, quiet
 printf '#!%s\ncase "$*" in *@achtung) echo "#010203" ;; *@gut) echo green ;; *@leise) echo "#0a0b0c" ;; *) exec bash "%s" "$@" ;; esac\n' "$BASH" "$t/bin/tmux-attrappe" >"$t/x"
 mv "$t/bin/tmux" "$t/bin/tmux-attrappe"; mv "$t/x" "$t/bin/tmux"; chmod +x "$t/bin/tmux"
 farbig=$(TMUX=x a _auswahl 100 | tr '\033' '~')
-gq -E 'plain +~\[38;2;1;2;3m\? fragt +~\[0m ~\[38;2;10;11;12mjetzt' <<<"$farbig" && gq -E '~\[32m● arbeitet' <<<"$farbig" || die "colours: $farbig"
+gq -E 'plain +~\[38;2;1;2;3m\? fragt~\[0m +~\[38;2;10;11;12mjetzt' <<<"$farbig" && gq -E '~\[32m● arbeitet' <<<"$farbig" || die "colours: $farbig"
 mv "$t/bin/tmux-attrappe" "$t/bin/tmux"
 # started by a session that is gone: with the owner's own; two that started each other are not lost
 setz plain von weg; setz alpha von my.proj
 TMUX=x PICK='' a wahl >/dev/null || true
-[[ $(sed 1d "$LOG.fzf" | cut -f1 | paste -sd' ') == "HEAD plain beta-repo my.proj alpha" ]] || die "rank orphans: $(cat "$LOG.fzf")"
+[[ $(sed 1,2d "$LOG.fzf" | cut -f1 | paste -sd' ') == "HEAD plain beta-repo my.proj alpha" ]] || die "rank orphans: $(cat "$LOG.fzf")"
 a zu HEAD <<<j >/dev/null
 # wahl_escape_no_switch
 calls | gq '^switch-client' && die "escape switched"
@@ -495,7 +546,7 @@ calls | gq -xF 'switch-client -t =my_proj'
 TMUX=x CLAUDECODE=1 a alpha "noch einer" >/dev/null
 calls | gq '^switch-client' && die "delegation switched the screen"
 # the preview shows the last lines of that session's Claude pane
-[[ $(a _vorschau my.proj "") == "my.proj · "*"Schirm"*"pane text" && $(FZF_PREVIEW_COLUMNS=40 a _vorschau my.proj "? Blau") == "? Blau" ]] && calls | gq '^capture-pane -p -t %4'
+[[ $(FZF_PREVIEW_COLUMNS=130 a _vorschau_claude my.proj "" | sed 's/^ //; s/\x1b\[[0-9;]*m//g') == "my.proj · "*"Schirm"*"pane text" ]] && calls | gq '^capture-pane -p -t %4'
 # next_waiting_cycles: fragt/wartet in need order, wraps, a client given by the key binding
 : >"$LOG"
 CURSESSION=plain ARBEIT_CLIENT=/dev/pts/9 a naechste
@@ -574,12 +625,13 @@ schrift() { j | jq -c '.[4] | [.geschrieben, .still]'; }
 mkdir -p "$ARBEIT_PROJECTS/p/sid-alpha/subagents"
 echo '{}' >"$ARBEIT_PROJECTS/p/sid-alpha.jsonl"; touch -d "@$((n - 1200))" "$ARBEIT_PROJECTS/p/sid-alpha.jsonl"
 [[ $(schrift) == "[$((n - 1200)),true]" ]] || die "still: $(schrift)"
-a _auswahl 150 | gq 'still 20 min' || die "picker, still: $(a _auswahl 150)"
+a _auswahl 150 | gq 'tut seit 20 min nichts' || die "Alt+S, still: $(a _auswahl 150)"
+a _auswahl --claude 150 | gq 'still 20 min' || die "picker, still: $(a _auswahl 150)"
 echo '{}' >"$ARBEIT_PROJECTS/p/sid-alpha/subagents/agent-1.jsonl"; touch -d "@$((n - 30))" "$ARBEIT_PROJECTS/p/sid-alpha/subagents/agent-1.jsonl"
 [[ $(schrift) == "[$((n - 30)),false]" ]] || die "a helper writes: $(schrift)"
 rm -r "$ARBEIT_PROJECTS"
 # the current step stands in the row
-a _auswahl 150 | gq 'Schritt: Prüft "x"' || die "picker, step: $(a _auswahl 150)"
+a _auswahl --claude 150 | sed 's/\x1b\[[0-9;]*m//g' | gq 'Schritt: Prüft "x"' || die "picker, step: $(a _auswahl 150)"
 # the open question of a session that asks: in one line, cut, never one of an older conversation or an answered one
 dialog() { jq --argjson d "$2" '.dialog = $d' "$t/state/sitzungen/$1.json" >"$t/d" && mv "$t/d" "$t/state/sitzungen/$1.json"; }
 frage() { j | jq -r --arg n "$1" '.[] | select(.name == $n) | .frage'; }
@@ -920,7 +972,7 @@ nein 2 "kein Gespräch" a einreihen '../../x'
 # the picker shows the ones without a claim too; what does not work there says so in one sentence
 p=$(im_tmux w-eins "$S/my.proj" fremd); warte 'lebt_noch w-eins'
 gespraech w-eins "$S/my.proj" "Hallo wild"
-zeile_von() { a _auswahl 150 | sed 's/\x1b\[[0-9;]*m//g' | grep "^$1"$'\t'; }
+zeile_von() { a _auswahl --claude 150 | sed 's/\x1b\[[0-9;]*m//g' | grep "^$1"$'\t'; }
 [[ $(zeile_von w-eins) == *"my.proj"*"von Hand gestartet"* && $(zeile_von d-leer) == *"in einem anderen Fenster"* ]] || die "wild rows: $(a _auswahl 150)"
 nein 2 "einreihen" a _griff s w-eins; nein 2 "einreihen" a _griff a w-eins; nein 2 "außerhalb von tmux" a _griff x d-leer
 printf '#!/bin/sh\ncat >"$LOG.less"\n' >"$t/bin/less"; chmod +x "$t/bin/less"
@@ -935,7 +987,7 @@ nein 2 "nach außen" a _griff l w-eins; rm "${v%.jsonl}/subagents/h.jsonl"
 # the rows show vino the results, another Claude not
 setz kunde zustand fertig ergebnis Vertraulich
 [[ $(zeile_von kunde) == *Vertraulich* ]] || die "result: $(zeile_von kunde)"
-env CLAUDECODE=1 bash "$tool" _auswahl 150 </dev/null | gq Vertraulich && die "a Claude reads the result of another one"
+env CLAUDECODE=1 bash "$tool" _auswahl --claude 150 </dev/null | gq Vertraulich && die "a Claude reads the result of another one"
 gq -P '^\d+\t\tw-eins\t\t\ttaste:l$' <"$t/state/verlauf.tsv" || die "keys are not counted: $(cat "$t/state/verlauf.tsv")"
 # nothing written: nothing typed, no note
 a _griff s alpha/farben-schoener <<<"" >/dev/null; [[ ! -e $t/state/sitzungen/alpha__farben-schoener.post ]] || die "an empty line was sent"
@@ -950,7 +1002,7 @@ passt "$p" wieder
   die "old things in the claim: $(cat "$t/state/sitzungen/wieder.json")"
 f=$(akte r-zwei); tmux kill-session -t =wieder; warte '! lebt_noch r-zwei'; rm -f "$f"
 # the context of the conversation, from Claude's own status line
-echo '{"kontext":63}' >"$ARBEIT_STATUS/s-eins.json"; [[ $(zeile_von alpha/farben-schoener) == *" 63 % voll"* ]] || die "context: $(zeile_von alpha/farben-schoener)"
+echo '{"kontext":63}' >"$ARBEIT_STATUS/s-eins.json"; [[ $(zeile_von alpha/farben-schoener) == *" 63 % ━"* ]] || die "context: $(zeile_von alpha/farben-schoener)"
 
 # the second witness: `claude agents --json` knows another Claude, or not all of ours. No answer is no news
 wissen() { live_ids=$(for f in "$ARBEIT_SESSIONS"/*.json; do ! kill -0 "$(jq .pid "$f")" 2>/dev/null || cat "$f"; done | jq -s '[.[] | {sessionId, kind, pid, cwd, status}]'); }
@@ -990,10 +1042,10 @@ taste() {
 # suche SESSION TEXT: waits for the picture, not for the clock (a busy machine is slow); no TEXT here fits Mein-Name
 suche() { schirm send-keys -t "$1" /; warte "bild $1 | gq 'Suche>'"; schirm send-keys -t "$1" "$2"; warte "bild $1 | gq 'Suche> $2'"; warte "! bild $1 | gq Mein-Name"; }
 for b in 150 45; do
-  schirm new-session -d -s "b$b" -x "$b" -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl"
+  schirm new-session -d -s "b$b" -x "$b" -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl --claude"
   warte "bild b$b | gq 'Esc zu'"; warte "bild b$b | gq farben"
   schirm send-keys -t "b$b" Down; sleep 0.2
-  suche "b$b" uralte; bild "b$b" | gq -e Mein-Name -e '[▌ ] weg ' && die "search does not filter at $b: $(bild "b$b")"
+  suche "b$b" uralte; bild "b$b" | gq -e Mein-Name -e '[▌ ]weg ' && die "search does not filter at $b: $(bild "b$b")"
   schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3 # Esc and a letter at once are Alt and that letter
   rm -f "$LOG.less"; schirm send-keys -t "b$b" l; warte 'gq "Uralte Sache" <"$LOG.less"' || die "l after the search at $b"
   # a second search starts empty; then back to the first one
@@ -1003,9 +1055,9 @@ for b in 150 45; do
     rm -f "$LOG.less"; schirm send-keys -t "b$b" l; warte "gq '${x#*:}' <\"$LOG.less\"" || die "search for $x at $b"
   done
   # another order while searching: the cursor stays on its hit
-  suche "b$b" plain; warte "bild b$b | gq '▌ plain/titel'" || die "first hit at $b: $(bild "b$b")"
+  suche "b$b" plain; warte "bild b$b | gq '▌plain/titel'" || die "first hit at $b: $(bild "b$b")"
   setz alpha/farben-schoener zustand fertig; sleep 2.6
-  bild "b$b" | gq '▌ plain/titel' || die "the cursor left its hit at $b: $(bild "b$b")"
+  bild "b$b" | gq '▌plain/titel' || die "the cursor left its hit at $b: $(bild "b$b")"
   setz alpha/farben-schoener zustand wartet; schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3
   suche "b$b" uralte; schirm send-keys -t "b$b" Escape; warte "bild b$b | gq Mein-Name"; sleep 0.3
   # another order: the row above goes down, and up again
@@ -1026,33 +1078,31 @@ klick() { # klick SESSION TEXT [BUTTON]: 0 = left, 2 = right, on the first place
 }
 for b in 150 45; do
   setz alpha/farben-schoener zustand wartet; m=m$b
-  schirm new-session -d -s "$m" -x "$b" -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl"
+  schirm new-session -d -s "$m" -x "$b" -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl --claude"
   warte "bild $m | gq 'Esc zu'"; warte "bild $m | gq titel"
-  schirm send-keys -t "$m" Down; sleep 0.3; taste "$m" m "bild $m | gq 'Gespräch lesen'"
-  for x in Öffnen "Nachricht schreiben" "Änderungen ansehen" Umbenennen Schließen "Neue Sitzung starten" "Gespräch zurückholen" Suchen Hilfe "Zurück zur Liste"; do
+  schirm send-keys -t "$m" Down; sleep 0.3; taste "$m" m "bild $m | gq 'Zurück zur Liste'"
+  for x in Öffnen "Nachricht schreiben" "Änderungen ansehen" "Gespräch zurückholen" Suchen Hilfe "Zurück zur Liste"; do
     bild "$m" | gq -F "$x" || die "menu at $b without $x: $(bild "$m")"
   done
   (($(bild "$m" | LC_ALL=C.UTF-8 wc -L) <= b)) || die "menu too wide at $b"
   schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.3
   # right button on another row: its menu, not the one of the cursor; one click reads
-  klick "$m" plain/titel 2; warte "bild $m | gq 'Gespräch lesen'"; bild "$m" | head -n 3 | gq plain/titel || die "menu of the wrong row at $b: $(bild "$m")"
-  klick "$m" "Enter los"; klick "$m" "plain/titel · "; sleep 0.4; bild "$m" | gq 'Gespräch lesen' || die "a click beside the rows at $b"
+  klick "$m" plain/titel 2; warte "bild $m | gq 'Zurück zur Liste'"; bild "$m" | head -n 3 | gq plain/titel || die "menu of the wrong row at $b: $(bild "$m")"
+  klick "$m" "Enter los"; klick "$m" "plain/titel · "; sleep 0.4; bild "$m" | gq 'Zurück zur Liste' || die "a click beside the rows at $b"
   rm -f "$LOG.less"; klick "$m" "Gespräch lesen"; warte '[[ -s $LOG.less ]]'; gq plain/titel <"$LOG.less" || die "read from the menu: $(cat "$LOG.less")"
   warte "bild $m | gq 'Esc zu'"; sleep 0.3
   # the words below the list: each does what it says
-  klick "$m" schließen; warte "bild $m | gq 'plain/titel schließen'" || die "click on schließen at $b"; schirm send-keys -t "$m" n; warte "bild $m | gq 'Esc zu'"; sleep 0.3
   klick "$m" schreiben; warte "bild $m | gq 'An plain/titel'"; schirm send-keys -t "$m" Enter; warte "bild $m | gq 'Esc zu'"; sleep 0.3
-  klick "$m" Menü; warte "bild $m | gq 'Gespräch lesen'"; rm -f "$LOG.less"; schirm send-keys -t "$m" h; warte 'gq "Was die Zeichen bedeuten" <"$LOG.less"'
+  klick "$m" "Menü $( ((b < 70)) && echo · || echo in)"; warte "bild $m | gq 'Zurück zur Liste'"; rm -f "$LOG.less"; schirm send-keys -t "$m" h; warte 'gq "Was die Zeichen bedeuten" <"$LOG.less"'
   warte "bild $m | gq 'Esc zu'"; sleep 0.3
   # what the list itself does, from the menu
-  taste "$m" m "bild $m | gq 'Gespräch lesen'"; klick "$m" Suchen; warte "bild $m | gq 'Suche>'"; schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.5
-  taste "$m" m "bild $m | gq 'Gespräch lesen'"; schirm send-keys -t "$m" n; warte "bild $m | gq 'Projekt>'"; schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.5
+  taste "$m" m "bild $m | gq 'Zurück zur Liste'"; klick "$m" Suchen; warte "bild $m | gq 'Suche>'"; schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.5
   taste "$m" Escape "! schirm has-session -t =$m"
 done
 # the menu has the state of the list: a dead Claude is closed there as well
 setz Mein-Name zustand arbeitet sid tot start 1
 schirm new-session -d -s zu -x 150 -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl"
-warte "bild zu | gq 'Mein-Name .* zu '"; klick zu Mein-Name 2; warte "bild zu | gq 'Gespräch lesen'"
+warte "bild zu | gq 'Mein-Name .* zu '"; klick zu Mein-Name 2; warte "bild zu | gq 'Umbenennen'"
 bild zu | gq -e Anhalten -e 'Nachricht schreiben' && die "the menu of a dead one: $(bild zu)"
 schirm kill-session -t =zu
 # a new name: tmux and the claim, and it counts as given by hand
@@ -1074,6 +1124,194 @@ git -C "$S/alpha" add neu.txt; a _griff d alpha/farben-schoener </dev/null >/dev
 nein 2 "nur vino" env CLAUDECODE=1 bash "$tool" _griff d alpha/farben-schoener
 git -C "$S/alpha" rm -q -f neu.txt
 nein 2 "nichts geändert" a _griff d beta-repo/suche-bauen
+# ── Alt+S: every tmux session, also one without Claude ──
+tmux new-session -d -s werkzeug -n sleep -x 100 -y 30 -c "$S/plain" "sleep 900"; tid=$(tmux display -p -t =werkzeug: '#{session_id}')
+s_zeile() { a _auswahl "${2:-150}" | sed 's/\x1b\[[0-9;]*m//g' | awk -F'\t' -v n="$1" '$2 ~ "^ *" n " "'; }
+[[ $(s_zeile werkzeug) == "$tid"$'\t'*"▪ Terminal  läuft        1 F sleep      ~/src/plain"*$'\t'Terminal$'\t' ]] || die "a terminal: $(a _auswahl 150)"
+[[ $(s_zeile werkzeug 45) == *"werkzeug         ▪ Terminal läuft"* ]] || die "a terminal, narrow: $(s_zeile werkzeug 45)"
+a _auswahl 150 | sed -n 2p | gq '1 Terminal ohne Claude' || die "counts: $(a _auswahl 150 | sed -n 2p)"
+a _auswahl 150 | cut -f1 | gq d-leer && die "one outside tmux stands in Alt+S"
+ARBEIT_STILL=-1 a _auswahl 150 | gq 'nichts getippt' && die "a program is no prompt: $(a _auswahl 150)"
+for x in 45 70 109 110 133 150; do
+  (($(FZF_COLUMNS=$x a _auswahl | sed 's/\x1b\[[0-9;]*m//g' | cut -f2 | LC_ALL=C.UTF-8 wc -L) < x)) || die "Alt+S wider than $x: $(FZF_COLUMNS=$x a _auswahl)"
+done
+# started by hand in tmux: with the state of its Claude, under the name of tmux, once
+p=$(im_tmux h-eins "$S/alpha" handwerk); warte 'lebt_noch h-eins'
+[[ $(s_zeile handwerk) == h-eins$'\t'*"▲ wartet"* && $(s_zeile handwerk | wc -l) == 1 ]] || die "started by hand: $(a _auswahl 150)"
+a _griff r h-eins <<<"handwerk zwei" >/dev/null; tmux has-session -t =handwerk-zwei || die "rename one without a claim"
+f=$(akte h-eins); tmux kill-session -t =handwerk-zwei; warte '! lebt_noch h-eins'; rm -f "$f"
+# the preview
+out=$(FZF_PREVIEW_COLUMNS=130 a _vorschau "$tid" Terminal | sed 's/\x1b\[[0-9;]*m//g')
+[[ $out == " werkzeug · Terminal · 1 Fenster: 0:sleep*"$'\n'" ~/src/plain"*$'\n'" ── Schirm ──"* ]] || die "preview: $out"
+out=$(FZF_PREVIEW_COLUMNS=43 a _vorschau "$tid" Terminal | sed 's/\x1b\[[0-9;]*m//g'); [[ $out == " ~/src/plain"$'\n'" 1 Fenster: 0:sleep*" ]] || die "narrow preview: $out"
+# r and x work on it; x asks once
+a _griff r "$tid" <<<"Mein Werkzeug" >/dev/null; tmux has-session -t =Mein-Werkzeug || die "rename a terminal"
+a _griff x "$tid" <<<n >/dev/null; tmux has-session -t =Mein-Werkzeug || die "No closed it"
+a _griff x "$tid" <<<j >/dev/null; tmux has-session -t =Mein-Werkzeug 2>/dev/null && die "x does not close a terminal"
+# t: only the name, then it is there, in the folder of the window below
+p=$(tmux new-session -d -P -F '#{session_id}' -s unten -c "$S/beta-repo" "sleep 900")
+schirm new-session -d -s t -x 100 -y 34 "env -u TMUX_PANE TMUX=$(tmux display -p '#{socket_path}'),1,${p#?} SHELL=$BASH $BASH $tool wahl 2>&1; sleep 60"
+warte "bild t | gq 'Esc zu'"; schirm send-keys -t t t; warte "bild t | gq 'Name für das Terminal'"; schirm send-keys -t t "Neue Ecke" Enter; warte 'tmux has-session -t =Neue-Ecke'
+[[ $(tmux display -p -t =Neue-Ecke: '#{pane_current_path}') == "$S/beta-repo" ]] || die "t: another folder"
+ls "$t/state/sitzungen" | gq '^Neue-Ecke' && die "a terminal has a claim"
+tmux kill-session -t =Neue-Ecke; tmux kill-session -t =unten; schirm kill-session -t =t
+# the row menu and the words of Alt+S; what has moved says where, and the same key again goes there
+for b in 150 45; do
+  m=s$b; schirm new-session -d -s "$m" -x "$b" -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl"
+  warte "bild $m | gq 'Esc zu'"; klick "$m" Mein-Name 2; warte "bild $m | gq 'Zurück zur Liste'"
+  for x in Öffnen Umbenennen Schließen "Neue Sitzung starten" "Neues Terminal" Suchen Hilfe; do bild "$m" | gq -F "$x" || die "menu at $b without $x: $(bild "$m")"; done
+  bild "$m" | gq -e 'Gespräch' -e schreiben && die "the menu of Alt+S has things of Alt+A"
+  schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.3
+  klick "$m" schließen; warte "bild $m | gq -E '^Sitzung |Trotzdem'"; schirm send-keys -t "$m" n; warte "bild $m | gq 'Esc zu'"; sleep 0.3
+  klick "$m" umbenennen; warte "bild $m | gq 'Neuer Name'"; schirm send-keys -t "$m" Enter; warte "bild $m | gq 'Esc zu'"; sleep 0.3
+  klick "$m" Terminal; warte "bild $m | gq 'Name für das Terminal'"; schirm send-keys -t "$m" Enter; warte "bild $m | gq 'Esc zu'"; sleep 0.5
+  taste "$m" l "bild $m | gq 'Das ist jetzt in Alt+A'"; sleep 0.3; schirm send-keys -t "$m" s; warte "bild $m | gq 'nochmal s'"; bild "$m" | gq 'Sitzungen ·' || die "another key went there"
+  sleep 0.3; schirm send-keys -t "$m" s; warte "bild $m | gq 'Claude ·'" || die "the same key again: $(bild "$m")"
+  sleep 0.3; taste "$m" Escape "! schirm has-session -t =$m"
+done
+# Alt and a letter: the other menu, and those of tafel; the cursor starts on the session of the window, else on the first that asks
+mkdir -p "$HOME/.local/bin"; printf '#!%s\necho "tafel: $*"; sleep 60\n' "$BASH" >"$HOME/.local/bin/tafel"; chmod +x "$HOME/.local/bin/tafel"
+for x in g:git e:einsatz r:rechner; do for y in "" --claude; do
+  schirm new-session -d -s w -x 100 -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl $y"; warte "bild w | gq 'Esc zu'"
+  taste w "M-${x%:*}" "bild w | gq 'tafel: ${x#*:}'"; schirm kill-session -t =w
+done; done
+x=$(tmux display -p '#{socket_path}'),1,$(tmux display -p -t =Mein-Name: '#{session_id}' | tr -d '$')
+schirm new-session -d -s w -x 100 -y 34 "env -u TMUX_PANE TMUX=$x SHELL=$BASH $BASH $tool wahl"
+warte "bild w | gq '▌Mein-Name .*du bist hier'"; taste w M-a "bild w | gq 'Claude ·'"; warte "bild w | gq '▌Mein-Name'"
+taste w M-s "bild w | gq 'Sitzungen ·'"; warte "bild w | gq '▌Mein-Name'"; schirm kill-session -t =w
+setz plain/uralte-sache sid "" zustand fragt
+schirm new-session -d -s w -x 100 -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl --claude"
+warte "bild w | gq '▌plain/uralte-sache .*[?] fragt'"; schirm kill-session -t =w
+setz plain/uralte-sache zustand wartet; chmod -x "$HOME/.local/bin/tafel"
+# claims that cannot be read: every session is still there, as a terminal, and can be closed
+echo kaputt >"$t/state/sitzungen/Mein-Name.json.weg"; cp "$t/state/sitzungen/Mein-Name.json" "$t/mein-name"; echo kaputt >"$t/state/sitzungen/Mein-Name.json"
+out=$(a _auswahl 150 | tr '\033' '~'); gq -F '~[33mClaude-Daten fehlen~[0m' <<<"$out" && gq 'Mein-Name.*▲ wartet' <<<"$out" || die "a broken claim: $out"
+a _auswahl --claude 150 | tr '\033' '~' | gq -F '~[31mClaude-Daten fehlen: 1 von ' || die "Alt+A, a broken claim: $(a _auswahl --claude 150)"
+mv "$t/mein-name" "$t/state/sitzungen/Mein-Name.json"; rm "$t/state/sitzungen/Mein-Name.json.weg"
+mkdir "$t/ohne-jq"; printf '#!/bin/sh\nexit 1\n' >"$t/ohne-jq/jq"; chmod +x "$t/ohne-jq/jq"
+out=$(PATH="$t/ohne-jq:$PATH" a _auswahl 150); [[ $(tail -n +3 <<<"$out" | grep -c '▪ Terminal') == "$(tmux list-sessions | wc -l)" ]] && gq 'Claude-Daten fehlen' <<<"$out" || die "without jq: $out"
+
+# ── closing by itself: fertig and zu after 15 min, everything else never ──
+vor() { echo "$(($(date +%s) - $1 * 60))"; }
+p=$(im_tmux q-eins "$S/alpha" 90); warte 'lebt_noch q-eins'; a einreihen q-eins "von selbst" </dev/null >/dev/null; q=von-selbst
+grund() { a _auto_zu --probe | awk -F'\t' -v n="$q" '$1 == n {print $2}'; }
+hinweis() { s_zeile "$q" | cut -f2; }
+bleibts() { # REASON: it says why, and it does stay
+  [[ $(grund) == "$1" ]] || die "'$1' expected (line ${BASH_LINENO[0]}): $(a _auto_zu --probe)"
+  a _auto_zu; tmux has-session -t "=$q" || die "closed in spite of: $1 (line ${BASH_LINENO[0]})"
+}
+setz $q zustand fertig zustand_seit "$(vor 14)"
+bleibts "noch nicht so weit"; [[ $(hinweis) == *"schließt in 1 min" ]] || die "the list: $(hinweis)"
+setz $q zustand_seit "$(vor 9)"; [[ $(hinweis) == *"schließt in 6 min" ]] || die "the list: $(hinweis)"
+setz $q zustand_seit "$(vor 16)"; [[ $(grund) == schließt && $(hinweis) == *"schließt gleich" ]] || die "due: $(grund) $(hinweis)"
+for x in wartet fragt arbeitet; do setz $q zustand $x zustand_seit "$(vor 120)"; bleibts "nicht fertig"; done
+setz $q zustand fertig zustand_seit "$(vor 16)"
+sagt q-eins busy; bleibts arbeitet; sagt q-eins shell; bleibts Befehl; sagt q-eins waiting; bleibts "nicht fertig"; sagt q-eins idle
+a _halten $q | gq 'bleibt offen'; bleibts "von dir"; [[ $(hinweis) == *"bleibt offen: von dir" ]] || die "the list: $(hinweis)"; a _halten $q | gq 'wieder von selbst'
+setz $q art head; bleibts HEAD; setz $q art projekt
+touch "$t/state/sitzungen/$q.post"; bleibts Post
+touch -d "@$(vor 20)" "$t/state/sitzungen/$q.post"; bleibts Post # it came before the session said fertig
+setz $q gesehen "$(vor 18)"; [[ $(grund) == schließt ]] || die "mail that was shown: $(grund)"
+rm "$t/state/sitzungen/$q.post"
+jq '.dialog = {sid: "q-eins", tool: "AskUserQuestion"}' "$t/state/sitzungen/$q.json" >"$t/x" && mv "$t/x" "$t/state/sitzungen/$q.json"; bleibts Frage
+jq 'del(.dialog)' "$t/state/sitzungen/$q.json" >"$t/x" && mv "$t/x" "$t/state/sitzungen/$q.json"
+x=$(tmux split-window -d -P -F '#{pane_id}' -t "$p" "$BASH --norc"); warte '[[ $(grund) == schließt ]]' # a shell alone keeps nothing
+tmux send-keys -t "$x" "sleep 800" Enter; warte '[[ $(grund) == Programm ]]'; bleibts Programm; tmux kill-pane -t "$x"
+x=$(tmux split-window -d -P -F '#{pane_id}' -t "$p" "sleep 800"); bleibts Programm; tmux kill-pane -t "$x"
+schirm new-session -d -s da -x 100 -y 30 "env -u TMUX -u TMUX_PANE $BASH -c 'tmux attach -t =$q'"; warte '[[ -n $(tmux list-clients -t =$q -F x) ]]'
+bleibts Schirm; schirm kill-session -t =da; warte '[[ -z $(tmux list-clients -t =$q -F x) ]]'
+mkdir -p "$HOME/.config/arbeit"; echo aus >"$HOME/.config/arbeit/auto-zu"; a _auto_zu; [[ -z $(a _auto_zu --probe) && $(hinweis) != *schließt* ]] && tmux has-session -t =$q || die "aus: $(hinweis)"
+echo 30 >"$HOME/.config/arbeit/auto-zu"; bleibts "noch nicht so weit"; echo unsinn >"$HOME/.config/arbeit/auto-zu"; [[ $(grund) == schließt ]] || die "nonsense is not 15 min: $(grund)"
+rm "$HOME/.config/arbeit/auto-zu"
+nein 2 "nur der Zeitgeber" env CLAUDECODE=1 bash "$tool" _auto_zu
+tmux new-session -d -s langeruhe -c "$S/plain" "$BASH --norc"
+mkdir -p "$t/state/sitzungen/alt"; echo '{"name":"frueher"}' >"$t/state/sitzungen/alt/$q.json"
+x=$(tmux list-sessions | wc -l); f=$(akte q-eins); a _auto_zu
+tmux has-session -t =$q 2>/dev/null && die "fertig for 16 min and still there: $(grund)"
+(($(tmux list-sessions | wc -l) == x - 1)) && tmux has-session -t =langeruhe || die "it closed another one too: $(tmux list-sessions)"
+[[ $(jq -r .sid "$t/state/sitzungen/alt/$q.json") == q-eins && ! -e $t/state/sitzungen/$q.json ]] && cat "$t/state/sitzungen/alt/$q".*.json | gq frueher || die "alt/: $(ls "$t/state/sitzungen/alt")"
+gq -P "^\d+\t$q\tq-eins\tfertig\tweg\tzu-auto$" <"$t/state/verlauf.tsv" && gq -P "\tvon selbst\tauto-zu $q$" <"$t/state/protokoll" || die "not in the logs"
+rm -f "$f"; tmux kill-session -t =langeruhe
+# zu: only a shell is left
+p=$(im_tmux q-zwei "$S/alpha" 91); warte 'lebt_noch q-zwei'; a einreihen q-zwei "ist zu" </dev/null >/dev/null; q=ist-zu
+f=$(akte q-zwei); tmux respawn-pane -k -t "$p" "$BASH --norc"; rm -f "$f"; setz $q zustand zu zustand_seit "$(vor 14)"
+bleibts "noch nicht so weit"; setz $q zustand_seit "$(vor 16)"
+echo '{' >"$t/state/sitzungen/000.json"; [[ -n $(grund) ]] && a _auto_zu 2>/dev/null || die "a broken claim ends the whole run"; mv "$t/state/sitzungen/000.json" "$t/kaputt-000"
+a _auto_zu; tmux has-session -t =$q 2>/dev/null && die "zu for 16 min and still there: $(grund)"
+p=$(im_tmux q-drei "$S/alpha" 92); warte 'lebt_noch q-drei'; a einreihen q-drei "geht eben" </dev/null >/dev/null; q=geht-eben
+setz $q zustand fertig zustand_seit "$(vor 16)"; [[ $(grund) == schließt ]] || die "q-drei: $(grund)"
+tmux new-session -d -s unbeteiligt -c "$S/plain" "$BASH --norc"; x=$(tmux list-sessions | wc -l); mkdir -p "$t/weg"
+cat >"$t/weg/tmux" <<X
+#!$BASH
+if [[ "\$*" == "display -p -t $p #{session_id}" ]]; then
+  echo x >>"$t/weg/zahl"
+  ((\$(wc -l <"$t/weg/zahl") < 2)) || "$(command -v tmux)" kill-pane -t "$p"
+fi
+exec "$(command -v tmux)" "\$@"
+X
+chmod +x "$t/weg/tmux"; PATH="$t/weg:$PATH" a _auto_zu
+[[ $(wc -l <"$t/weg/zahl") -ge 2 ]] || die "the pane did not end between check and kill"
+tmux has-session -t =unbeteiligt && (($(tmux list-sessions | wc -l) == x - 1)) || die "a pane that ended took another session along: $(tmux list-sessions)"
+tmux kill-session -t =unbeteiligt
+
+# ── stream: nothing of a session in ~/pentest or ~/src/sec, by its name or behind a symlink ──
+export XDG_RUNTIME_DIR=$t/rt; mkdir -p "$t/rt" "$HOME/pentest/zielfirma" "$HOME/pentestfoo" "$t/woanders/geheimdir" "$S/sec/lab"
+ln -s "$t/woanders" "$HOME/pentest/verweis"; ln -s "$HOME/pentest/zielfirma" "$HOME/harmlos"
+tmux new-session -d -s zielterm -c "$HOME/pentest/zielfirma" "sleep 900"; tmux new-session -d -s offen -c "$HOME/pentestfoo" "sleep 900"
+tmux new-session -d -s secterm -c "$S/sec/lab" "sleep 900"
+tmux new-session -d -s zweitfenster -c "$S/plain" "sleep 900"; tmux split-window -d -t =zweitfenster: -c "$HOME/pentest/zielfirma" "sleep 900"
+p=$(im_tmux z-eins "$HOME/pentest/zielfirma" zielclaude); warte 'lebt_noch z-eins'; gespraech z-eins "$HOME/pentest/zielfirma" "Geheimauftrag"
+a einreihen z-eins "zielname" </dev/null >/dev/null
+jq '.auftrag = "Geheimauftrag" | .zustand = "fragt" | .dialog = {sid: .sid, tool: "AskUserQuestion", seit: 1, fragen: [{question: "Geheimfrage?", options: []}]}' "$t/state/sitzungen/zielname.json" >"$t/x" && mv "$t/x" "$t/state/sitzungen/zielname.json"
+sagt z-eins waiting; p=$(im_tmux z-wild "$HOME/pentest/zielfirma" zielwild); warte 'lebt_noch z-wild'
+setz Mein-Name von zielname
+GEHEIM='ziel|Geheim|pentest/|secterm|zweitfenster|sec/lab'
+sichtbar() { sed 's/\x1b\[[0-9;]*m//g' | cut -f2-; } # all but the hidden key field
+zid() { tmux display -p -t "=$1:" '#{session_id}'; }
+a _auswahl 150 | sichtbar | gq zielname && a _auswahl --claude 150 | sichtbar | gq Geheimfrage || die "hidden without a stream"
+for art in manual auto; do
+  : >"$t/rt/bar-stream-$art"
+  for b in 45 100 150; do for x in "" --claude; do
+    out=$(a _auswahl $x "$b" | sichtbar); gq -E "$GEHEIM" <<<"$out" && die "stream ($art, $b $x): $out"
+    [[ -n $x || $(grep -c ••• <<<"$out") == 6 ]] || die "stream ($art, $b): not six hidden rows: $out"
+    [[ -n $x ]] || gq offen <<<"$out" || die "~/pentestfoo is not ~/pentest: $out"
+  done; done
+  rm "$t/rt/bar-stream-$art"
+done
+# the stream starts while such a session is chosen: row and preview go with the next look at the list
+schirm new-session -d -s los -x 150 -y 44 "env -u TMUX -u TMUX_PANE XDG_RUNTIME_DIR=$t/rt SHELL=$BASH $BASH $tool wahl"
+warte "bild los | gq 'Esc zu'"; klick los zielterm; warte "bild los | gq 'zielterm · Terminal'"
+: >"$t/rt/bar-stream-manual"; warte "! bild los | gq -E '$GEHEIM'"; bild los | gq 'Im Stream verborgen' || die "stream, switched on: $(bild los)"; schirm kill-session -t =los
+mv "$t/rt/bar-stream-manual" "$t/rt/aus"; schirm new-session -d -s los -x 150 -y 44 "env -u TMUX -u TMUX_PANE XDG_RUNTIME_DIR=$t/rt SHELL=$BASH $BASH $tool wahl"
+warte "bild los | gq 'Esc zu'"; schirm send-keys -t los /; warte "bild los | gq 'Suche>'"; schirm send-keys -t los -l ziel; warte "bild los | gq zielterm"
+mv "$t/rt/aus" "$t/rt/bar-stream-manual"; warte "! bild los | grep -v 'Suche>' | gq -E '$GEHEIM'"; bild los | gq 'Suche> ziel' || die "stream under the search: $(bild los)"; schirm kill-session -t =los
+for x in "$(zid zielterm)" zielname z-wild "$(zid zweitfenster)"; do for b in 43 130; do for v in _vorschau _vorschau_claude; do
+  [[ $v$x != _vorschau_claude\$* ]] || continue
+  out=$(FZF_PREVIEW_COLUMNS=$b a "$v" "$x" Terminal); gq -E "$GEHEIM" <<<"$out" && die "stream, preview of $x: $out"
+  gq 'Im Stream verborgen' <<<"$out" || die "stream, preview of $x says nothing: $out"
+done; done; done
+out=$(FZF_PREVIEW_COLUMNS=130 a _vorschau_claude Mein-Name ""); gq zielname <<<"$out" && die "stream, started by a hidden one: $out"
+rm -f "$LOG.less"; for k in l d; do nein 2 "Im Stream verborgen" a _griff "$k" zielname; done; [[ ! -e $LOG.less ]] || die "stream: the pager opened"
+for x in zielname z-wild "$(zid zielterm)"; do
+  schirm new-session -d -s fr -x 100 -y 10 "env -u TMUX -u TMUX_PANE XDG_RUNTIME_DIR=$t/rt $BASH $tool _griff x '$x'; sleep 60"
+  warte "bild fr | gq -F 'Sitzung ••• schließen?'"; bild fr | gq -E "$GEHEIM" && die "stream, the question names it: $(bild fr)"; schirm kill-session -t =fr
+done
+# the row menu, the choice of a project and of an old conversation
+schirm new-session -d -s str -x 150 -y 44 "env -u TMUX -u TMUX_PANE XDG_RUNTIME_DIR=$t/rt SHELL=$BASH $BASH $tool wahl"
+warte "bild str | gq 'Esc zu'"; warte "bild str | gq '•••'"; klick str "•••" 2; warte "bild str | gq 'Zurück zur Liste'"; bild str | gq -E "$GEHEIM" && die "stream, menu: $(bild str)"
+schirm send-keys -t str Escape; warte "bild str | gq 'Esc zu'"; sleep 0.3; schirm send-keys -t str n; warte "bild str | gq 'Projekt>'"; warte "bild str | gq beta-repo"; bild str | gq boxy && die "stream, projects: $(bild str)"
+schirm kill-session -t =str
+schirm new-session -d -s alt -x 150 -y 44 "env -u TMUX -u TMUX_PANE XDG_RUNTIME_DIR=$t/rt SHELL=$BASH $BASH $tool einreihen"
+warte "bild alt | gq 'Welches Gespräch'"; warte "bild alt | gq '•••'"; bild alt | gq -E "$GEHEIM" && die "stream, conversations: $(bild alt)"; schirm kill-session -t =alt
+# the key field still works: Enter goes there, x closes it
+[[ $(a _auswahl 150 | cut -f1 | grep -cxF -e zielname -e z-wild -e "$(zid zielterm)") == 3 ]] || die "stream: the keys are gone: $(a _auswahl 150)"
+x=$(zid zielterm); a _griff x "$x" <<<j >/dev/null; tmux has-session -t =zielterm 2>/dev/null && die "stream: x does not close"
+# behind a symlink, both ways
+rm "$t/rt/bar-stream-manual"; tmux new-session -d -s linkeins -c "$HOME/pentest/verweis/geheimdir" "sleep 900"; tmux new-session -d -s linkzwei -c "$HOME/harmlos" "sleep 900"; : >"$t/rt/bar-stream-manual"
+a _auswahl 150 | sichtbar | gq -e linkeins -e linkzwei -e geheimdir && die "a symlink leaks: $(a _auswahl 150)"
+rm "$t/rt/bar-stream-manual"
+for x in linkeins linkzwei zielname zielwild offen secterm zweitfenster; do tmux kill-session -t "=$x"; done; a liste >/dev/null; rm "$HOME/harmlos"
+setz Mein-Name von vino; unset XDG_RUNTIME_DIR
 # n: project, task, and it is there
 schirm new-session -d -s n -x 100 -y 34 "env -u TMUX -u TMUX_PANE ARBEIT_NAME=alpha/farben-schoener SHELL=$BASH $BASH $tool wahl 2>&1; echo RC \$?; sleep 60"
 warte "bild n | gq 'Esc zu'"; schirm send-keys -t n n; warte "bild n | gq 'Projekt>'"; schirm send-keys -t n boxy; warte "bild n | gq 'Projekt> boxy'"; sleep 0.3; schirm send-keys -t n Enter
@@ -1090,9 +1328,9 @@ bild nein | gq "außerhalb von tmux" || die "n, refused: $(bild nein)"
 schirm send-keys -t nein q; warte '! schirm has-session -t =nein'
 # no session at all: the keys are there, and e brings an old conversation back
 mkdir "$t/keine"
-schirm new-session -d -s leer -x 100 -y 34 "env -u TMUX -u TMUX_PANE ARBEIT_STATE=$t/keine ARBEIT_SESSIONS=$t/keine SHELL=$BASH $BASH $tool wahl 2>&1"
-warte "bild leer | gq 'Noch keine Sitzung'"; sleep 0.5; bild leer | gq 'e einreihen' || die "no keys without sessions: $(bild leer)"
-schirm send-keys -t leer e; warte "bild leer | gq 'Welches Gespräch'"; schirm send-keys -t leer Escape; warte "bild leer | gq 'Noch keine Sitzung'"; sleep 0.5; schirm send-keys -t leer Escape
+schirm new-session -d -s leer -x 100 -y 34 "env -u TMUX -u TMUX_PANE ARBEIT_STATE=$t/keine ARBEIT_SESSIONS=$t/keine SHELL=$BASH $BASH $tool wahl --claude 2>&1"
+warte "bild leer | gq 'Kein Claude läuft'"; sleep 0.5; bild leer | gq 'e einreihen' || die "no keys without sessions: $(bild leer)"
+schirm send-keys -t leer e; warte "bild leer | gq 'Welches Gespräch'"; schirm send-keys -t leer Escape; warte "bild leer | gq 'Kein Claude läuft'"; sleep 0.5; schirm send-keys -t leer Escape
 warte '! schirm has-session -t =leer'
 ls "$t/lauf"/arbeit-wahl.* 2>/dev/null && die "the picker leaves files behind"
 
@@ -1216,7 +1454,7 @@ vino "bash $tool vollmacht alpha 2h" n; [[ ! -s $t/state/vollmacht ]] || die "gr
 vino "bash $tool vollmacht alpha 2h" j; [[ $(a vollmacht) == "alpha "*"noch 2 h" ]] || die "vollmacht: $(a vollmacht)"
 h vollmacht; [[ $rc == 0 && $out == alpha* ]] || die "HEAD cannot see it: $out"
 [[ $(stat -c %a "$t/state/vollmacht") == 600 ]] || die "mode"
-TMUX=x PICK='' a wahl >/dev/null 2>&1 || true; gq -E 'alpha +[?] fragt .*\[Vollmacht 2 h\]' <"$LOG.fzf" || die "picker: $(cat "$LOG.fzf")"
+TMUX=x PICK='' a wahl --claude >/dev/null 2>&1 || true; gq -E 'alpha +[?] fragt .*\[Vollmacht 2 h\]' <"$LOG.fzf" || die "picker: $(cat "$LOG.fzf")"
 # the question in full, then the answer: work goes on, and the log has it
 printf '{"type":"user","message":{"content":"Bau"}}\n' >"$ARBEIT_PROJECTS/p/sid-alpha.jsonl"
 h 'lies alpha'; [[ $out == *"OFFENE FRAGE 1: Welche"*"  2. Blau: ruhig"* ]] || die "lies: $out"
@@ -1312,6 +1550,9 @@ p=$(claim alpha pane); da "$p"
 ev "$p" SessionStart s1 "$S/alpha" startup alpha; [[ -z $out ]] || die "title again: $out"
 ev "$p" UserPromptSubmit s1 "$S/alpha" "Bitte mach die Farben schöner" alpha
 passt "$p" alpha
+touch -d "@$(($(date +%s) - 5))" "$t/state/sitzungen/alpha.post"; a liste | gq "^alpha .*✉" || die "no ✉ for mail"
+ev "$p" Stop s1 "$S/alpha"; a liste | gq "^alpha .*✉" || die "Stop shows no mail, ✉ must stay"
+ev "$p" UserPromptSubmit s1 "$S/alpha" "weiter" alpha; a liste | gq "^alpha .*✉" && die "✉ after the prompt that showed the mail"
 
 # start_without_arbeit: a number as tmux name → project, then the topic of the first real prompt; Claude gets the title
 p=$(sitzung "" "$S/beta-repo"); da "$p"
@@ -1566,7 +1807,7 @@ aussen handy kill-server; tmux new-session -d -s "sehr-lang" "sleep 300"
 a my.proj "Noch ein sehr langer Auftrag für das Telefon" >/dev/null; a my.proj "Und ein zweiter ziemlich langer Auftrag" >/dev/null
 aussen handy new-session -d -x 45 -y 30 "env -u TMUX -u TMUX_PANE SHELL=$BASH ARBEIT_STATE=$ARBEIT_STATE bash -c '$BASH $tool wahl'"
 warte 'aussen handy capture-pane -p | gq -E "my.proj/[a-z-]+… (▲ wartet|● arbeitet) +jetzt"' || die "picker at 45 columns"
-warte 'aussen handy capture-pane -p | gq -F "m Menü · n neu · / suchen · Esc zu"' || die "keys at 45 columns: $(aussen handy capture-pane -p)"
+warte 'aussen handy capture-pane -p | gq -F "m Menü · / suchen · Esc zu"' || die "keys at 45 columns: $(aussen handy capture-pane -p)"
 # a Claude gets nothing by it: its stdin is no terminal
 id=$(tmux display -p -t "=drei:" '#{session_id}')
 rc=0; out=$(echo j | TMUX="$t/x/default,1,${id#?}" CLAUDECODE=1 a _zu 2>&1) || rc=$?

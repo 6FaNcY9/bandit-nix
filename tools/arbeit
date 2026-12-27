@@ -11,8 +11,11 @@
 #   arbeit _menue <pid>            (tmux key Alt+S) opens the bar's list of sessions, or fails and tmux opens the picker
 #   arbeit _taste sitzungen|naechste   (Super+C, Super+N) the bar's list or its jump; without the bar: head, naechste
 #   arbeit _zu                     (tmux key Alt+X, in a popup) closes the session the popup belongs to, after a question
+#   arbeit _auto_zu [--probe]      (user timer) closes what is fertig or zu for 15 min and has nothing left to do; --probe only says what stays and why
+#   arbeit _halten <name>          this one never closes by itself; once more takes it back
 #   arbeit _lauf <name>            (inside the tmux pane) runs Claude with the stored auftrag as one argument, or resumes the claim's sid
-#   arbeit _auswahl | _nachladen FILE | _vorschau ID INFO | _griff KEY ID   rows, preview and keys of the picker; ID = name, or the sid of one without a claim
+#   arbeit wahl [--claude]         the two menus: Alt+S the tmux sessions, Alt+A what each Claude does and asks
+#   arbeit _auswahl [--claude] | _nachladen FILE | _vorschau[_claude] ID INFO | _griff KEY ID   rows, preview and keys of the menus; ID = name, the sid of a Claude without a claim, or tmux's $N of a terminal
 # State: $ARBEIT_STATE (default ~/.local/state/arbeit): sitzungen/<name>.json (claim), <name>.auftrag, lock.
 # The auftrag never passes through a shell command line: it goes into a file and Claude gets it as one argv.
 set -euo pipefail
@@ -31,7 +34,7 @@ arbeit – startet eine Claude-Sitzung pro Projekt, jede mit Namen in tmux.
   arbeit vollmacht NAME 2h   HEAD darf dort 2 Stunden für dich handeln; ohne NAME: wer darf
   arbeit protokoll           was HEAD in anderen Sitzungen getan hat
   arbeit neu NAME            neues Projekt in ~/src
-Tasten in tmux: Alt+s Sitzungen, Alt+0 HEAD, Alt+z zurück, Alt+n nächste, Alt+x schließen.
+Tasten in tmux: Alt+s Sitzungen, Alt+a Claude, Alt+0 HEAD, Alt+z zurück, Alt+n nächste, Alt+x schließen.
 Beispiel: arbeit bandit-nix "Prüfe den Flake-Check"
 EOF
   exit 0
@@ -329,7 +332,9 @@ zeigen() {
   fi
   [[ ${2:-} == eigner || -z ${CLAUDECODE:-} ]] || return 0
   if [[ -n ${TMUX:-} ]]; then
-    tmux switch-client -t "=$n"
+    # from a popup tmux would take the terminal used last, which can be another one
+    k=$(tmux list-clients -t "\$${TMUX##*,}" -F '#{client_activity} #{client_name}' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2-) || k=""
+    tmux switch-client ${k:+-c "$k"} -t "=$n"
     return 0
   fi
   if k=$(fensterklient); then
@@ -363,10 +368,10 @@ starten() {
   mv -- "$f.json.tmp" "$f.json"
   # 9>&-: a tmux server started here must not inherit the lock (it would hold it forever).
   # argv form: tmux execs it without a shell, so no name or path is ever parsed as shell code
-  pane=$(tmux new-session -d -P -F '#{pane_id}' -s "$(tname "$name")" -c "$dir" -x 200 -y 50 \
+  pane=$(tmux new-session -d -P -F '#{pane_id}' -s "$(tname "$name")" -c "${dir//#/##}" -x 200 -y 50 \
     -e "ARBEIT_NAME=$name" -e "ARBEIT_VON=$(von)" -- "$self" _lauf "$name" 9>&-)
   jq --arg p "$pane" '.pane = $p' "$f.json" >"$f.json.tmp" && mv -- "$f.json.tmp" "$f.json"
-  tmux split-window -d -v -l 8 -t "$pane" -c "$dir" >/dev/null 2>&1 || true
+  tmux split-window -d -v -l 8 -t "$pane" -c "${dir//#/##}" >/dev/null 2>&1 || true
 }
 # The env scrub of ccraw (modules/user/terminal/zsh.nix): straight to Anthropic, no router env.
 SCRUB=(CLAUDECODE ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL
@@ -473,6 +478,13 @@ dauer() {
     echo "$((s / 86400)) T"
   fi
 }
+ungelesen() { # CLAIM: mail lies there that its Claude has not been shown, whatever the state did since
+  local g
+  [[ -f $1.post ]] || return 1
+  g=$(feld "$1" gesehen) || g=""
+  (($(stat -c %Y -- "$1.post") >= ${g:-0}))
+}
+vor_dauer() { local d; d=$(dauer "$1"); [[ $d == jetzt ]] && printf "gerade eben" || printf "vor %s" "$d"; }
 # roh: rank, name, zustand, post (0/1), zustand_seit, sid, art, frage, ergebnis, von, tmux session, branch, auftrag per session, split by
 # \x1f (read collapses empty tab fields); sorted by need, wild ones last (rank 6, cwd in place of the auftrag); moves stale claims to alt/
 # frage: the first question of the open dialog, in one line; empty for a permission prompt, the hook does not note its text
@@ -505,7 +517,7 @@ roh() { # roh [frage|bild]: the open questions only when asked for; bild = for t
     fi
     case $z in fragt) r=1 ;; wartet) r=2 ;; fertig) r=3 ;; arbeitet) r=4 ;; *) r=5 ;; esac
     post=0
-    [[ -f $f.post && $(stat -c %Y -- "$f.post") -ge $zs ]] && post=1
+    ! ungelesen "$f" || post=1
     ((${#a} > 60)) && a=${a:0:59}…
     [[ $z == fragt && -n ${1:-} ]] || text=""
     [[ -z $text || $1 == bild ]] || ! gesperrt "$f" >/dev/null || text=""
@@ -541,7 +553,7 @@ zeilen() {
 schritte() { # lage's current step of each session: {sid: step}. A missing, hanging or broken lage costs only the steps
   timeout "$1" "$lage" schritte --json 2>/dev/null | jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] | map_values(objects | .was | strings) else {} end' 2>/dev/null || echo '{}'
 }
-beiwerk() { # rows of roh on stdin → T<US>sid<US>time of the newest write into its conversation or one of its helpers', K<US>sid<US>context in percent
+beiwerk() { # rows of roh on stdin → T<US>sid<US>time of the newest write into its conversation or one of its helpers', K<US>sid<US>context in percent<US>model
   local s f v=() k=()
   while IFS=$'\x1f' read -r _ _ _ _ _ s _; do
     [[ $s =~ ^[A-Za-z0-9-]+$ ]] || continue
@@ -550,7 +562,7 @@ beiwerk() { # rows of roh on stdin → T<US>sid<US>time of the newest write into
   done
   [[ -z ${v[0]:-} ]] || find "${v[@]}" -name '*.jsonl' -printf '%T@\t%p\n' 2>/dev/null | awk -F'\t' -v p="${#projects}" '
     {split(substr($2, p + 2), x, "/"); sub(/\.jsonl$/, "", x[2]); if (int($1) > z[x[2]]) z[x[2]] = int($1)} END {for (s in z) printf "T\037%s\037%d\n", s, z[s]}'
-  [[ -z ${k[0]:-} ]] || jedes 'select(.kontext | type == "number") | "K\u001f\(input_filename | sub(".*/"; "") | sub("[.]json$"; ""))\u001f\(.kontext | floor)"' "${k[@]}"
+  [[ -z ${k[0]:-} ]] || jedes '"K\u001f\(input_filename | sub(".*/"; "") | sub("[.]json$"; ""))\u001f\(.kontext | if type == "number" then floor else "" end)\u001f\(.modell // "" | tostring | gsub("[\u0000-\u001f\u007f]+"; " "))"' "${k[@]}"
 }
 zeilen_json() { # the same rows as one JSON array; the bar and the menu read it
   local rows mit=frage
@@ -615,8 +627,12 @@ zeile() { # 2 arbeiten · 1 wartet · 1 fragt (red with --tmux when someone asks
 
 # ── 6 HEAD and follow-ups ──
 ablegen() { # move a claim to alt/ (never deleted); explicit suffixes, so "my" never takes "my.proj"
-  local f=$1 x
+  local f=$1 x alt
   mkdir -p "$sitz/alt"
+  alt=$sitz/alt/${f##*/}
+  for x in json auftrag post; do # an older one with this name keeps its files under its time
+    [[ ! -e $alt.$x ]] || mv -f -- "$alt.$x" "$alt.$(stat -c %Y -- "$alt.$x").$x"
+  done
   for x in json auftrag post; do
     [[ -e $f.$x ]] && mv -f -- "$f.$x" "$sitz/alt/"
   done
@@ -745,6 +761,97 @@ schliessen() { # schliessen TARGET: the owner closes this tmux session. Whoever 
   done < <(tmux list-clients -t "$1" -F '#{client_name}' 2>/dev/null)
   tmux kill-session -t "$1" 2>/dev/null || true
 }
+# ── closing by itself (the owner, 2026-12-25): fertig and zu after 15 min, wartet, fragt and arbeitet never ──
+auto_frist() { # seconds until then: ~/.config/arbeit/auto-zu holds minutes, or "aus" (exit 1)
+  local m=""
+  read -r m 2>/dev/null <"$HOME/.config/arbeit/auto-zu" || true
+  [[ $m != aus ]] || return 1
+  [[ $m =~ ^[1-9][0-9]{0,4}$ ]] || m=15
+  printf '%s' "$((m * 60))"
+}
+bleibt() { # CLAIM → in a word why it does not close by itself; exit 1 = nothing keeps it. Only claims get here: a terminal never closes
+  local f=$1 n z zs sid art halten frage pane id status pid cid="" p k
+  IFS=$'\x1f' read -r n z zs sid art halten frage pane < <(jq -r '[.name, .zustand, .zustand_seit, .sid, .art, .halten, (.dialog != null), .pane] | map(. // "" | tostring) | join("\u001f")' "$f.json" 2>/dev/null) || true
+  [[ $art != head ]] || { echo HEAD; return 0; }
+  [[ $z =~ ^(fertig|zu)$ && $(stand "$f") == "$z" ]] || { echo "nicht fertig"; return 0; } # also when Claude died without a word: nobody knows when
+  [[ $halten != true ]] || { echo "von dir"; return 0; }
+  [[ $(eintrag_von_pane "$pane") == "$f" ]] || { echo Fenster; return 0; }
+  id=$(pane_info "$pane" '#{session_id}')
+  [[ $id == \$* ]] || { echo Fenster; return 0; } # a pane that has just ended: -t "" would ask about another session
+  [[ -z $(tmux list-clients -t "$id" -F x 2>/dev/null) ]] || { echo Schirm; return 0; }
+  if [[ $frage == true ]] || ungelesen "$f"; then
+    [[ $frage == true ]] && echo Frage || echo Post
+    return 0
+  fi
+  while IFS=$'\t' read -r pid k _ status _; do
+    [[ -n $sid && $k == "$sid" ]] || continue
+    cid=$pid
+    case $status in idle) ;; shell) echo Befehl; return 0 ;; *) echo arbeitet; return 0 ;; esac # shell: a command of it runs in the background
+  done < <(live_sessions)
+  # in every part only its shell and this Claude
+  while read -r p; do
+    [[ $p == "$cid" || $(cat "/proc/$p/comm" 2>/dev/null) =~ ^(zsh|bash|sh|dash|fish|arbeit)$ ]] || { echo Programm; return 0; }
+    k=$(cat "/proc/$p/task/$p/children" 2>/dev/null) || k=""
+    [[ $p == "$cid" || -z ${k//[[:space:]]/} || ${k//[[:space:]]/} == "$cid" ]] || { echo Programm; return 0; }
+  done < <(tmux list-panes -s -t "$id" -F '#{pane_pid}' 2>/dev/null)
+  return 1
+}
+schliesst() { # rows of roh on stdin → Z<US>name<US>what the list says about closing, for those that are fertig or zu
+  local r n z zs s grund
+  s=$(auto_frist) || return 0
+  while IFS=$'\x1f' read -r r n z _ zs _; do
+    [[ $r != 6 && $z =~ ^(fertig|zu)$ ]] || continue
+    if grund=$(bleibt "$(datei "$n")"); then
+      if [[ $grund =~ ^(nicht fertig|Fenster)$ ]]; then grund="bleibt offen"; else grund="bleibt offen: $grund"; fi
+    else
+      z=$((s - $(now) + zs))
+      if ((z > 0)); then grund="schließt in $(((z + 59) / 60)) min"; else grund="schließt gleich"; fi
+    fi
+    printf 'Z\x1f%s\x1f%s\n' "$n" "$grund"
+  done
+}
+auto_zu() { # auto_zu [--probe]
+  local s c f n t id pane zs grund
+  if unter_claude; then
+    protokoll "ABGELEHNT _auto_zu"
+    die "das tut nur der Zeitgeber"
+  fi
+  s=$(auto_frist) || return 0
+  ! fremder_server || return 0
+  zeilen >/dev/null # a claim follows a name changed in tmux
+  exec 9>"$state/lock"
+  flock -w 5 9 || return 0 # the next time does it
+  for c in "$sitz"/*.json; do
+    f=${c%.json}
+    if [[ ! -f $c ]] || woanders "$f"; then continue; fi
+    n=$(feld "$f" name) && zs=$(feld "$f" zustand_seit) && [[ $zs =~ ^[0-9]+$ ]] || continue # a broken file costs only itself
+    grund=""
+    if ! grund=$(bleibt "$f"); then
+      if (($(now) - zs < s)); then grund="noch nicht so weit"; fi
+    fi
+    if [[ ${1:-} == --probe ]]; then printf '%s\t%s\n' "$n" "${grund:-schließt}"; fi
+    [[ -z $grund && ${1:-} != --probe ]] || continue
+    pane=$(feld "$f" pane) t=$(feld "$f" zustand)
+    id=$(pane_info "$pane" '#{session_id}')
+    [[ $id == \$* ]] || continue # ended meanwhile: -t "" would close another session
+    tmux kill-session -t "$id" 2>/dev/null || true
+    ! tmux has-session -t "$id" 2>/dev/null || continue
+    printf '%s\t%s\t%s\t%s\tweg\tzu-auto\n' "$(now)" "$n" "$(feld "$f" sid)" "$t" >>"$state/verlauf.tsv"
+    printf '%s\tvon selbst\tauto-zu %s\n' "$(date '+%F %T')" "$n" >>"$state/protokoll"
+    ablegen "$f"
+  done
+}
+halten() { # halten NAME: on, and off again
+  local f
+  ! unter_claude || die "das sagt nur vino selbst"
+  f=$(datei "$1")
+  [[ -f $f.json ]] || die "keine Sitzung »$1« (arbeit liste)"
+  (
+    flock -w 5 9 || die "Sperre seit 5 s belegt – nochmal versuchen"
+    aendern "$f" '.halten = (.halten != true)'
+  ) 9>"$state/lock"
+  if [[ $(feld "$f" halten) == true ]]; then echo "$1 bleibt offen, bis du sie schließt."; else echo "$1 schließt wieder von selbst."; fi
+}
 zu_hier() { # the session this popup belongs to; one that arbeit did not start has no claim, only the question
   local id f=""
   [[ ${TMUX:-} =~ ,([0-9]+)$ ]] || die "_zu geht nur in tmux"
@@ -768,6 +875,7 @@ ohne_eintrag_zu() { # ohne_eintrag_zu TMUX-ID
     protokoll "ABGELEHNT zu $n"
     die "schließen bestätigt vino selbst"
   fi
+  ! verborgen "$id" || n=•••
   frage="Sitzung $n schließen?"
   while IFS=$'\t' read -r pid _ _ st _; do
     [[ $st != busy || $(tmux_of_pid "$pid" '#{session_id}') != "$id" ]] || frage="$n arbeitet gerade. Trotzdem schließen?"
@@ -776,7 +884,7 @@ ohne_eintrag_zu() { # ohne_eintrag_zu TMUX-ID
   schliessen "$id"
 }
 zumachen() { # zumachen NAME [--ja]
-  local name=$1 f z id p start ans=n frage="Sitzung $1 schließen?"
+  local name=$1 wie=$1 f z id p start ans=n frage
   f=$(datei "$name")
   if [[ -f $f.json ]] && woanders "$f" && beendet "$f"; then ablegen "$f"; fi
   [[ -f $f.json ]] || die "keine Sitzung »$name« (arbeit liste)"
@@ -787,12 +895,14 @@ zumachen() { # zumachen NAME [--ja]
     protokoll "ABGELEHNT zu $name"
     die "schließen bestätigt vino selbst (zeig \"arbeit zu $name\"), oder HEAD hat seine Vollmacht: arbeit zu $name --ja"
   fi
+  unter_claude || wie=$(nenn "$name")
+  frage="Sitzung $wie schließen?"
   z=$(stand "$f")
   # while the question is open the session may get another name: its id stays, and so do pane and start of the claim
   id=$(pane_info "=$(tname "$name"):" '#{session_id}') || id=""
   p=$(feld "$f" pane) start=$(feld "$f" start)
   if [[ $z == arbeitet && ${2:-} != --ja ]]; then
-    frage="$name arbeitet gerade. Trotzdem schließen?"
+    frage="$wie arbeitet gerade. Trotzdem schließen?"
   elif [[ $z == arbeitet ]]; then
     echo "$name arbeitet noch. Erst fertig werden lassen."
     exit 1
@@ -813,11 +923,11 @@ zumachen() { # zumachen NAME [--ja]
   else
     schliessen "${id:-=$(tname "$name")}"
   fi
-  [[ -z $id ]] || ! tmux has-session -t "$id" 2>/dev/null || die "$name ließ sich nicht schließen"
+  [[ -z $id ]] || ! tmux has-session -t "$id" 2>/dev/null || die "$wie ließ sich nicht schließen"
   # no hit: a listing was faster and has put it away
   f=$(jq -r --arg p "$p" --arg s "$start" 'select(.pane == $p and (.start | tostring) == $s) | input_filename' "$sitz"/*.json 2>/dev/null | head -n1) || true
   [[ -z $f ]] || ablegen "${f%.json}"
-  echo "Geschlossen: $name"
+  echo "Geschlossen: $wie"
 }
 neu() {
   local n=$1
@@ -1443,6 +1553,7 @@ haken() { # hook JSON on stdin; prints at most the JSON that gives Claude its ti
   flock -w 3 9 || return 0 # the next prompt does it
   s=$(pane_info "$p" '#{session_name}')
   f=$(eintrag_von_pane "$p") || f=""
+  [[ ! -f $f.post || $ev == Stop ]] || aendern "$f" --argjson t "$(now)" '.gesehen = $t' # memory-chat.sh shows the mail at the two other events
   if [[ -n $f && $(feld "$f" art) == head ]]; then return 0; fi
   g=$(ort "$cwd") || kennt=0
   IFS=$'\x1f' read -r projekt ordner w <<<"$g"
@@ -1532,110 +1643,308 @@ ansi() { # ansi OPTION DEFAULT: the colour in this tmux option (tmux.conf) as th
   done
   printf '%s' "$2"
 }
-# auswahl [COLUMNS]: what the picker shows. First its header with the counts, then per session ID<TAB>row<TAB>keys<TAB>the most useful
-# line in full (for the preview of a narrow terminal). ID = name, or the sid of one without a claim. The keys are for `printf %b`.
+aenderungen() { # O<US>name<US>folder of each claim, G<US>folder<US>number of its changed files. A look into every repository costs something: only every 10 s
+  local n d x y
+  local -A da=()
+  if [[ -f ${LISTE:-}.dateien ]] && (($(now) - $(stat -c %Y -- "$LISTE.dateien") < 10)); then
+    cat -- "$LISTE.dateien"
+    return
+  fi
+  {
+    while IFS=$'\x1f' read -r n d; do
+      [[ -n $d ]] || continue
+      printf 'O\x1f%s\x1f%s\n' "$n" "$d"
+      [[ -z ${da[$d]:-} ]] || continue
+      da[$d]=1
+      { # without the lock of git, it belongs to the Claude there
+        if x=$(timeout 1 git --no-optional-locks -C "$d" status --porcelain 2>/dev/null); then
+          y=${x//[!$'\n']/}
+          printf 'G\x1f%s\x1f%s\n' "$d" "$((${#y} + (${#x} > 0)))"
+        fi
+      } &
+    done < <(jedes '"\(.name)\u001f\(.ordner // "")"' "$sitz"/*.json)
+    wait
+  } | if [[ -f ${LISTE:-} ]]; then tee "$LISTE.dateien.$$"; else cat; fi
+  [[ ! -f ${LISTE:-}.dateien.$$ ]] || mv -- "$LISTE.dateien.$$" "$LISTE.dateien"
+}
+# ── what a shared screen must not show ──
+stream_an() { [[ -e ${XDG_RUNTIME_DIR:-/run/user/$UID}/bar-stream-manual || -e ${XDG_RUNTIME_DIR:-/run/user/$UID}/bar-stream-auto ]]; }
+nur_geheime() { # KEY<US>FOLDER on stdin → the keys whose folder is ~/pentest, ~/src/sec or below, by its name or behind a symlink; no folder counts as one
+  local k=() o=() echt=() w=("$HOME/pentest" "$HOME/src/sec" "$src/sec") a b i x
+  while IFS=$'\x1f' read -r a b; do k+=("$a") o+=("${b:-$HOME/pentest}"); done
+  ((${#k[@]})) || return 0
+  mapfile -d '' echt < <(realpath -mz -- "${w[@]}" "${o[@]}" 2>/dev/null)
+  if ((${#echt[@]} != ${#w[@]} + ${#o[@]})); then # not one answer for each: better too much hidden
+    printf '%s\n' "${k[@]}"
+    return
+  fi
+  for i in "${!k[@]}"; do
+    for x in "${w[@]}" "${echt[@]:0:${#w[@]}}"; do
+      [[ ${o[i]}/ != "$x"/* && ${echt[i + ${#w[@]}]}/ != "$x"/* ]] || { printf '%s\n' "${k[i]}"; break; }
+    done
+  done
+}
+geheime() { # T<tmux session>, C<claim>, S<sid> of everything in such a folder: where it started, where any part of it is, where its Claude is
+  {
+    tmux list-panes -a -F 'T#{session_name}	#{pane_current_path}' 2>/dev/null | tr '\t' '\037' || true
+    {
+      tmux list-sessions -F 'T#{session_name}	#{session_path}' 2>/dev/null | tr '\t' '\037' || true
+      jedes '"C\(.name)\u001f\(.ordner // "")"' "$sitz"/*.json
+    } | awk -F'\037' '$2 != ""'
+    live_sessions | awk -F'\t' '{print "S" $2 "\037" $3}'
+  } | nur_geheime
+}
+geheimer_ordner() { stream_an && [[ -n $(printf 'x\x1f%s\n' "$1" | nur_geheime) ]]; }
+tmux_ziel() { # ID of a row → its tmux session as a target; empty: it has none
+  local t
+  if [[ $1 =~ ^\$[0-9]+$ ]]; then printf '%s:' "$1"; elif [[ -f $(datei "$1").json ]]; then printf '=%s:' "$(tname "$1")"; elif t=$(wilde "$1"); then
+    IFS=$'\x1f' read -r _ _ t _ <<<"$t"
+    [[ -z $t ]] || printf '=%s:' "$t"
+  fi
+}
+verborgen() { # verborgen ID: this row is one of those, and the screen is shared
+  local alle f z t=""
+  stream_an || return 1
+  alle=$(geheime)
+  [[ -n $alle ]] || return 1
+  f=$(datei "$1") z=$(tmux_ziel "$1")
+  [[ -z $z ]] || t=$(pane_info "$z" '#{session_name}')
+  { printf 'S%s\n' "$1"; [[ -z $t ]] || printf 'T%s\n' "$t"; [[ ! -f $f.json ]] || printf 'C%s\nS%s\n' "$1" "$(feld "$f" sid)"; } | grep -xF -- "$alle" >/dev/null
+}
+nenn() { # nenn ID: how the screen may name it
+  local t f
+  if verborgen "$1"; then printf '•••'; elif [[ $1 =~ ^\$[0-9]+$ ]]; then pane_info "$1:" '#{session_name}'; elif [[ ! -f $(datei "$1").json ]] && t=$(wilde "$1"); then
+    IFS=$'\x1f' read -r _ f t _ <<<"$t"
+    printf '%s' "${t:-${f##*/}}"
+  else printf '%s' "$1"; fi
+}
+luecke() { # what is missing in the claims just read, empty when nothing: jq does not work, or a file is broken
+  local f=("$sitz"/*.json) n
+  [[ -e ${f[0]} ]] || return 0
+  n=$(jedes 'select(.name and .zustand) | 1' "${f[@]}" | wc -l)
+  ((n >= ${#f[@]})) || printf '%s von %s Einträgen nicht lesbar' "$((${#f[@]} - n))" "${#f[@]}"
+}
+menue=${ARBEIT_MENUE:-sitzungen} # which of the two menus the rows, keys and previews are for: sitzungen (Alt+S) or claude (Alt+A)
+grund() { # grund OPTION DEFAULT: as ansi, for the background
+  local f
+  f=$(ansi "$1" "$2")
+  if [[ $f == 38* ]]; then printf '48%s' "${f#38}"; else printf '4%s' "${f#[34]}"; fi
+}
+# auswahl [COLUMNS]: what the picker shows. First the names of the menus and the counts, then per row ID<TAB>row<TAB>keys<TAB>what the
+# preview needs from it<TAB>* = the session of this window, ? = it asks: where the cursor starts. The keys are for `printf %b`. Alt+S: every tmux session, also one without Claude; what is only in tmux is a terminal. Alt+A:
+# every Claude, also one that arbeit did not start.
 # Signs and colours are those of the bar (leiste/logik.js): ? asks and ▲ waits in the colour of attention, ● works in green, ○ rests;
 # project and time are quiet. HEAD first, below each session the ones it started, then the owner's own, the ones without a claim last.
 auswahl() {
-  local rows schritt n r
-  exec {schritt}< <(schritte 1 | jq -r 'to_entries[] | "S\u001f\(.key)\u001f\(.value | gsub("[\u0000-\u001f\u007f]+"; " "))"') # beside roh: it takes a while
+  local rows schritt n r fehlt="" hier="" tafel="" stream="" b=${FZF_COLUMNS:-${1:-100}}
+  exec {schritt}< <([[ $menue != claude ]] || schritte 1 | jq -r 'to_entries[] | "S\u001f\(.key)\u001f\(.value | gsub("[\u0000-\u001f\u007f]+"; " "))"') # beside roh: it takes a while
   if unter_claude; then # what the others ask and report is for vino, as in zeilen_json
     rows=$(roh | awk 'BEGIN {FS = OFS = "\037"} {$9 = ""; print}')
   else
-    rows=$(roh bild)
+    rows=$(roh bild) || fehlt="arbeit bricht ab"
   fi
+  fehlt=$(luecke)$fehlt
+  if [[ ${TMUX:-} =~ ,([0-9]+)$ ]] && ! fremder_server; then hier=$(pane_info "\$${BASH_REMATCH[1]}:" '#{session_name}'); fi
+  [[ ! -x $HOME/.local/bin/tafel ]] || tafel=1
+  ! stream_an || stream=1
   {
     beiwerk <<<"$rows"
     cat <&"$schritt"
+    if [[ $menue != claude ]]; then
+      tmux list-panes -a -F 'P	#{session_id}	#{session_name}	#{session_windows}	#{session_activity}	#{window_activity}	#{&&:#{window_active},#{pane_active}}	#{pane_current_command}	#{pane_current_path}' 2>/dev/null |
+        tr '\t' '\037' || true
+      ((b < 70)) || schliesst <<<"$rows"
+    elif ((b >= 110)); then
+      aenderungen
+    fi
+    [[ -z $stream ]] || geheime | sed 's/^/H\x1f/'
     if [[ -s $state/vollmacht ]]; then
       while IFS=$'\x1f' read -r r n _; do
         [[ -z $n || $r == 6 ]] || ! r=$(rest "$(datei "$n")") || printf 'V\x1f%s\x1f%s\n' "$n" "$(frist "$r")"
       done <<<"$rows"
     fi
     printf '%s\n' "$rows"
-  } | awk -F'\037' -v b="${FZF_COLUMNS:-${1:-100}}" -v jetzt="$(now)" -v grenze="${ARBEIT_STILL:-600}" -v heim="$HOME" \
-    -v achtung="$(ansi @achtung 33)" -v gut="$(ansi @gut 32)" -v leise="$(ansi @leise 2)" '
-    function in_farbe(f, s) {return s == "" ? "" : "\033[" f "m" s "\033[0m"}
-    function kurz(s, n) {return length(s) > n ? substr(s, 1, n - 1) "…" : s}
-    function dauer(t,   s) {s = jetzt - t; return s < 60 ? "jetzt" : s < 3600 ? int(s / 60) " min" : s < 86400 ? int(s / 3600) " h" : int(s / 86400) " T"}
-    # the keys, wrapped between two of them; "Enter hin" → the key bold. In a narrow terminal always three lines, or the list would jump
-    function tasten(s,   t, i, m, z, l, a, k) {
+  } | awk -F'\037' -v b="$b" -v menue="$menue" -v jetzt="$(now)" -v grenze="${ARBEIT_STILL:-600}" -v heim="$HOME" \
+    -v achtung="$(ansi @achtung 33)" -v gut="$(ansi @gut 32)" -v leise="$(ansi @leise 2)" -v fehler="$(ansi @fehler 31)" \
+    -v blau="$(ansi @blau "$(ansi @teilen 36)")" -v akzent="$(ansi @akzent 35)" -v fehlt="$fehlt" -v hier="$hier" -v tafel="$tafel" -v stream="$stream" \
+    -v flaeche="$(ansi @flaeche 30)" -v block="$(grund @flaeche 40)" -v warnblock="$(grund @achtung 43)" '
+    function in_farbe(f, s) {return s == "" || f == "" ? s : "\033[" f "m" s "\033[0m"}
+    function kurz(s, n) {return length(s) <= n ? s : n < 1 ? "" : substr(s, 1, n - 1) "…"}
+    function leer(n) {return n > 0 ? sprintf("%" n "s", "") : ""}
+    function spalte(f, s, n) {s = kurz(s, n - 1); return in_farbe(f, s) leer(n - length(s))} # a column of n with one blank behind it
+    function namen(n, tiefe,   t, p) { # the name with its project in the quiet colour
+      tiefe = tiefe > 4 ? 4 : tiefe
+      t = leer(2 * tiefe) kurz(n, nb - 2 * tiefe); p = index(t, "/")
+      return in_farbe(leise, substr(t, 1, p)) substr(t, p + 1) leer(nb + 1 - length(t))
+    }
+    function zeichen(w) {return w == "arbeitet" ? "●" : w == "fragt" ? "?" : w == "wartet" ? "▲" : "○"}
+    function ton(w) {return w == "arbeitet" ? gut : w ~ /^(fragt|wartet)$/ ? achtung : leise}
+    function fett(s,   t, i, m, k, z) { # "l lesen · s schreiben" with the keys bold, for printf %b
       m = split(s, t, " · ")
-      for (i = 1; i <= m; i++) {
-        if (l > 0 && l + 3 + length(t[i]) > b - 4) {z = z "\\n"; a++; l = 0}
-        if (l > 0) {z = z " · "; l += 3}
-        k = index(t[i], " ")
-        z = z "\\033[1m" substr(t[i], 1, k - 1) "\\033[0m" substr(t[i], k)
-        l += length(t[i])
-      }
-      zeilen = a + 1; breite = l
+      for (i = 1; i <= m; i++) {k = index(t[i], " "); z = z (i > 1 ? " · " : "") "\\033[1m" substr(t[i], 1, k - 1) "\\033[0m" substr(t[i], k)}
       return z
     }
-    function fuss(hier, allg,   z, y, n, m) {
-      z = tasten(hier); n = zeilen; m = breite
-      y = tasten(allg)
-      if (n == 1 && zeilen == 1 && m + breite + 9 < b) return z "    │    " y
-      return z (n == 1 && b < 70 ? "\\n" : "") "\\n" y
+    function ruht(i) {return z[i] == "arbeitet" && (sid[i] in schrieb) && jetzt - schrieb[sid[i]] > grenze}
+    function teil(f, s) {s = kurz(s, rest); rest -= length(s); return in_farbe(f, s)} # the next piece of the last column
+    function reiter(   t, m, i, k, z, l, offen, rechts) { # the first line, the same in all five menus
+      offen = menue == "claude" ? "A" : "S"
+      m = split("S Sitzungen|A Claude" (tafel ? "|G Git|E Einsatz|R Rechner" : ""), t, "|")
+      for (i = 1; i <= m; i++) {
+        k = substr(t[i], 1, 1)
+        if (k == offen) {z = z in_farbe(akzent ";1;" block, " " t[i] " "); l += length(t[i]) + 2}
+        else if (b < 70) {z = z " " in_farbe(akzent ";1", k) " "; l += 3}
+        else {z = z " " in_farbe(akzent ";1", k) in_farbe(leise, substr(t[i], 2)) " "; l += length(t[i]) + 2}
+      }
+      rechts = stream ? " STREAM " : b < 70 ? "" : "Alt+Buchstabe wechselt das Menü"
+      if (rechts == "" || l + 1 + length(rechts) > b - 1) return z
+      return z leer(b - 1 - l - length(rechts)) in_farbe(stream ? flaeche ";1;" warnblock : leise, rechts)
     }
-    function zeig(i, tiefe,   n, t, p, f, s, w, l, k, info, tun, frei, j) {
+    function geheim(i) {return ("T" ziel[i]) in verdeckt || ("S" sid[i]) in verdeckt || (!wild[i] && ("C" name[i]) in verdeckt)}
+    function verdeckter_name(tiefe) {tiefe = tiefe > 4 ? 4 : tiefe; return leer(2 * tiefe) spalte(leise, "•••", nb + 1 - 2 * tiefe)}
+    function heim_kurz(s) {return index(s "/", heim "/") == 1 ? "~" substr(s, length(heim) + 1) : s}
+    function hinten(s, n) {return length(s) <= n ? s : "…" substr(s, length(s) - n + 2)} # of a folder the end says more
+    # one row of Alt+S. k: number of its tmux session, 0 when tmux did not name it; hf, hinweis: colour and text on the right; zu: hidden
+    function zeile_tmux(id, n, tiefe, zf, zust, zeit, k, prog, hf, hinweis, zu, info,   o, f) {
+      o = zu ? "•••" : k ? heim_kurz(spfad[k]) : ""
+      if (k && sname[k] == hier) {hf = akzent ";1"; hinweis = "◂ du bist hier"}
+      printf "%s\t%s%s", id, zu ? verdeckter_name(tiefe) : namen(n, tiefe), spalte(zf, zust, b < 70 ? 11 : 12)
+      if (b < 70) printf "%s", in_farbe(leise, zeit)
+      else {
+        printf "%s", spalte(leise, zeit, 13)
+        if (b >= 110) printf "%s%s%s%s", spalte(leise, k ? sfen[k] " F" : "", 4), spalte("", zu ? "•••" : prog, 11), spalte(leise, hinten(o, b - 95), b - 94), in_farbe(hf, kurz(hinweis, 22))
+        else {rest = b - 1 - nb - 1 - 25; printf "%s", hinweis != "" ? teil(hf, hinweis) : in_farbe(leise, hinten(o, rest))}
+      }
+      f = fett("Enter hin · " (n == "HEAD" ? "" : "r umbenennen · ") "x schließen") "\\n"
+      f = f (b < 85 ? fett("n neu mit Claude · t neues Terminal") "\\n" fett("m Menü · / suchen · Esc zu") : fett("n neu mit Claude · t neues Terminal · m Menü in Worten · / suchen · Esc zu"))
+      printf "\t%s\t%s\t%s\n", f, info, k && sname[k] == hier ? "*" : ""
+    }
+    function zeile_sitzung(i, tiefe,   w, l, k, r, h, hf, p) {
+      w = z[i]; r = ruht(i); k = ziel[i] in snr ? snr[ziel[i]] : 0; hf = leise
+      l = r ? dauer(schrieb[sid[i]]) : seit[i] == "" ? "" : dauer(seit[i])
+      if (r) {hf = achtung; h = "tut seit " l " nichts"}
+      else if (w == "wartet" && name[i] != "HEAD") h = "bleibt offen"
+      else if (!wild[i] && (name[i] in schluss)) h = schluss[name[i]]
+      # a session of arbeit shows the shell around Claude as its program
+      p = k ? sprog[k] : ""; if (w != "zu" && p ~ /^(bash|arbeit)$/) p = "claude"
+      zeile_tmux(wild[i] ? sid[i] : name[i], name[i], tiefe, ton(w), zeichen(w) " " w, (r ? "still " : "") l, k, p, hf, h, geheim(i),
+        "Claude " w (l == "" ? "" : r ? ", still " l : l == "jetzt" ? " seit eben" : " seit " l))
+    }
+    function zeile_terminal(k,   l, h, still) {
+      still = jetzt - sakt[k] > grenze; l = dauer(sakt[k])
+      h = sname[k] == "sicht" ? "Fenster „Claude zeigt“" : still && sprog[k] ~ /^-?(zsh|bash|sh|fish)$/ ? l " nichts getippt" : ""
+      zeile_tmux(snr_id[k], sname[k], 0, blau, "▪ Terminal", still ? "still " l : "läuft", k, sprog[k], leise, h, ("T" sname[k]) in verdeckt, "Terminal")
+    }
+    function zeile_claude(i, tiefe,   n, w, r, l, p, f, v, k, a, c, info, fuss) {
+      n = name[i]; w = z[i]; r = ruht(i); rest = b - 1
+      l = r ? (b < 70 ? "" : "still ") dauer(schrieb[sid[i]]) : seit[i] == "" ? "" : dauer(seit[i])
+      printf "%s\t%s%s", wild[i] ? sid[i] : n, geheim(i) ? verdeckter_name(tiefe) : namen(n, tiefe), b < 70 && r ? spalte(achtung, "● still", 11) : spalte(ton(w), zeichen(w) " " w, b < 70 ? 11 : 12)
+      rest -= nb + 1 + (b < 70 ? 11 : 12)
+      if (b >= 70) {printf "%s", spalte(leise, l, 13); rest -= 13}
+      if (sid[i] != "" && voll[sid[i]] != "") {
+        p = voll[sid[i]]; f = p >= 80 ? fehler : p >= 60 ? achtung : gut
+        v = sprintf("%2d %%", p)
+        if (b >= 110) {k = int(p / 10 + 0.5); v = v " " substr(voller, 1, k); printf "%s%s%s", in_farbe(f, v), in_farbe(leise ";2", substr(voller, k + 1)), leer(16 - length(sprintf("%2d %%", p)) - 10)} else printf "%s", spalte(f, v, 6)
+      } else printf "%s", spalte(leise, "–", b >= 110 ? 17 : 6)
+      rest -= b >= 110 ? 17 : 6
+      if (b < 70) printf "%s", in_farbe(leise, l)
+      if (b >= 110) {
+        v = sid[i] == "" ? "" : modell[sid[i]]
+        if (length(v) > 9) sub(/ .*/, "", v)
+        printf "%s", spalte(leise, v, 10)
+        v = !wild[i] && (n in ordner) && (ordner[n] in dateien) ? dateien[ordner[n]] : ""
+        printf "%s", spalte(v > 0 ? achtung : leise, v == "" ? "" : "±" v, 6)
+        rest -= 16
+      }
+      # the last column in pieces: a (colour c) and info
+      a = ""; c = leise; f = ""
+      if (wild[i]) {f = leise; info = (ziel[i] != "" ? "von Hand gestartet" : "läuft in einem anderen Fenster") " · " auf[i]}
+      else if (w == "fragt") {f = achtung; info = frage[i] != "" ? "? " frage[i] : "braucht ein Ja von dir"}
+      else if (w == "fertig" && erg[i] != "") {a = "✓"; c = gut; info = erg[i]}
+      else if (w == "zu") {f = leise; info = "Claude ist beendet"}
+      else if (w == "arbeitet" && (sid[i] in schritt)) {a = "Schritt:"; info = schritt[sid[i]]}
+      else if (w == "wartet" && auf[i] == "") {f = leise; info = "wartet auf dich"}
+      else info = auf[i]
+      v = (post[i] ? "✉ " : "") (!wild[i] && (n in macht) ? "[Vollmacht " macht[n] "] " : "")
+      if (geheim(i)) {v = a = ""; f = leise; info = "•••"}
+      if (b >= 70) printf "%s%s%s", teil(leise, v), a == "" ? "" : teil(c, a) teil("", " "), teil(f, info)
+      if (b < 95) fuss = (w == "fragt" && !wild[i] ? "Enter hin und antworten" : "Enter hin") " · l lesen\\n" \
+        (wild[i] || w ~ /^(fertig|zu)$/ ? "" : "s schreiben · ") (!wild[i] && w ~ /^(fragt|arbeitet)$/ ? "a anhalten · " : "") "d Änderungen\\ne einreihen · m Menü · / suchen · Esc zu"
+      else fuss = (w == "fragt" && !wild[i] ? "Enter hin und antworten" : "Enter hin") " · l Gespräch lesen" \
+        (wild[i] || w ~ /^(fertig|zu)$/ ? "" : " · s schreiben") (!wild[i] && w ~ /^(fragt|arbeitet)$/ ? " · a anhalten" : "") " · d Änderungen ansehen\\n" \
+        "e einreihen · m Menü in Worten · h Hilfe · / suchen · Esc zu"
+      n = split(fuss, stueck, "\\\\n"); fuss = ""
+      for (k = 1; k <= n; k++) fuss = fuss (k > 1 ? "\\n" : "") fett(stueck[k])
+      if (b >= 95) fuss = fuss "     Schließen und neu: Alt+S"
+      printf "\t%s\t%s\t%s\n", fuss, (b < 70 ? v : "") (a == "" ? "" : a " ") info, hier != "" && ziel[i] == hier ? "*" : w == "fragt" ? "?" : ""
+    }
+    function dauer(t,   s) {s = jetzt - t; return s < 60 ? "jetzt" : s < 3600 ? int(s / 60) " min" : s < 86400 ? int(s / 3600) " h" : int(s / 86400) " T"}
+    function zeig(i, tiefe,   j) {
       if (i in fertig) return
       fertig[i] = 1
-      n = name[i]; w = z[i]
-      t = sprintf("%" 2 * tiefe "s", "") kurz(n, nb - 2 * tiefe)
-      p = index(t, "/")
-      f = leise; s = "○"
-      if (w == "arbeitet") {f = gut; s = "●"}
-      else if (w == "fragt") {f = achtung; s = "?"}
-      else if (w == "wartet" && n != "HEAD") {f = achtung; s = "▲"}
-      l = seit[i] == "" ? "" : dauer(seit[i])
-      if (w == "arbeitet" && (sid[i] in schrieb) && jetzt - schrieb[sid[i]] > grenze) l = "still " dauer(schrieb[sid[i]])
-      k = (sid[i] in voll) ? voll[sid[i]] " %" (b < 110 ? "" : " voll") : "–"
-      info = w == "fragt" ? (frage[i] != "" ? "? " frage[i] : "braucht ein Ja von dir") : w == "fertig" && erg[i] != "" ? "✓ " erg[i] : \
-        w == "zu" ? "Claude ist beendet" : w == "arbeitet" && (sid[i] in schritt) ? "Schritt: " schritt[sid[i]] : w == "wartet" && auf[i] == "" ? "wartet auf dich" : auf[i]
-      if (wild[i]) info = (ziel[i] != "" ? "von Hand gestartet" : "läuft in einem anderen Fenster") " · " auf[i]
-      if (n in macht && !wild[i]) info = "[Vollmacht " macht[n] "] " info
-      if (wild[i]) tun = "Enter hin · e einreihen · l lesen" (ziel[i] != "" ? " · x schließen" : "")
-      else if (w == "fragt") tun = "Enter hin und antworten · l lesen · x schließen"
-      else if (w == "wartet") tun = "Enter hin · s schreiben · l lesen · x schließen"
-      else if (w == "arbeitet") tun = "Enter hin · a anhalten · s schreiben · l lesen · x schließen"
-      else tun = "Enter hin · l lesen · x schließen"
-      frei = b - 3 - nb - (b < 110 ? 33 : 38)
-      printf "%s\t%s%s%" (nb > length(t) ? nb - length(t) : 0) "s %s %s", wild[i] ? sid[i] : n, in_farbe(leise, substr(t, 1, p)), substr(t, p + 1), "",
-        in_farbe(f, s " " sprintf("%-" (b < 70 ? 8 : 10) "s", w (post[i] ? " ✉" : ""))), in_farbe(leise, sprintf(b < 70 ? "%s" : "%-12s", l))
-      if (b >= 70) printf " %s %s", in_farbe(leise, sprintf("%" (b < 110 ? 5 : 10) "s", k)), kurz(info, frei)
-      printf "\t%s\t%s\n", fuss(tun, "m Menü · n neu · " (wild[i] || b < 70 ? "" : "e einreihen · ") "/ suchen · Esc zu"), info
-      for (j = 1; j <= anz; j++) if (!wild[j] && !wild[i] && von[j] == n) zeig(j, tiefe + 1)
+      if (menue == "claude") zeile_claude(i, tiefe); else zeile_sitzung(i, tiefe)
+      for (j = 1; j <= anz; j++) if (!wild[j] && !wild[i] && von[j] == name[i]) zeig(j, tiefe + 1)
     }
+    $1 == "P" {
+      if (!($2 in snr)) {snr[$2] = ++sanz; snr[$3] = sanz; snr_id[sanz] = $2; sname[sanz] = $3; sfen[sanz] = $4}
+      k = snr[$2]
+      for (j = 5; j <= 6; j++) if ($j > sakt[k]) sakt[k] = $j
+      if ($7 == 1) {sprog[k] = $8; sub(/^\./, "", sprog[k]); sub(/-wrapped$/, "", sprog[k]); spfad[k] = $9}
+      next
+    }
+    $1 == "Z" {schluss[$2] = $3; next}
+    $1 == "H" {verdeckt[$2]; next}
+    $1 == "O" {ordner[$2] = $3; next}
+    $1 == "G" {dateien[$2] = $3; next}
     $1 == "T" {schrieb[$2] = $3; next}
-    $1 == "K" {voll[$2] = $3; next}
+    $1 == "K" {if ($3 != "") voll[$2] = $3; modell[$2] = $4; next}
     $1 == "S" {schritt[$2] = $3; next}
     $1 == "V" {macht[$2] = $3; next}
     NF > 1 {
       i = ++anz; wild[i] = $1 == 6; name[i] = $2; z[i] = $3; post[i] = $4; seit[i] = $5; sid[i] = $6; frage[i] = $8; erg[i] = $9; von[i] = $10; ziel[i] = $11; auf[i] = $13
       gsub(/[\001-\037\177]+/, " ", auf[i])
+      if (wild[i] && menue != "claude" && (ziel[i] == "" || ziel[i] in belegt)) {anz--; next} # no tmux session, or its row is there
+      belegt[ziel[i]]
       if (wild[i]) {
         if (z[i] == "zu") z[i] = "wartet" # it is not, or it would not be here
-        if (ziel[i] !~ /^[0-9]*$/) name[i] = ziel[i]
-        if (index(auf[i] "/", heim "/") == 1) auf[i] = "~" substr(auf[i], length(heim) + 1)
+        if (menue != "claude") n[z[i]]++
+        if (ziel[i] != "" && (menue != "claude" || ziel[i] !~ /^[0-9]*$/)) name[i] = ziel[i]
+        auf[i] = heim_kurz(auf[i])
         ohne++
       } else {da[$2] = i; n[$3]++}
     }
     END {
-      nb = b < 70 ? 16 : b < 110 ? 24 : 32
+      nb = b < 70 ? 16 : b < 110 ? 24 : 30
+      voller = "━━━━━━━━━━"
       split("fragt fragen wartet warten arbeitet arbeiten fertig fertig zu zu", w, " ")
-      for (i = 1; i <= (b < 70 ? 5 : 9); i += 2) if (n[w[i]]) kopf = kopf (kopf == "" ? "" : " · ") n[w[i]] " " w[i + (n[w[i]] > 1)]
-      if (ohne) kopf = kopf (kopf == "" ? "" : " · ") ohne " von Hand gestartet"
-      printf "\t%s\t\t\n", kopf == "" ? "Noch keine Sitzung" : kopf
+      for (i = 1; i <= (b < 70 && menue != "claude" ? 3 : 9); i += 2) if (n[w[i]]) kopf = kopf (kopf == "" ? "" : " · ") n[w[i]] " " w[i + (n[w[i]] > 1)]
+      if (ohne && menue == "claude") kopf = kopf (kopf == "" ? "" : " · ") ohne " von Hand gestartet"
+      if (menue == "claude") {
+        kopf = kopf == "" ? "Kein Claude läuft. Alt+S, dann n öffnet eine Sitzung." : anz " Claude · " kopf
+        l = "Balken = wie voll das Gedächtnis des Gesprächs ist"
+        kopf = kurz(kopf, b - 1)
+        if (b >= 110 && anz && length(kopf) < 80) kopf = kopf leer(82 - length(kopf)) kurz(l, b - 1 - 82)
+      }
+      if (menue != "claude") {
+        for (k = 1; k <= sanz; k++) if (!(sname[k] in belegt)) frei[++terminals] = k
+        k = anz + terminals
+        if (terminals) kopf = kopf (kopf == "" ? "" : " · ") terminals " Terminal ohne Claude"
+        kopf = k ? k (k == 1 ? " Sitzung" : " Sitzungen") (kopf == "" ? "" : " · " kopf) : "Noch keine Sitzung. n öffnet eine."
+        kopf = fehlt == "" ? kurz(kopf, b - 1) : in_farbe(achtung, "Claude-Daten fehlen") " · " kurz(kopf, b - 23)
+      } else if (fehlt != "") kopf = in_farbe(fehler, kurz("Claude-Daten fehlen: " fehlt, b - 1))
+      printf "\t%s\t\t\t\n\t%s\t\t\t\n", reiter(), kopf
       if ("HEAD" in da) zeig(da["HEAD"], 0)
       for (i = 1; i <= anz; i++) if (!wild[i] && !(von[i] in da)) zeig(i, 0)
       for (i = 1; i <= anz; i++) if (!wild[i]) zeig(i, 0) # two that started each other
       for (i = 1; i <= anz; i++) zeig(i, 0)
+      for (i = 1; i <= terminals; i++) zeile_terminal(frei[i])
     }'
 }
 wahl() { # single letters act, "/" searches: the input line is only there while searching, so no letter gets lost in it
-  local pick breit=100 x f farben=() tasten=() liste
+  local pick breit=100 hoch=30 x f farben=() tasten=() liste griffe leer aus worte
+  menue=${1:-sitzungen}
+  export ARBEIT_MENUE=$menue
   unset ARBEIT_NAME # a popup has it from the session below, but here vino acts
-  read -r _ breit < <(stty size 2>/dev/null) || breit=100
+  read -r hoch breit < <(stty size 2>/dev/null) || hoch=30 breit=100
   # the accent of the tmux menu, only for the focus; the marked row keeps the colours of the states
   for x in fg+:akzent bg+:flaeche header:leise footer:leise pointer:akzent prompt:akzent hl:akzent hl+:akzent; do
     f=$(tmux show-options -gqv "@${x#*:}" 2>/dev/null) || f=""
@@ -1645,28 +1954,60 @@ wahl() { # single letters act, "/" searches: the input line is only there while 
   liste=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/arbeit-wahl.XXXXXX")
   # shellcheck disable=SC2064 # the name of now
   trap "rm -f -- '$liste' '$liste'.*" EXIT
-  for x in l s a x ctrl-x; do tasten+=(--bind "$x:execute($self _griff $x {1})+transform($self _nachladen $liste immer)"); done
+  if [[ $menue == claude ]]; then
+    griffe="l s a d h" leer='e einreihen · h Hilfe · Esc zu'
+    worte='Gespräch) echo "trigger(l)" ;; Änderungen) echo "trigger(d)" ;; Hilfe) echo "trigger(h)" ;; Schließen | neu: | Alt+S) echo "become(echo +s)" ;; und) ;;'
+    if ((breit < 70)); then x=3; elif ((hoch < 22)); then x=4; else x=7; fi
+    tasten+=(--preview "$self _vorschau_claude {1} {4}" --preview-window "down,$x,border-top,wrap,noinfo")
+  else
+    worte='schließen) echo "trigger(x)" ;; umbenennen) echo "trigger(r)" ;; neu | mit | Claude) echo "trigger(n)" ;; neues | Terminal) echo "trigger(t)" ;;'
+    if ((breit < 70)); then x=2; elif ((hoch < 22)); then x=4; else x=7; fi
+    tasten+=(--preview "$self _vorschau {1} {4}" --preview-window "down,$x,border-top,wrap,noinfo")
+    griffe="r x" leer='n neu mit Claude · t neues Terminal · Esc zu'
+    tasten+=(--bind "n:become(echo +n)" --bind "t:become(echo +t)" --bind "ctrl-x:execute($self _griff ctrl-x {1})+transform($self _nachladen $liste immer)")
+    # what has moved to Alt+A: the key says so below the list, a second time on the same row it goes there
+    for x in l s a e; do tasten+=(--bind "$x:transform:i=\$(printf %s \"\$FZF_CURRENT_ITEM\" | cut -f1); if [ \"\$(cat \"\$LISTE.a\" 2>/dev/null)\" = \"$x \$i\" ]; then echo 'become(echo +a)'; else echo \"$x \$i\" >\"\$LISTE.a\"; echo 'trigger(focus)'; fi"); done
+  fi
+  aus=${griffe// /,},e
+  [[ $menue == claude ]] || aus+=,n,t,l,s,a
+  for x in $griffe; do tasten+=(--bind "$x:execute($self _griff $x {1})+transform($self _nachladen $liste immer)"); done
   # without a row fzf leaves out a command that has {1} in it, and then e is needed most
   f="\"\$(printf %s \"\$FZF_CURRENT_ITEM\" | cut -f1)\""
-  tasten+=(--bind "e:execute($self _griff e $f)+transform($self _nachladen $liste immer)")
+  [[ $menue != claude ]] || tasten+=(--bind "e:execute($self _griff e $f)+transform($self _nachladen $liste immer)")
   tasten+=(--bind "m:execute($self _karte $f $liste)+transform($self _nach_karte $liste)" --bind "right-click:trigger(m)")
+  # Alt and a letter goes to another menu, also while he searches
+  if [[ $menue == claude ]]; then tasten+=(--bind "alt-s:become(echo +s)"); else tasten+=(--bind "alt-a:become(echo +a)"); fi
+  [[ ! -x $HOME/.local/bin/tafel ]] || for x in g e r; do tasten+=(--bind "alt-$x:become(echo +alt-$x)"); done
   auswahl "$breit" >"$liste"
+  # the cursor starts on the session of this window; in Alt+A, when that is none of these, on the first one that asks
+  awk -F'\t' '$5 == "*" {print $1; da = 1; exit} $5 == "?" && f == "" {f = $1} END {if (!da && f != "") print f}' "$liste" >"$liste.id"
   # shellcheck disable=SC2016 # expands in the shell of fzf
-  pick=$(LISTE=$liste fzf <"$liste" --ansi --pointer '▌' --gutter ' ' --with-shell 'sh -c' --no-input --prompt 'Suche> ' --info hidden \
-    --exact --no-sort --reverse --delimiter '\t' --with-nth 2 --header-lines 1 "${tasten[@]}" --bind change:first \
-    --bind "n:become(echo +n)" --bind "every(2):bg-transform($self _nachladen $liste)" \
-    --bind '/:unbind(/,l,s,a,x,n,e,m,right-click)+show-input+clear-query' \
-    --bind 'esc:transform:if [ "$FZF_INPUT_STATE" = hidden ]; then echo abort; else echo {1} >"$LISTE.id"; echo "hide-input+clear-query+rebind(/,l,s,a,x,n,e,m,right-click)+search:"; fi' \
-    --bind 'click-footer:transform:case $FZF_CLICK_FOOTER_WORD in Enter | hin | und | antworten) echo accept ;; Esc | zu) echo abort ;; / | suchen) echo "trigger(/)" ;;
-      schließen) echo "trigger(x)" ;; Menü) echo "trigger(m)" ;; [a-z]*) echo "trigger($(printf %.1s "$FZF_CLICK_FOOTER_WORD"))" ;; esac' \
-    --footer 'm Menü · n neu · e einreihen · Esc zu' \
-    --bind 'focus,result:transform-footer:if [ "$FZF_INPUT_STATE" = hidden ]; then f=$(printf %s "$FZF_CURRENT_ITEM" | cut -f3); printf %b "${f:-m Menü · n neu · e einreihen · Esc zu}"; else echo "Enter hin · Esc zurück zur Liste"; fi' \
-    --bind 'result:+transform:[ -s "$LISTE.id" ] && [ "$FZF_INPUT_STATE" = hidden ] || exit 0; n=$(cut -f1 "$LISTE" | grep -nxF -- "$(cat "$LISTE.id")" | cut -d: -f1); rm -f "$LISTE.id"; [ -z "$n" ] || echo "pos($((n - 1)))"' \
-    --preview "$self _vorschau {1} {4}" --preview-window "down,$( ((breit < 70)) && echo 3 || echo '45%'),border-top,wrap") || pick=""
+  pick=$(LISTE=$liste fzf <"$liste" --ansi --pointer '▌' --marker '' --gutter ' ' --no-scrollbar --highlight-line --ellipsis … --with-shell 'sh -c' --no-input --prompt 'Suche> ' --info hidden \
+    --exact --no-sort --reverse --delimiter '\t' --with-nth 2 --header-lines 2 "${tasten[@]}" --bind change:first \
+    --bind "every(2):bg-transform($self _nachladen $liste)" \
+    --bind "/:unbind(/,$aus,m,right-click)+show-input+clear-query" \
+    --bind 'esc:transform:if [ "$FZF_INPUT_STATE" = hidden ]; then echo abort; else echo {1} >"$LISTE.id"; echo "hide-input+clear-query+rebind(/,'"$aus"',m,right-click)+search:"; fi' \
+    --bind 'click-footer:transform:case $FZF_CLICK_FOOTER_WORD in '"$worte"' Enter | hin | antworten) echo accept ;; Esc | zu) echo abort ;; / | suchen) echo "trigger(/)" ;;
+      Menü | in | Worten) echo "trigger(m)" ;; [a-z]*) echo "trigger($(printf %.1s "$FZF_CLICK_FOOTER_WORD"))" ;; esac' \
+    --footer "$leer" \
+    --bind 'focus,result:transform-footer:if [ "$FZF_INPUT_STATE" = hidden ]; then f=$(printf %s "$FZF_CURRENT_ITEM" | cut -f3)
+      if [ -s "$LISTE.a" ]; then read -r k i <"$LISTE.a"
+        if [ "$i" = "$(printf %s "$FZF_CURRENT_ITEM" | cut -f1)" ]; then printf "\033['"$(ansi @achtung 33)"'mDas ist jetzt in Alt+A · nochmal $k: hin\033[0m\n"; printf %b "$f" | sed 1d; exit; fi
+        rm -f "$LISTE.a"; fi
+      printf %b "${f:-'"$leer"'}"; else echo "Enter hin · Esc zurück zur Liste"; fi' \
+    --bind 'result:+transform:[ -s "$LISTE.id" ] && [ "$FZF_INPUT_STATE" = hidden ] || exit 0; n=$(cut -f1 "$LISTE" | grep -nxF -- "$(cat "$LISTE.id")" | cut -d: -f1); rm -f "$LISTE.id"; [ -z "$n" ] || echo "pos($((n - 2)))"') || pick=""
   rm -f -- "$liste" "$liste".*
   trap '(($? == 0)) || [[ ! -t 0 ]] || read -rsn 1 -p $'"'\\nWeiter mit einer Taste.'"' || true' EXIT # the popup would close over the reason
   pick=${pick%%$'\t'*}
-  if [[ $pick == +n ]]; then neu_aus_liste; return; fi
+  case $pick in
+  +n) neu_aus_liste; return ;;
+  +t) neues_terminal; return ;;
+  +a) exec "$self" wahl --claude ;;
+  +s) exec "$self" wahl ;;
+  +alt-g) exec "$HOME/.local/bin/tafel" git ;;
+  +alt-e) exec "$HOME/.local/bin/tafel" einsatz ;;
+  +alt-r) exec "$HOME/.local/bin/tafel" rechner ;;
+  esac
   [[ -n $pick ]] || return 0
   gezaehlt enter "$pick"
   hin "$pick"
@@ -1677,7 +2018,8 @@ wahl() { # single letters act, "/" searches: the input line is only there while 
 # (while he searches only after a key, "immer": fzf counts its lines among the hits then, and the cursor would land on another one)
 nachladen() {
   local neu alt
-  [[ ${FZF_INPUT_STATE:-hidden} == hidden || -n ${2:-} ]] || return 0
+  # not while he searches, unless a stream has started: then the names go at once
+  [[ ${FZF_INPUT_STATE:-hidden} == hidden || -n ${2:-} ]] || { stream_an && ! grep -q ' STREAM' -- "$1" 2>/dev/null; } || return 0
   neu=$(auswahl)
   alt=$(cat -- "$1" 2>/dev/null) || return 0 # the picker has closed
   [[ $neu != "$alt" ]] || return 0
@@ -1685,7 +2027,8 @@ nachladen() {
   [[ ${FZF_INPUT_STATE:-hidden} != hidden || $(cut -f1 <<<"$neu") == "$(cut -f1 <<<"$alt")" ]] || printf 'execute-silent(echo {1} >%s.id)+' "$1"
   printf 'reload-sync(cat %s)' "$1"
 }
-gezaehlt() { # gezaehlt KEY ID: which key the owner uses, for arbeit-messen
+gezaehlt() { # gezaehlt KEY ID: which key the owner uses, for arbeit-messen; a terminal has neither name nor sid there
+  [[ ! $2 =~ ^\$ ]] || set -- "$1" ""
   printf '%s\t%s\t%s\t\t\ttaste:%s\n' "$(now)" "$([[ ! -f $(datei "$2").json ]] || printf '%s' "$2")" "$(if [[ -f $(datei "$2").json ]]; then feld "$(datei "$2")" sid; else printf '%s' "$2"; fi)" "$1" >>"$state/verlauf.tsv"
 }
 wilde() { # wilde SID → pid<US>folder<US>tmux session<US>pane of a live Claude without a claim
@@ -1708,27 +2051,36 @@ blaettern() { # stdin in the pager, with its keys in words
 # FILE.tun, for nach_karte
 karte() {
   local id=$1 f z="" k breit titel="Sitzungsliste" o=() tasten=()
+  [[ $menue != claude ]] || titel=Claude
   gezaehlt m "$id"
   read -r _ breit < <(stty size 2>/dev/null) || breit=100
   f=$(datei "$id")
   if [[ -n $id && -f $f.json ]]; then
     z=$(roh | awk -F'\037' -v n="$id" '$1 != 6 && $2 == n {print $3}') # the state of the list, not only what the claim says
-    titel="$id · $z"
+    titel="$(nenn "$id") · $z"
     if [[ $z == fragt ]]; then o+=("enter|Öffnen und antworten|die Frage im Fenster der Sitzung beantworten|Enter"); else o+=("enter|Öffnen|zum Fenster dieser Sitzung springen|Enter"); fi
-    [[ ! $z =~ ^(wartet|arbeitet)$ ]] || o+=("s|Nachricht schreiben|Claude dort etwas sagen, ohne hinzugehen|s")
-    o+=("l|Gespräch lesen|was du und Claude dort geschrieben habt|l" "d|Änderungen ansehen|was in den Dateien neu oder anders ist|d")
-    [[ $z != arbeitet ]] || o+=("a|Anhalten|Claude hört auf und wartet auf dich|a")
-    [[ $(feld "$f" art) == head ]] || o+=("r|Umbenennen|der Sitzung einen eigenen Namen geben|r")
-    o+=("x|Schließen|die Sitzung beenden, fragt vorher|x")
+    [[ $menue != claude || ! $z =~ ^(wartet|arbeitet)$ ]] || o+=("s|Nachricht schreiben|Claude dort etwas sagen, ohne hinzugehen|s")
+    [[ $menue != claude ]] || o+=("l|Gespräch lesen|was du und Claude dort geschrieben habt|l" "d|Änderungen ansehen|was in den Dateien neu oder anders ist|d")
+    [[ $menue != claude || $z != arbeitet ]] || o+=("a|Anhalten|Claude hört auf und wartet auf dich|a")
+    [[ $menue == claude || $(feld "$f" art) == head ]] || o+=("r|Umbenennen|der Sitzung einen eigenen Namen geben|r")
+    [[ $menue == claude ]] || o+=("x|Schließen|die Sitzung beenden, fragt vorher|x")
   elif [[ -n $id ]] && z=$(wilde "$id"); then
     IFS=$'\x1f' read -r _ k z _ <<<"$z"
     titel="${k/#"$HOME"/\~} · von Hand gestartet"
-    o+=("enter|Öffnen|zu seinem Fenster springen|Enter" "e|In die Liste holen|dann geht hier alles wie bei den anderen|e"
-      "l|Gespräch lesen|was du und Claude dort geschrieben habt|l" "d|Änderungen ansehen|was in den Dateien neu oder anders ist|d")
-    [[ -z $z ]] || o+=("x|Schließen|die Sitzung beenden, fragt vorher|x")
+    ! verborgen "$id" || titel="••• · von Hand gestartet"
+    o+=("enter|Öffnen|zu seinem Fenster springen|Enter")
+    if [[ $menue == claude ]]; then
+      o+=("e|In die Liste holen|dann geht hier alles wie bei den anderen|e" "l|Gespräch lesen|was du und Claude dort geschrieben habt|l"
+        "d|Änderungen ansehen|was in den Dateien neu oder anders ist|d")
+    else
+      o+=("r|Umbenennen|der Sitzung einen eigenen Namen geben|r" "x|Schließen|die Sitzung beenden, fragt vorher|x")
+    fi
+  elif [[ $id == \$* ]]; then
+    titel="$(nenn "$id") · Terminal"
+    o+=("enter|Öffnen|zum Fenster dieser Sitzung springen|Enter" "r|Umbenennen|der Sitzung einen eigenen Namen geben|r" "x|Schließen|die Sitzung beenden, fragt vorher|x")
   fi
-  o+=("n|Neue Sitzung starten|Projekt wählen und sagen, was zu tun ist|n")
-  [[ " ${o[*]}" == *" e|"* ]] || o+=("e|Gespräch zurückholen|ein altes oder anderes Claude in die Liste holen|e")
+  [[ $menue == claude ]] || o+=("n|Neue Sitzung starten|Projekt wählen und sagen, was zu tun ist|n" "t|Neues Terminal|eine Sitzung ohne Claude, im Ordner von hier|t")
+  [[ $menue != claude || " ${o[*]}" == *" e|"* ]] || o+=("e|Gespräch zurückholen|ein altes oder anderes Claude in die Liste holen|e")
   o+=("/|Suchen|eine Sitzung über ein Wort finden|/" "h|Hilfe|alle Zeichen und Tasten erklärt|h" "q|Zurück zur Liste||Esc")
   for k in "${o[@]%%|*}"; do [[ $k == enter ]] || tasten+=(--bind "$k:become(echo $k)"); done
   k=$(printf '%s\n' "${o[@]}" | awk -F'|' -v b="$breit" -v leise="$(ansi @leise 2)" '{
@@ -1740,7 +2092,7 @@ karte() {
       "${tasten[@]}") || return 0
   k=${k%%$'\t'*}
   case $k in
-  enter | n | /) printf '%s' "$k" >"$2.tun" ;;
+  enter | n | t | /) printf '%s' "$k" >"$2.tun" ;;
   q | "") ;;
   *) griff "$k" "$id" ;;
   esac
@@ -1751,7 +2103,7 @@ nach_karte() { # nach_karte FILE: what fzf has to do after the menu
   rm -f -- "$1.tun"
   case $k in
   enter) echo accept ;;
-  n | /) echo "trigger($k)" ;;
+  n | t | /) echo "trigger($k)" ;;
   *) nachladen "$1" immer ;;
   esac
 }
@@ -1770,10 +2122,16 @@ anders() { # anders ID: what changed in its folder since the last commit
   echo
   git -C "$o" --no-pager diff --color=always HEAD 2>/dev/null || true
 }
-umtaufen() { # umtaufen NAME NEW: a name by hand
-  local f neu
+umtaufen() { # umtaufen ID NEW: a name by hand
+  local f neu x
   ! unter_claude || die "umbenennen kann nur vino selbst"
   f=$(datei "$1") neu=$(saeubern "$2")
+  if [[ ! -f $f.json ]] && x=$(tmux_ziel "$1") && [[ -n $x && -n $neu ]]; then # a terminal, or a Claude without a claim: only tmux knows its name
+    neu=$(tname "$(frei "$neu")")
+    tmux rename-session -t "$x" "$neu" || die "Das ging nicht"
+    echo "Heißt jetzt: $neu"
+    return
+  fi
   [[ -f $f.json ]] || die "keine Sitzung »$1« (arbeit liste)"
   [[ $(feld "$f" art) != head ]] || die "HEAD behält seinen Namen"
   [[ -n $neu ]] || die "Der Name braucht Buchstaben oder Zahlen"
@@ -1793,10 +2151,23 @@ Was die Zeichen bedeuten
   ? fragt      Claude hat eine Frage an dich
   ▲ wartet     Claude ist bereit für die nächste Aufgabe
   ● arbeitet   Claude arbeitet gerade
-  ○ fertig     die Aufgabe ist erledigt, das Ergebnis steht daneben
+  ○ fertig     die Aufgabe ist erledigt
   ○ zu         Claude ist dort beendet
-  still 5 min  es arbeitet, hat aber so lange nichts geschrieben
-  40 % voll    so voll ist das Gedächtnis von diesem Gespräch
+  still 5 min  dort ist so lange nichts Neues gekommen
+H
+  if [[ $menue == claude ]]; then
+    cat <<'H'
+  40 % ━━━━    so voll ist das Gedächtnis von diesem Gespräch
+  ±2           zwei Dateien sind in dem Ordner geändert
+  ✉            eine Nachricht liegt dort bereit
+H
+  else
+    cat <<'H'
+  ▪ Terminal   eine Sitzung ohne Claude
+  2 F          sie hat zwei Fenster
+H
+  fi
+  cat <<'H'
 
 Mit der Maus
 
@@ -1809,24 +2180,43 @@ Mit der Tastatur
 
   Pfeile   wählen              Enter   öffnen
   m        Menü                /       suchen
-  s        schreiben           l       lesen
-  a        anhalten            x       schließen
-  n        neue Sitzung        e       Gespräch einreihen
-  Esc      zurück
 H
+  if [[ $menue == claude ]]; then
+    cat <<'H'
+  l        lesen               s       schreiben
+  a        anhalten            d       Änderungen ansehen
+  e        Gespräch einreihen  Esc     zurück
+
+Neue Sitzungen und Schließen: Alt+S
+H
+  else
+    cat <<'H'
+  n        neu mit Claude      t       neues Terminal
+  r        umbenennen          x       schließen
+  Esc      zurück
+
+Lesen, schreiben, anhalten und einreihen: Alt+A
+H
+  fi
 }
 griff() { # griff KEY ID: what a key does with this row of the picker. Each verb keeps its own rules; what it refuses stays on the screen
-  local k=$1 id=$2 rc=0 text="" w=""
+  local k=$1 id=$2 rc=0 text="" w="" wie
   gezaehlt "$k" "$id"
   [[ ! -t 1 ]] || printf '\033[H\033[2J' # fzf leaves what the last key wrote
   if [[ ! -f $(datei "$id").json && $k != e ]]; then w=1; fi
+  wie=$(nenn "$id")
+  if [[ $wie == ••• && $k =~ ^[ld]$ ]]; then
+    text="Im Stream verborgen. Das geht wieder, wenn der Stream aus ist." rc=2 k=-
+  fi
   case $k in
+  -) ;;
   l) if text=$("$self" _lies "$id" 2>&1); then blaettern +G <<<"$text"; else rc=$?; fi ;;
   d) if text=$("$self" _anders "$id" 2>&1); then blaettern <<<"$text"; else rc=$?; fi ;;
   h) hilfe_liste | blaettern ;;
   r)
-    read -r -e -p "Neuer Name für $id (leer = bleibt)> " text || text=""
+    read -r -e -p "Neuer Name für $wie (leer = bleibt)> " text || text=""
     [[ -z $text ]] || text=$("$self" _umtaufen "$id" "$text" 2>&1) || rc=$?
+    [[ $wie != ••• || $rc != 0 ]] || text=Umbenannt.
     ;;
   s | a)
     if [[ -n $w ]]; then
@@ -1834,7 +2224,7 @@ griff() { # griff KEY ID: what a key does with this row of the picker. Each verb
     elif [[ $k == a ]]; then
       text=$("$self" stopp "$id" 2>&1) || rc=$?
     else
-      read -r -e -p "An $id (leer = nichts)> " text || text=""
+      read -r -e -p "An $wie (leer = nichts)> " text || text=""
       [[ -z $text ]] || text=$("$self" sag "$id" "$text" 2>&1) || rc=$?
     fi
     ;;
@@ -1842,6 +2232,7 @@ griff() { # griff KEY ID: what a key does with this row of the picker. Each verb
   e) if [[ -n $(wilde "$id") ]]; then ARBEIT_LISTE=1 "$self" einreihen "$id" || rc=$?; else ARBEIT_LISTE=1 "$self" einreihen || rc=$?; fi ;;
   *) die "keine Taste $k" ;;
   esac
+  [[ $wie != ••• ]] || text=${text//"$id"/•••}
   [[ $k =~ ^[ld]$ && $rc == 0 || -z $text ]] || printf '%s\n' "$text"
   if [[ -t 0 && $rc != 0 ]]; then
     read -rsn 1 -p $'\nWeiter mit einer Taste.' || true
@@ -1852,6 +2243,10 @@ griff() { # griff KEY ID: what a key does with this row of the picker. Each verb
 }
 wild_zu() { # wild_zu SID: closes the tmux session of a Claude without a claim, as Alt+X there
   local w t f
+  if [[ $1 =~ ^\$[0-9]+$ ]]; then # a terminal
+    ohne_eintrag_zu "$1"
+    return
+  fi
   w=$(wilde "$1") || die "keine Sitzung »$1«"
   IFS=$'\x1f' read -r _ _ t _ <<<"$w"
   [[ -n $t ]] || die "Sie läuft außerhalb von tmux. Hol sie mit e in die Liste, oder beende Claude in seinem eigenen Fenster"
@@ -1874,11 +2269,24 @@ lies_auch() { # lies_auch ID: for the pager, also one without a claim, with the 
   gespraech "$v" 2000
 }
 neu_aus_liste() { # the key n: project, task, start. Esc goes back to the list
-  local p text
-  p=$(kandidaten | cut -f1 | sort -u | fzf --prompt 'Projekt> ' --reverse --info hidden --pointer '▌' --header 'Tippen sucht · Enter wählt · Esc zurück') || exec "$self" wahl
+  local p text aus=""
+  ! stream_an || aus=$(kandidaten | tr '\t' '\037' | nur_geheime)
+  p=$(kandidaten | cut -f1 | sort -u | awk -v aus="${aus//$'\n'/\\n}" 'BEGIN {split(aus, a, "\n"); for (i in a) weg[a[i]]} !($0 in weg)' | fzf --prompt 'Projekt> ' --reverse --info hidden --pointer '▌' --header 'Tippen sucht · Enter wählt · Esc zurück') || exec "$self" wahl
   gezaehlt n ""
   read -r -e -p "Auftrag für $p (leer = nur öffnen)> " text || exec "$self" wahl
   projekt "$p" "$text"
+}
+neues_terminal() { # the key t: a session without Claude, in the folder of the window below
+  local n d=""
+  [[ ! ${TMUX:-} =~ ,([0-9]+)$ ]] || d=$(pane_info "\$${BASH_REMATCH[1]}:" '#{pane_current_path}')
+  [[ -d $d ]] || d=$PWD
+  read -r -e -p "Name für das Terminal (leer = zurück)> " n || n=""
+  n=$(saeubern "$n")
+  [[ -n $n ]] || exec "$self" wahl
+  gezaehlt t ""
+  n=$(tname "$(frei "$n")")
+  tmux new-session -d -s "$n" -c "${d//#/##}"
+  zeigen "$n" eigner
 }
 vorschau() {
   local f pane
@@ -1886,36 +2294,84 @@ vorschau() {
   [[ -f $f.json ]] || return 0
   schirm "$(feld "$f" pane)"
 }
-schirm() { # PANE: its last lines
-  [[ $1 =~ ^%[0-9]+$ ]] && tmux capture-pane -p -t "$1" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 15
+schirm() { # PANE [LINES]: its last lines
+  [[ $1 =~ ^%[0-9]+$ ]] && tmux capture-pane -p -t "$1" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n "${2:-15}" || true # an empty screen is no failure
   return 0
 }
-blick() { # blick ID LINE: the preview. Narrow: the most useful line in full; wide: whose it is, where, its task and its screen
-  local f w o pane kopf branch n k sid
+blick() { # blick ID LINE: the preview of Alt+S. Wide seven lines: whose it is and its windows, where, its screen; narrow two
+  local t leise fen n dran id pane o branch liste wer
+  leise=$(ansi @leise 2)
+  t=$(tmux_ziel "$1")
+  [[ -n $t ]] || return 0
+  IFS=$'\t' read -r n dran id pane o < <(pane_info "$t" '#{session_windows}	#{session_attached}	#{session_id}	#{pane_id}	#{pane_current_path}') || return 0
+  fen="$n Fenster"
+  if verborgen "$1"; then
+    printf ' %s\n' "$(malen "$leise" "••• · $2 · $fen")"
+    if ((${FZF_PREVIEW_COLUMNS:-100} < 70)); then liste="Im Stream verborgen: Name, Ordner, Schirm"; else liste="Im Stream verborgen: Name, Ordner und Schirm (Ordner unter ~/pentest oder ~/src/sec)"; fi
+    printf ' %s\n' "$(malen "$(ansi @achtung 33)" "$liste")"
+    return
+  fi
+  liste=$(tmux list-windows -t "$t" -F '#I:#W#{?window_active,*,}' 2>/dev/null | paste -sd' ')
+  branch=$(timeout 1 git -C "$o" branch --show-current 2>/dev/null) || branch=""
+  o=${o/#"$HOME"/\~}
   if ((${FZF_PREVIEW_COLUMNS:-100} < 70)); then
-    printf '%s\n' "$2"
+    printf ' %s\n %s %s%s\n' "$(malen "$leise" "$o")" "$(malen "$leise" "$fen:")" "$liste" "$(malen "$leise" "${branch:+ · Zweig $branch}")"
+    return
+  fi
+  case $dran in 0) wer="" ;; 1) wer=" · ein Schirm hängt dran" ;; *) wer=" · $dran Schirme hängen dran" ;; esac
+  [[ -z $wer || ${TMUX:-} != *",${id#?}" ]] || wer+=" (du)"
+  printf ' %s%s %s%s\n' "$(nenn "$1")" "$(malen "$leise" " · $2 · $fen:")" "$liste" "$(malen "$leise" "$wer")"
+  printf ' %s\n %s\n' "$(malen "$leise" "$o${branch:+ · Zweig $branch}")" "$(malen "$leise" "── Schirm ──")"
+  n=$((${FZF_PREVIEW_LINES:-7} - 3))
+  schirm "$pane" "$((n > 1 ? n : 1))" | sed 's/^/ /'
+}
+malen() { [[ -z $2 ]] || printf '\033[%sm%s\033[0m' "$1" "$2"; } # malen COLOUR TEXT
+blick_claude() { # blick_claude ID LINE: the preview of Alt+A. Wide seven lines: whose it is, its task, what it asks, its last step, its screen; narrow three
+  local f w o="" pane="" branch="" n="" k="" sid="" auftrag="" von="" start="" kopf modell="" ktx="" leise achtung zeile=() schmal=""
+  leise=$(ansi @leise 2) achtung=$(ansi @achtung 33)
+  ((${FZF_PREVIEW_COLUMNS:-100} >= 70)) || schmal=1
+  if verborgen "$1"; then
+    printf ' %s\n %s\n' "$(malen "$leise" •••)" "$(malen "$achtung" "Im Stream verborgen$([[ -n $schmal ]] || echo ": Name, Auftrag, Frage, Schritt und Schirm")")"
     return
   fi
   f=$(datei "$1")
   if [[ -f $f.json ]]; then
-    IFS=$'\x1f' read -r o pane branch sid k n < <(jq -r --argjson t "$(now)" '[.ordner, .pane, .branch, .sid, .von, .start] | map(. // "" | tostring | gsub("\n"; " ")) | join("\u001f")' "$f.json")
-    kopf="$1 · $(stand "$f") · gestartet von $k vor $(dauer "$n")"
+    IFS=$'\x1f' read -r o pane branch sid von start auftrag < <(jq -r '[.ordner, .pane, .branch, .sid, .von, .start, .auftrag] | map(. // "" | tostring | gsub("[\u0000-\u001f\u007f]+"; " ")) | join("\u001f")' "$f.json")
+    [[ ! -f $(datei "$von").json ]] || von=$(nenn "$von")
+    kopf="$1$(malen "$leise" " · $(stand "$f") · gestartet von $von $(vor_dauer "$start")")"
   else
     w=$(wilde "$1") || return 0
-    IFS=$'\x1f' read -r _ o _ pane <<<"$w"
-    kopf="von Hand gestartet" sid=$1
+    IFS=$'\x1f' read -r _ o k pane <<<"$w"
     branch=$(git -C "$o" branch --show-current 2>/dev/null) || branch=""
+    kopf="${k:-${o##*/}}$(malen "$leise" " · ${o/#"$HOME"/\~}")" sid=$1
   fi
-  k=$(jq -r '"\(.modell // "") · Kontext \(.kontext // "–") %"' "$status/$sid.json" 2>/dev/null) || k=""
-  printf '%s\n' "$kopf${k:+ · $k}"
-  n=$(timeout 1 git -C "$o" status --porcelain 2>/dev/null | wc -l) || n=0
-  printf '%s\n' "${o/#"$HOME"/\~}${branch:+ · Zweig $branch}$( ((n == 0)) || echo " · $n Dateien geändert")"
-  if [[ -f $f.json ]]; then w=$(feld "$f" auftrag); else w=""; fi
-  w=${w//$'\n'/ }
-  [[ -z $w ]] || printf 'Auftrag: %s\n' "$w"
-  case $2 in "? "* | "✓ "* | "Schritt: "*) printf '%s\n' "$2" ;; esac
-  printf '── Schirm ──\n'
-  schirm "$pane"
+  IFS=$'\x1f' read -r modell ktx < <(jq -r '"\(.modell // "")\u001f\(.kontext // "")"' "$status/$sid.json" 2>/dev/null) || true
+  if n=$(timeout 1 git --no-optional-locks -C "$o" status --porcelain 2>/dev/null); then n=$(grep -c . <<<"$n") || true; else n=""; fi
+  # the question in the colour of attention, everything else that is no task quiet
+  case $2 in
+  "? "* | "braucht ein Ja"*) zeile+=("$(malen "$achtung;1" "$2")") ;;
+  "✓ "*) zeile+=("$2") ;;
+  "Schritt: "* | "✉ "* | "["* | "Claude ist"* | "wartet auf"* | "von Hand"* | "läuft in"*) [[ -z $schmal ]] || zeile+=("$2") ;;
+  esac
+  # one line, or it pushes the rest out
+  k=$((${FZF_PREVIEW_COLUMNS:-100} - 11))
+  ((${#auftrag} <= k)) || auftrag=${auftrag:0:k-1}…
+  [[ -z $auftrag ]] || auftrag="$(malen "$leise" Auftrag:) $auftrag"
+  if [[ -n $schmal ]]; then
+    [[ -z $auftrag ]] || zeile+=("$auftrag")
+    k="${modell:+$modell · }${branch:+Zweig $branch · }${n:+$n Dateien · }"
+    zeile+=("$(malen "$leise" "${k% · }")")
+    printf ' %s\n' "${zeile[@]}"
+    return
+  fi
+  k="${modell:+ · $modell}${ktx:+ · Kontext $ktx %}${n:+ · $n Dateien geändert}"
+  if [[ -f $f.json ]]; then if w=$(rest "$f"); then k+=" · Vollmacht $(frist "$w")"; else k+=" · keine Vollmacht"; fi; fi
+  zeile=("$kopf$(malen "$leise" "${k/ · 1 Dateien/ · 1 Datei}")" ${auftrag:+"$auftrag"} "${zeile[@]}")
+  if [[ -n $sid ]] && w=$(schritte 1 | jq -r --arg s "$sid" '.[$s] // "" | gsub("[\u0000-\u001f\u007f]+"; " ")') && [[ -n $w ]]; then zeile+=("$(malen "$leise" "Letzter Schritt (lage):") $w"); fi
+  zeile+=("$(malen "$leise" "── Schirm ──")")
+  printf ' %s\n' "${zeile[@]}" # in line with the rows above
+  n=$((${FZF_PREVIEW_LINES:-7} - ${#zeile[@]}))
+  schirm "$pane" "$((n > 2 ? n : 2))" | sed 's/^/ /'
 }
 
 # ── 8 take one in by hand ──
@@ -1944,10 +2400,12 @@ kennen() { # FILE → folder<US>title<US>first real prompt. Claude finds a conve
 }
 gespraeche() { # sid<TAB>row: the live ones without a claim, then the last 30 conversations that have ended
   local z f da d r t cwd sid
-  local -A eng=()
+  local -A eng=() weg=()
   da=$'\n'$(live_sessions | cut -f2; jedes '.sid' "$sitz"/*.json)$'\n'
   while IFS=$'\x1f' read -r r _ _ _ _ sid _ _ _ _ t _ cwd; do
-    [[ $r != 6 ]] || printf '%s\tläuft   %s  %s\n' "$sid" "$([[ -n $t ]] && echo "von Hand gestartet" || echo "in einem anderen Fenster")" "${cwd/#"$HOME"/\~}"
+    [[ $r == 6 ]] || continue
+    ! geheimer_ordner "$cwd" || cwd=•••
+    printf '%s\tläuft   %s  %s\n' "$sid" "$([[ -n $t ]] && echo "von Hand gestartet" || echo "in einem anderen Fenster")" "${cwd/#"$HOME"/\~}"
   done < <(roh)
   z=$(find "$projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -printf '%T@\t%p\n' 2>/dev/null | sort -rn | head -n 80 | while IFS=$'\t' read -r t f; do
     sid=${f##*/} sid=${sid%.jsonl}
@@ -1965,8 +2423,13 @@ gespraeche() { # sid<TAB>row: the live ones without a claim, then the last 30 co
   [[ -n $z ]] || return 0
   # no topic from a folder that nothing may leave; one look for each folder, all at once
   while IFS= read -r d; do eng[$d]=1; done < <(cut -d$'\x1f' -f3 <<<"$z" | sort -u | { while IFS= read -r d; do { ! lokal "$d" || printf '%s\n' "$d"; } & done; wait; })
+  ! stream_an || while IFS= read -r d; do weg[$d]=1; done < <(cut -d$'\x1f' -f3 <<<"$z" | sort -u | awk '{print $0 "\037" $0}' | nur_geheime)
   while IFS=$'\x1f' read -r sid t cwd r; do
     [[ -n $sid ]] || continue
+    if [[ -n ${weg[$cwd]:-} ]]; then
+      printf '%s\t%-7s •••\n' "$sid" "$(dauer "$t")"
+      continue
+    fi
     [[ -z ${eng[$cwd]:-} ]] || r="(Thema bleibt verborgen)"
     printf '%s\t%-7s %s  %s\n' "$sid" "$(dauer "$t")" "${cwd/#"$HOME"/\~}" "$r"
   done <<<"$z" | schwaerzen
@@ -1984,7 +2447,7 @@ ruhig() { # ruhig SID: this Claude does nothing right now, so ending it costs no
 # its conversation goes on in a tmux session; one that has ended just goes on. Without a SID the owner picks from a list.
 # shellcheck disable=SC2016 # jq programs
 einreihen() {
-  local sid=${1:-} wunsch=${2:-} datei="" dir="" titel="" text="" th w="" pid="" cwd="" p="" s f g ps neu="" hand projekt ordner i
+  local sid=${1:-} wunsch=${2:-} datei="" dir="" titel="" text="" th w="" pid="" cwd="" p="" s f g ps neu="" hand projekt ordner i wie="" befehl
   roh >/dev/null # puts the claims away whose window is gone: their conversations can come back
   if [[ -z $sid ]]; then
     # not a pipe: who chooses before the last row is there has chosen all the same
@@ -2013,13 +2476,20 @@ einreihen() {
       return 1
     fi
     if [[ ! -d $dir ]]; then
+      ! geheimer_ordner "$dir" || dir=•••
       echo "Den Ordner gibt es nicht mehr: $dir. Nichts getan."
       return 1
     fi
     [[ -z $pid ]] || ruhig "$sid" || return 1
   fi
-  echo "Ordner: ${dir/#"$HOME"/\~}"
-  echo "Thema:  ${text:-${titel:-noch keins}}"
+  if geheimer_ordner "$dir"; then
+    wie=••• befehl="(im Stream verborgen, die Taste e findet es wieder)"
+    echo "Im Stream verborgen: Ordner und Thema"
+  else
+    befehl=$(zurueck "$sid" "$dir")
+    echo "Ordner: ${dir/#"$HOME"/\~}"
+    echo "Thema:  ${text:-${titel:-noch keins}}"
+  fi
   if [[ -z $wunsch && -t 0 ]]; then read -r -e -p "Name (leer = automatisch)> " wunsch || return 0; fi
   [[ -z $wunsch ]] || wunsch=$(saeubern "$wunsch")
 
@@ -2046,7 +2516,7 @@ einreihen() {
     fi
     [[ -z $neu || $neu == "$(feld "$f" name)" ]] || f=$(umbenennen "$f" "$neu")
     exec 9>&-
-    echo "In der Liste: $(feld "$f" name)"
+    echo "In der Liste: ${wie:-$(feld "$f" name)}"
     [[ -z ${ARBEIT_LISTE:-} ]] || sleep 1
     return 0
   fi
@@ -2073,7 +2543,7 @@ einreihen() {
   fi
   # from here on every way out without the new session shows how to get the conversation back
   # shellcheck disable=SC2064 # the values of now
-  trap "printf '\nDas Öffnen hat nicht geklappt. So holst du das Gespräch zurück:\n  %s\n' $(printf '%q' "$(zurueck "$sid" "$dir")")" EXIT
+  trap "printf '\nDas Öffnen hat nicht geklappt. So holst du das Gespräch zurück:\n  %s\n' $(printf '%q' "$befehl")" EXIT
   if [[ -n $pid ]]; then
     protokoll "einreihen $sid" immer
     kill -TERM "$pid"
@@ -2097,8 +2567,8 @@ einreihen() {
   trap - EXIT
   f=$(eintrag_von_pane "$p") || return 1
   neu=$(feld "$f" name)
-  echo "Offen: $neu"
-  ((i < 75)) || printf 'Claude braucht noch. Kommt es nicht, geht es auch von Hand:\n  %s\n' "$(zurueck "$sid" "$dir")"
+  echo "Offen: ${wie:-$neu}"
+  ((i < 75)) || printf 'Claude braucht noch. Kommt es nicht, geht es auch von Hand:\n  %s\n' "$befehl"
   if [[ -n ${ARBEIT_LISTE:-} ]]; then sleep 1; else zeigen "$(tname "$neu")"; fi
 }
 naechste() { # next session that asks or waits, after the current one; wraps
@@ -2117,7 +2587,11 @@ naechste() { # next session that asks or waits, after the current one; wraps
 hin() { # hin NAME|SID: the owner picked exactly this session (bar, menu)
   local n w t p
   n=$(tname "$1")
-  if [[ -f $(datei "$1").json ]] && has "$n"; then
+  if [[ $1 =~ ^\$[0-9]+$ ]]; then # a terminal
+    n=$(pane_info "$1:" '#{session_name}')
+    [[ -n $n ]] || die "die Sitzung gibt es nicht mehr"
+    zeigen "$n" eigner
+  elif [[ -f $(datei "$1").json ]] && has "$n"; then
     zeigen "$n" eigner
   elif [[ -n $1 ]] && w=$(wilde "$1"); then
     IFS=$'\x1f' read -r _ _ t p <<<"$w"
@@ -2211,6 +2685,14 @@ wache)
   wache "${2:-}"
   ;;
 _haken) haken ;;
+_auto_zu)
+  [[ $# == 1 || ($# == 2 && $2 == --probe) ]] || die "Aufruf: arbeit _auto_zu [--probe]"
+  auto_zu "${2:-}"
+  ;;
+_halten)
+  [[ $# == 2 ]] || die "Aufruf: arbeit _halten NAME"
+  halten "$2"
+  ;;
 zeilen)
   [[ $# == 2 && $2 == --json ]] || die "Aufruf: arbeit zeilen --json"
   zeilen_json
@@ -2219,12 +2701,18 @@ hin)
   [[ $# == 2 ]] || die "Aufruf: arbeit hin NAME"
   hin "$2"
   ;;
-wahl) wahl ;;
+wahl)
+  [[ $# == 1 || ($# == 2 && $2 == --claude) ]] || die "Aufruf: arbeit wahl [--claude]"
+  wahl "$([[ $# == 1 ]] || echo claude)"
+  ;;
 einreihen)
   (($# <= 3)) || die 'Aufruf: arbeit einreihen, oder arbeit einreihen SITZUNGS-ID ["Name"]'
   einreihen "${2:-}" "${3:-}"
   ;;
-_auswahl) auswahl "${2:-100}" ;;
+_auswahl)
+  [[ ${2:-} != --claude ]] || { menue=claude; shift; }
+  auswahl "${2:-100}"
+  ;;
 _nachladen) nachladen "$2" "${3:-}" ;;
 _griff) griff "${2:-}" "${3:-}" ;;
 _karte) karte "${2:-}" "$3" ;;
@@ -2234,6 +2722,7 @@ _umtaufen) umtaufen "${2:-}" "${3:-}" ;;
 _lies) lies_auch "${2:-}" ;;
 _zu) if [[ -n ${2:-} ]]; then wild_zu "$2"; else zu_hier; fi ;;
 _vorschau) blick "${2:-}" "${3:-}" ;;
+_vorschau_claude) blick_claude "${2:-}" "${3:-}" ;;
 _menue) menue "${2:-}" ;;
 _taste) taste "${2:-}" ;;
 naechste) naechste ;;

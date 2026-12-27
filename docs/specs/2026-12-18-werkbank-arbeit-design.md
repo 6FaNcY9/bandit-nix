@@ -6,7 +6,7 @@ Plan: `~/tmp/werkbank/plan.md`. Facts: `~/tmp/werkbank/home-inventar.md`, `~/tmp
 ## Kurz (für vino)
 
 - Du brauchst 2 Befehle: `arbeit` (Sitzungen) und `aufraeumen` (Home). Dazu `pult` wie bisher.
-- 4 Tasten in tmux: `Alt+s` Sitzungen, `Alt+0` HEAD, `Alt+z` zurück, `Alt+n` nächste, die auf dich wartet.
+- Tasten in tmux: `Alt+s` Sitzungen, `Alt+a` Claude, `Alt+0` HEAD, `Alt+z` zurück, `Alt+n` nächste, die auf dich wartet.
 - Idee? In den HEAD-Chat tippen. HEAD startet dafür eine benannte Sitzung im richtigen Ordner.
 - Zwei Sitzungen im selben Ordner gehen nicht mehr: die zweite bekommt einen eigenen Worktree oder darf nicht schreiben.
 - Lose Dateien in `~` wandern von selbst nach `~/Eingang/<Datum>/`. Nichts wird gelöscht. Alles geht zurück.
@@ -119,7 +119,7 @@ Expected: about 150 small entries move; everything from 2026-12-11 on stays and 
 ## 5. Launcher `arbeit`
 
 ```
-arbeit                          picker (same as Alt+s)
+arbeit                          picker (same as Alt+s; arbeit wahl --claude: Alt+a)
 arbeit <projekt>                jump to the project's session; none there: start one
 arbeit <projekt> "auftrag"      start a session with this task; folder busy: new worktree
 arbeit liste                    all sessions: Name · Zustand · seit · Auftrag  (+ "wild": sessions not started by arbeit)
@@ -208,17 +208,24 @@ It cannot move a running session to another folder in a clean way (the registere
 
 ## 7. tmux interface
 
-- Picker `arbeit wahl` in `display-popup -E -w 80% -h 60%`: fzf over `arbeit liste`, HEAD first, below each session the ones it started (indented), then the owner's own, each level sorted `fragt`, `wartet`, `fertig`, `arbeitet`, `zu`; preview = last 15 lines of that session's Claude pane; Enter = switch.
+- Two menus in `display-popup` (2026-12-27), 90 % x 80 %, the whole window under 70 columns. HEAD first, below each session the ones it started (indented), then the owner's own, each level sorted `fragt`, `wartet`, `fertig`, `arbeitet`, `zu`. The list is read again every 2 s.
+  - `Alt+s`, `arbeit wahl`: every tmux session, also those without Claude (`▪ Terminal`, always last). State, time, windows, program, folder, and on the right when it closes by itself or why it stays. Enter go there, `n` new with Claude, `t` new terminal, `r` rename, `x` close (one question). `l s a e` say that they are in `Alt+a` now, the same key again goes there.
+  - `Alt+a`, `arbeit wahl --claude`: every Claude, also one that `arbeit` did not start. Question, step, result, context as a bar (yellow from 60 %, red from 80 %), model, changed files. `l` read, `s` write, `a` stop, `d` changes, `e` take in, `h` help. Opens and closes nothing.
+  - Both: `m` or the right button shows the keys of the row in words, `/` searches. The first line names all menus; Alt and the letter goes there. Git, Einsatz and Rechner belong to `~/.local/bin/tafel` and are only shown when it is installed.
+  - Claims that cannot be read: `Alt+s` still lists every tmux session and says `Claude-Daten fehlen`.
+- Stream (`$XDG_RUNTIME_DIR/bar-stream-manual` or `bar-stream-auto`): of a session in `~/pentest`, `~/src/sec` or below, also behind a symlink, the menus show `•••` instead of name, folder, program, task, question, step and screen. It counts where the session started and where any of its parts is now. `l` and `d` open nothing there. `arbeit zeilen --json` is not changed by it.
 - Keys without prefix (added to `modules/shared/tmux.conf`; all existing Alt keys stay):
 
 | Key | Does |
 |---|---|
-| `Alt+s` | Sitzungen (picker) |
+| `Alt+s` | Sitzungen (alle tmux-Sitzungen) |
+| `Alt+a` | Claude (was jedes Claude tut und fragt) |
 | `Alt+0` | HEAD |
 | `Alt+z` | zurück (last session) |
 | `Alt+n` | nächste Sitzung, die `fragt` oder `wartet` |
 | `Alt+x` | diese Sitzung schließen (fragt vorher) |
 
+- Closing by itself (the owner, 2026-12-25): `arbeit _auto_zu`, run by a user timer, closes sessions that are `fertig` or `zu` for 15 minutes. Never `wartet`, `fragt`, `arbeitet`, HEAD, or a session without a claim (a terminal). It stays open while a screen is attached, its Claude works or has a command in the background, a question or a message is open, a program other than its shells and its Claude runs in one of its parts, or `arbeit _halten NAME` was said. Minutes or `aus`: `~/.config/arbeit/auto-zu`. `arbeit _auto_zu --probe` names the reason for each. The claim goes to `alt/` (an older one of that name keeps its files), the conversation comes back with `e` in `Alt+a`.
 - Status line (tools.nix:43-44, two-line status stays): left `#S` + branch of the pane's folder; right `arbeit zeile` → `2 arbeiten · 1 wartet · 1 fragt` (red when someone asks), then `Alt+s Sitzungen · Alt+0 HEAD · %H:%M`. Refresh 5 s.
 - `zeig` / `sicht`: no code change. Every `arbeit` session has its own shell pane, and `zeig` already uses the pane below its own Claude (tools/zeig:29-37). The shared session `sicht` remains only as the fallback for a Claude outside tmux.
 - Hyprland: `Mod+C` → `arbeit head`, `Mod+Ctrl+C` → `arbeit` (picker). The `cockpit` script stays installed for one week as fallback, then the owner decides. `Mod+W` werkbank (code view) stays.
