@@ -544,7 +544,7 @@ setz my.proj von alpha
 TMUX=x PICK='' a wahl >/dev/null || true
 [[ $(sed 1,2d "$LOG.fzf" | cut -f2 | awk '{match($0, /^ */); print RLENGTH $1}' | paste -sd' ') == "0HEAD 2plain 2beta-repo 2alpha 4my.proj" ]] || die "rank: $(cat "$LOG.fzf")"
 # the colours of the bar, from the options of tmux: attention, work, quiet
-printf '#!%s\ncase "$*" in *@achtung) echo "#010203" ;; *@gut) echo green ;; *@leise) echo "#0a0b0c" ;; *) exec bash "%s" "$@" ;; esac\n' "$BASH" "$t/bin/tmux-attrappe" >"$t/x"
+printf '#!%s\ncase "$*" in "show-options -g") echo "@achtung \\"#010203\\""; echo "@gut green"; echo "@leise \\"#0a0b0c\\"" ;; *) exec bash "%s" "$@" ;; esac\n' "$BASH" "$t/bin/tmux-attrappe" >"$t/x"
 mv "$t/bin/tmux" "$t/bin/tmux-attrappe"; mv "$t/x" "$t/bin/tmux"; chmod +x "$t/bin/tmux"
 farbig=$(TMUX=x a _auswahl 100 | tr '\033' '~')
 gq -E 'plain +~\[38;2;1;2;3m\? fragt~\[0m +~\[38;2;10;11;12mjetzt' <<<"$farbig" && gq -E '~\[32m● arbeitet' <<<"$farbig" || die "colours: $farbig"
@@ -794,6 +794,14 @@ for x in "" --claude; do [[ $(reihe $x 150) == "$soll" ]] || die "order $x: $(re
 setz plain projekt beta-repo # by its project, not by its name
 [[ $(reihe 150) == $'HEAD\n  beta-repo\n    my.proj\n    plain\n  alpha\n    erste-aufgabe\n    zweite-aufgabe' ]] || die "order, project: $(reihe 150)"
 [[ $(claim alpha von) == vino ]] || die "the menu changed a claim"
+# with vino's authority Alt+A asks lib-egress.sh about each session, all at once, and Alt+S, which does not show it, never: it took a second
+printf 'ja\talle\t0\t%s\n' "$(($(date +%s) + 600))" >"$t/state/vollmacht"
+printf '#!%s\necho x >>"%s"\nsleep 1\nexec bash "%s" "$@"\n' "$BASH" "$t/gefragt" "$ARBEIT_EGRESS" >"$t/bin/egress-langsam"
+ARBEIT_EGRESS=$t/bin/egress-langsam a _auswahl 150 >/dev/null; [[ ! -e $t/gefragt ]] || die "Alt+S asks about the authority"
+n=$(date +%s%N); out=$(ARBEIT_EGRESS=$t/bin/egress-langsam a _auswahl --claude 150); n=$((($(date +%s%N) - n) / 1000000))
+((n < 3000)) || die "the menu asks one after the other: $n ms for six sessions"
+[[ $(grep -cF '[Vollmacht ' <<<"$out") == 6 ]] || die "authority in the menu: $out"
+rm "$t/state/vollmacht"
 echo j | a zu HEAD >/dev/null
 [[ $(reihe 150) == $'beta-repo\n  my.proj\n  plain\nalpha\n  erste-aufgabe\n  zweite-aufgabe' ]] || die "order without HEAD: $(reihe 150)"
 echo j | a zu alpha >/dev/null # without its own one: the whole names, or nobody knows whose topic it is
@@ -804,6 +812,7 @@ heisst() { reset; a alpha >/dev/null; a alpha "$1" >/dev/null; [[ $(sess | tail 
 heisst 'Ziel (vino, 2026-12-27: "kannst du alle sessions unter dir versammeln", dann mit Bild der Liste)' sessions-versammeln-bild
 heisst 'Auftrag von vino (2026-12-27, über slayerpc-9756eb19): Die Suche alpha messbar verbessern, mit Vergleich' suche-messbar-verbessern
 heisst 'Ziel: Farben am Handy ändern' farben-handy-aendern
+heisst 'alpha: das alphabet lernen' alphabet-lernen # the project goes only as a whole word
 heisst '2026-12-27' 2026-12-27 # nothing better in it
 echo "part 1 passed"
 exit 0

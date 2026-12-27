@@ -321,7 +321,8 @@ belegt() {
 
 slug() { # slug AUFTRAG PROJECT: its topic, as the hook names a session; without one its first letters
   local s
-  s=$(thema <<<"${1//"$2"/ }")
+  # shellcheck disable=SC2001 # whole words only, the project name taken literally
+  s=$(sed "s/\\b$(sed 's/[^A-Za-z0-9_-]/\\&/g' <<<"$2")\\b/ /g" <<<"$1" | thema)
   [[ -z $s ]] || { printf '%s' "$s"; return; }
   s=$(printf '%s' "$1" | tr '\n' ' ' | sed 's/ä/ae/g; s/ö/oe/g; s/ü/ue/g; s/Ä/ae/g; s/Ö/oe/g; s/Ü/ue/g; s/ß/ss/g' |
     tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]\{1,\}/-/g; s/^-//')
@@ -1702,9 +1703,19 @@ haken() { # hook JSON on stdin; prints at most the JSON that gives Claude its ti
 }
 
 # ── 7 picker and next ──
+declare -A farbe=()
+farben_holen() { # all colours of the menu with one call: tmux takes 3 ms for each, and there are 20
+  local n v
+  [[ -z ${farbe[da]:-} ]] || return 0
+  farbe[da]=1
+  while read -r n v; do
+    v=${v#\"}
+    [[ $n != @* ]] || farbe[$n]=${v%\"}
+  done < <(tmux show-options -g 2>/dev/null)
+}
 ansi() { # ansi OPTION DEFAULT: the colour in this tmux option (tmux.conf) as the number of an escape sequence
   local f namen=(black red green yellow blue magenta cyan white) i
-  f=$(tmux show-options -gqv "$1" 2>/dev/null) || f=""
+  if [[ -n ${farbe[da]:-} ]]; then f=${farbe[$1]:-}; else f=$(tmux show-options -gqv "$1" 2>/dev/null) || f=""; fi
   if [[ $f =~ ^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$ ]]; then
     printf '38;2;%d;%d;%d' "0x${BASH_REMATCH[1]}" "0x${BASH_REMATCH[2]}" "0x${BASH_REMATCH[3]}"
     return
@@ -1808,6 +1819,7 @@ grund() { # grund OPTION DEFAULT: as ansi, for the background
 # project and time are quiet. HEAD first, below each session the ones it started, then the owner's own, the ones without a claim last.
 auswahl() {
   local rows schritt n r fehlt="" hier="" tafel="" stream="" b=${FZF_COLUMNS:-${1:-100}}
+  farben_holen
   exec {schritt}< <([[ $menue != claude ]] || schritte 1 | jq -r 'to_entries[] | "S\u001f\(.key)\u001f\(.value | gsub("[\u0000-\u001f\u007f]+"; " "))"') # beside roh: it takes a while
   if unter_claude; then # what the others ask and report is for vino, as in zeilen_json
     rows=$(roh | awk 'BEGIN {FS = OFS = "\037"} {$9 = ""; print}')
@@ -1832,10 +1844,11 @@ auswahl() {
       aenderungen
     fi
     [[ -z $stream ]] || geheime | sed 's/^/H\x1f/'
-    if [[ -s $state/vollmacht ]]; then
-      while IFS=$'\x1f' read -r r n _; do
-        [[ -z $n || $r == 6 ]] || ! r=$(rest "$(datei "$n")") || printf 'V\x1f%s\x1f%s\n' "$n" "$(frist "$r")"
+    if [[ $menue == claude && -s $state/vollmacht ]]; then
+      while IFS=$'\x1f' read -r r n _; do # all at once: lib-egress.sh takes 50 ms for each
+        [[ -z $n || $r == 6 ]] || ! r=$(rest "$(datei "$n")") || printf 'V\x1f%s\x1f%s\n' "$n" "$(frist "$r")" &
       done <<<"$rows"
+      wait
     fi
     printf '%s\n' "$rows"
   } | awk -F'\037' -v b="$b" -v menue="$menue" -v jetzt="$(now)" -v grenze="${ARBEIT_STILL:-600}" -v heim="$HOME" \
@@ -2038,8 +2051,9 @@ wahl() { # single letters act, "/" searches: the input line is only there while 
   unset ARBEIT_NAME # a popup has it from the session below, but here vino acts
   read -r hoch breit < <(stty size 2>/dev/null) || hoch=30 breit=100
   # the accent of the tmux menu, only for the focus; the marked row keeps the colours of the states
+  farben_holen
   for x in fg+:akzent bg+:flaeche header:leise footer:leise pointer:akzent prompt:akzent hl:akzent hl+:akzent; do
-    f=$(tmux show-options -gqv "@${x#*:}" 2>/dev/null) || f=""
+    f=${farbe[@${x#*:}]:-}
     [[ ! $f =~ ^(#[0-9a-fA-F]{6}|[a-z]+)$ ]] || farben+=(--color "${x%%:*}:$f")
   done
   export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS:-} ${farben[*]}" # for the menus that open from here
