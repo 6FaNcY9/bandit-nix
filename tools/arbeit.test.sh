@@ -175,9 +175,9 @@ a alpha >/dev/null
 reset
 live x "$S/alpha/sub"
 out=$(a alpha "Fix den Bug")
-[[ $(sess) == alpha/fix-den-bug && $(claim alpha/fix-den-bug ordner) == "$S/alpha/.worktrees/fix-den-bug" ]] || die "subfolder: $(sess)"
-[[ $(wc -l <"$LOG.wt") == 1 ]] && grep -q "^wt new fix-den-bug in $S/alpha$" "$LOG.wt"
-[[ $out == *"alpha/fix-den-bug"* ]]
+[[ $(sess) == alpha/fix-bug && $(claim alpha/fix-bug ordner) == "$S/alpha/.worktrees/fix-bug" ]] || die "subfolder: $(sess)"
+[[ $(wc -l <"$LOG.wt") == 1 ]] && grep -q "^wt new fix-bug in $S/alpha$" "$LOG.wt"
+[[ $out == *"alpha/fix-bug"* ]]
 # a worktree is its own key: a session there does not block the main checkout
 reset
 mkdir -p "$S/alpha/.worktrees/w1"
@@ -205,12 +205,12 @@ a plain >/dev/null
 rc=0; out=$(a plain "mach was") || rc=$?
 [[ $rc == 1 && $out == *"ohne git"* && $(sess) == plain ]]
 
-# slug rules: umlauts, spaces, length 24, clash → -2
+# slug rules: umlauts, whole words up to 24, clash → -2
 reset
 a alpha >/dev/null
 a alpha "Größe ändern für Übersicht und noch mehr Wörter" >/dev/null
 a alpha "Größe ändern für Übersicht und noch mehr Wörter" >/dev/null
-[[ $(sess) == $'alpha\nalpha/groesse-aendern-fuer-ueb\nalpha/groesse-aendern-fuer-ueb-2' ]] || die "slug: $(sess)"
+[[ $(sess) == $'alpha\nalpha/groesse-aendern\nalpha/groesse-aendern-2' ]] || die "slug: $(sess)"
 
 # start: the auftrag never reaches a shell, Claude gets it as one argument
 reset
@@ -542,7 +542,7 @@ a head >/dev/null
 for p in alpha plain; do setz "$p" von HEAD; done
 setz my.proj von alpha
 TMUX=x PICK='' a wahl >/dev/null || true
-[[ $(sed 1,2d "$LOG.fzf" | cut -f2 | awk '{match($0, /^ */); print RLENGTH $1}' | paste -sd' ') == "0HEAD 2plain 2alpha 4my.proj 0beta-repo" ]] || die "rank: $(cat "$LOG.fzf")"
+[[ $(sed 1,2d "$LOG.fzf" | cut -f2 | awk '{match($0, /^ */); print RLENGTH $1}' | paste -sd' ') == "0HEAD 2plain 2beta-repo 2alpha 4my.proj" ]] || die "rank: $(cat "$LOG.fzf")"
 # the colours of the bar, from the options of tmux: attention, work, quiet
 printf '#!%s\ncase "$*" in *@achtung) echo "#010203" ;; *@gut) echo green ;; *@leise) echo "#0a0b0c" ;; *) exec bash "%s" "$@" ;; esac\n' "$BASH" "$t/bin/tmux-attrappe" >"$t/x"
 mv "$t/bin/tmux" "$t/bin/tmux-attrappe"; mv "$t/x" "$t/bin/tmux"; chmod +x "$t/bin/tmux"
@@ -777,6 +777,34 @@ HYPR_RC=1 taste sitzungen 'quickshell:sitzungen -> Menü'; kitty_zeigt HEAD
 rc=0; taste menue-zu none 2>/dev/null || rc=$?
 [[ $rc == 2 ]] || die "_taste with another name: $rc"
 
+# the menus sort themselves: below HEAD whoever started it, the sessions of a project together where
+# the first of them needs him, its own one on top and below it only the topics
+reset
+a head >/dev/null; for x in alpha beta-repo plain my.proj; do a "$x" >/dev/null; done; a alpha "Erste Aufgabe" >/dev/null; a alpha "Zweite Aufgabe" >/dev/null
+setz plain zustand fragt; setz alpha/zweite-aufgabe zustand fertig; setz my.proj zustand arbeitet von beta-repo
+reihe() { a _auswahl "$@" | sed 's/\x1b\[[0-9;]*m//g' | tail -n +3 | cut -f2 | sed -E 's/^( *[^ ]+) .*/\1/'; }
+soll='HEAD
+  plain
+  alpha
+    erste-aufgabe
+    zweite-aufgabe
+  beta-repo
+    my.proj'
+for x in "" --claude; do [[ $(reihe $x 150) == "$soll" ]] || die "order $x: $(reihe $x 150)"; done
+setz plain projekt beta-repo # by its project, not by its name
+[[ $(reihe 150) == $'HEAD\n  beta-repo\n    my.proj\n    plain\n  alpha\n    erste-aufgabe\n    zweite-aufgabe' ]] || die "order, project: $(reihe 150)"
+[[ $(claim alpha von) == vino ]] || die "the menu changed a claim"
+echo j | a zu HEAD >/dev/null
+[[ $(reihe 150) == $'beta-repo\n  my.proj\n  plain\nalpha\n  erste-aufgabe\n  zweite-aufgabe' ]] || die "order without HEAD: $(reihe 150)"
+echo j | a zu alpha >/dev/null # without its own one: the whole names, or nobody knows whose topic it is
+[[ $(reihe 150) == $'beta-repo\n  my.proj\n  plain\nalpha/erste-aufgabe\nalpha/zweite-aufgabe' ]] || die "order without the own session: $(reihe 150)"
+
+# the name of a new session says what it is about, not who asked for it and when
+heisst() { reset; a alpha >/dev/null; a alpha "$1" >/dev/null; [[ $(sess | tail -n1) == "alpha/$2" ]] || die "name of '$1': $(sess | tail -n1)"; }
+heisst 'Ziel (vino, 2026-12-27: "kannst du alle sessions unter dir versammeln", dann mit Bild der Liste)' sessions-versammeln-bild
+heisst 'Auftrag von vino (2026-12-27, über slayerpc-9756eb19): Die Suche alpha messbar verbessern, mit Vergleich' suche-messbar-verbessern
+heisst 'Ziel: Farben am Handy ändern' farben-handy-aendern
+heisst '2026-12-27' 2026-12-27 # nothing better in it
 echo "part 1 passed"
 exit 0
 fi
@@ -961,7 +989,6 @@ nein 2 "HEAD" dort a einreihen "$v"; lebt_noch "$v" || die "HEAD ended"; setz HE
 printf 'ja\talle\t0\t%s\n' "$(($(date +%s) + 600))" >"$t/state/vollmacht"; vor=$(cat "$t/state/vollmacht")
 im_tmux h-eins "$S/my.proj" hier >/dev/null; warte 'lebt_noch h-eins'; a einreihen h-eins </dev/null >/dev/null
 nein 2 "keine Sitzung" a unter HEAD gibt-es-nicht; nein 2 "HEAD" a unter HEAD HEAD; nein 2 "Aufruf" a unter alpha hier; nein 2 "Aufruf" a unter HEAD
-[[ $(zeile_von hier 150) == $'hier\thier'* ]] || die "below HEAD already: $(zeile_von hier 150)"
 a unter HEAD hier >/dev/null; [[ $(claim hier von) == HEAD && $(claim alpha von) == vino ]] || die "von: $(claim hier von), $(claim alpha von)"
 [[ $(zeile_von hier 150) == $'hier\t  hier'* ]] || die "not below HEAD: $(zeile_von hier 150)"
 im_tmux w-wild "$S/plain" >/dev/null; warte 'lebt_noch w-wild'
@@ -1936,7 +1963,7 @@ aussen eins send-keys Escape
 aussen handy kill-server; tmux new-session -d -s "sehr-lang" "sleep 300"
 a my.proj "Noch ein sehr langer Auftrag für das Telefon" >/dev/null; a my.proj "Und ein zweiter ziemlich langer Auftrag" >/dev/null
 aussen handy new-session -d -x 45 -y 30 "env -u TMUX -u TMUX_PANE SHELL=$BASH ARBEIT_STATE=$ARBEIT_STATE bash -c '$BASH $tool wahl'"
-warte 'aussen handy capture-pane -p | gq -E "my.proj/[a-z-]+… (▲ wartet|● arbeitet) +jetzt"' || die "picker at 45 columns"
+warte 'aussen handy capture-pane -p | gq -E "  [a-z-]+… (▲ wartet|● arbeitet) +jetzt"' || die "picker at 45 columns"
 warte 'aussen handy capture-pane -p | gq -F "m Menü · / suchen · Esc zu"' || die "keys at 45 columns: $(aussen handy capture-pane -p)"
 # a Claude gets nothing by it: its stdin is no terminal
 id=$(tmux display -p -t "=drei:" '#{session_id}')
