@@ -221,7 +221,7 @@ import os, pty, select, sys, time
 pid, fd = pty.fork()
 if pid == 0:
     os.execvp("bash", ["bash", sys.argv[1]])
-out, ab, ende = b"", 0, time.time() + 15
+out, ab, ende = b"", 0, time.time() + float(os.environ.get("DAUER", 15))
 schritte = [(a.encode(), b"\x03" if b == "STRG-C" else b.encode() + b"\n") for a, b in (x.rsplit("=", 1) for x in sys.argv[2:])]
 while time.time() < ende:
     if select.select([fd], [], [], 0.2)[0]:
@@ -255,6 +255,29 @@ for erste in 0 20; do
   out=$(d 'anfangen?=j' 'Enter ==STRG-C' 'Enter schlie=')
   [[ ! -e $t/log && $out == *"Angehalten."* && $(l -n | wc -l) == $((erste ? 2 : 1)) ]]
 done
+
+# an Enter pressed while a script still runs answers no later question
+leer; mk zwei; printf '#!/usr/bin/env bash\necho laeuft; sleep 0.7\n' >"$HOME/eins.sh"
+for x in eins zwei; do l add "$HOME/$x.sh" "Ding $x" >/dev/null; done
+out=$(d 'anfangen?=j' 'laeuft=' 'Weiter mit Nr. 2=n' 'Enter schlie=')
+[[ ! -e $t/log && $out == *"Angehalten."* && $(l -n) == "1. Ding zwei" ]]
+# trying again starts only what the owner said yes to: this script runs from its own path and has changed
+leer; printf '#!/usr/bin/env bash\necho lauf >>%q\necho "# neu" >>"$0"\nexit 20\n' "$t/log" >"$HOME/eins.sh"
+l add "$HOME/eins.sh" "Ding eins" >/dev/null
+out=$(d 'Liefern?=j' 'nochmal versuchen=' 'Enter schlie=') && exit 1
+[[ $(<"$t/log") == lauf && $out == *"nach deinem Ja geändert"* && $(l -n) == "1. Ding eins" ]]
+# the window that only shows the result holds no lock
+leer; mk eins; l add "$HOME/eins.sh" "Ding eins" >/dev/null
+DAUER=3 LIEFERN_FENSTER=1 d 'Liefern?=j' 'kommt nie=' >"$t/fenster" & fenster=$!
+for _ in {1..25}; do [[ ! -e $t/log ]] || break; sleep 0.1; done
+sleep 0.8
+kill -0 "$fenster" && flock -n "$LIEFERN_DIR/lock" true
+wait "$fenster" && exit 1
+grep -q 'Enter schlie' "$t/fenster"
+# the window is closed at the question after "not now": that is no broken-off run
+leer; printf '#!/usr/bin/env bash\nexit 20\n' >"$HOME/eins.sh"; l add "$HOME/eins.sh" "Ding eins" >/dev/null
+DAUER=1.5 d 'Liefern?=j' 'kommt nie=' >/dev/null && exit 1
+[[ $(tail -n 1 "$LIEFERN_DIR/laeufe/letzter/stand.tsv" | cut -f2) == verschoben ]]
 
 # on the desktop: a window of its own, once; an empty queue opens none
 leer; mk zwei; l add "$HOME/zwei.sh" "Ding zwei" >/dev/null

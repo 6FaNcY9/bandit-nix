@@ -104,8 +104,11 @@ entsperren() {
   return 1
 }
 
+# leeren: forget the lines typed so far, an early Enter must not answer the next question
+leeren() { while [[ -t 0 ]] && read -r -t 0 && read -r -t 1 _; do :; done; }
 # frage TEXT → a. In a subshell, because `read` goes on waiting after a Ctrl-C that is trapped or ignored here.
 frage() {
+  leeren
   printf '\a'
   a=$(trap - INT && read -r -p "$1" a && printf '%s' "$a") || a=halt
 }
@@ -214,6 +217,7 @@ schau)
   }
   if ((braucht)) && ! entsperren; then
     echo "GPG ist nicht offen, darum wurde nichts gestartet. Alles bleibt in der Schlange; danach wieder: liefern"
+    exec 9>&-
     read -r -p "Enter schließt das Fenster. " _ || true
     exit 3
   fi
@@ -254,6 +258,10 @@ schau)
       # uses its own path needs the original.
       if grep -qE 'BASH_SOURCE|\$\{?0' "$kopie"; then kopie=$s; fi
       while :; do
+        if [[ $(sha256sum <"$kopie") != "${summen[i - 1]}" ]]; then # changed while the question below was open
+          status=geaendert rc=- why="das Skript wurde nach deinem Ja geändert"
+          break
+        fi
         # Stays as the last word when this run is killed; the real result follows below.
         printf '%s\tabgebrochen\t-\t%s\t%s\t%s\n' "$i" "$g" "$s" "$satz" >>"$lauf/stand.tsv"
         # A process substitution, not a pipe: a program the script leaves running must not hold up the queue.
@@ -277,6 +285,7 @@ schau)
         if ((waehrend)); then status=abgebrochen why="von dir abgebrochen, vielleicht halb fertig"; fi
         # not possible right now, for example a program is open: the owner puts it right and goes on at once
         [[ $status == verschoben && -t 0 ]] || break
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "$status" "$rc" "$g" "$s" "$satz" >>"$lauf/stand.tsv" # the window may be closed now
         frage "Geht gerade nicht, siehe oben. Enter = nochmal versuchen, n = nicht jetzt. "
         [[ $a != halt ]] || halt=1
         [[ $a != [nN]* && $a != halt ]] || break
@@ -319,6 +328,8 @@ schau)
   [[ ! -s $LIEFERN_NOTIZ ]] || awk '!da[$0]++ {print "Hinweis: " $0}' "$LIEFERN_NOTIZ"
   ((gut < n)) || [[ -n ${LIEFERN_FENSTER:-} ]] || exit 0
   ((schlecht == 0)) || echo "Nächster Schritt: Sag Claude: liefern schau. Kopieren musst du nichts."
+  exec 9>&- # done: a new liefern may start while this window still shows the result
+  leeren
   read -r -p "Enter schließt das Fenster. " _ || true
   ((schlecht == 0)) || exit 1
   ;;
