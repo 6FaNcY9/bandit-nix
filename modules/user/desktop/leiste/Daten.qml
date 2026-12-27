@@ -120,6 +120,9 @@ Singleton {
 
     // ── the menu (Menue.qml) ──
     property bool menueOffen: false
+    // "schließt in 6 min" counts down without a change of any file
+    onMenueOffenChanged: if (menueOffen) sitzungenBald.start()
+    onJetztChanged: if (menueOffen) sitzungenBald.start()
     property ShellScreen menueSchirm: null
     property var leisten: [] // the bar windows, they enter themselves
     property var meldungsFenster: null // the window of the popups, enters itself

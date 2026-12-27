@@ -749,7 +749,7 @@ function sitzungsZeile(id, s, jetzt, verborgen, doppelt) {
             // one that arbeit did not start has no claim, and maybe no tmux: `arbeit zu` cannot close it
             zu: s.wild || !s.tmux ? null : {name: s.name, frage: s.zustand === "arbeitet" ? "Arbeitet gerade. Trotzdem schließen?" : "Sitzung schließen?"},
             punkt: ruft(s) ? rufZeichen(s) : s.zustand === "arbeitet" ? "punkt" : "ring",
-            unten: verborgen ? "" : fremdText((s.wild ? "ohne arbeit" + (text ? " · " : "") : "") + text, 200)
+            unten: verborgen ? "" : fremdText([s.wild ? "ohne arbeit" : "", s.schliesst, text].filter(Boolean).join(" · "), 200)
         });
 }
 

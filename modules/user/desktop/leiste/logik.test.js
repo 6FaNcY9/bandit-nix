@@ -873,6 +873,9 @@ test("sessions: HEAD on top, then asks, waits, works, idle, the longest first, e
     assert.equal(offen(1, mitSitzungen([reihe("HEAD", "fragt", 1)])).zeilen[0].punkt, "frage");
     // an answered question that is still in the data is not shown
     assert.equal(offen(1, mitSitzungen([reihe("a", "arbeitet", 1, {frage: "alt", schritt: "neu"})])).zeilen[1].unten, "neu");
+    // when it closes by itself comes first: the end of a long line is cut off
+    assert.equal(offen(1, mitSitzungen([reihe("a", "fertig", 9, {auftrag: "Bau", schliesst: "schließt in 6 min"})])).zeilen[1].unten, "schließt in 6 min · Bau");
+    assert.equal(offen(1, mitSitzungen([reihe("a", "fertig", 9, {schliesst: "schließt in 6 min"})])).zeilen[1].unten, "schließt in 6 min");
     assert.equal(L.bereiche(mitSitzungen(sechs), 0, 0)[0].nr, 1);
     assert.equal(L.bereichNummer("sitzungen"), 1);
 });

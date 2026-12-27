@@ -604,7 +604,7 @@ out=$(j)
 # order as in liste, HEAD in its place, the wild one last; every row has exactly the agreed keys
 [[ $(jq -c 'map(.name)' <<<"$out") == "[\"beta-repo\",\"HEAD\",\"$w\",\"plain\",\"alpha\",\"boxy\",\"my.proj\",\"sub dir\"]" ]] || die "json order: $out"
 [[ $(jq -r '.[] | select(.wild | not) | .name' <<<"$out") == "$(a liste --kurz | grep -v '^wild ' | sed 's/ · .*//')" ]] || die "json order differs from liste"
-jq -e 'all(.[]; keys == ["agent","art","auftrag","branch","frage","geschrieben","name","ordner","post","schritt","seit","sid","still","tmux","von","wild","zustand"])' <<<"$out" >/dev/null || die "json keys: $out"
+jq -e 'all(.[]; keys == ["agent","art","auftrag","branch","frage","geschrieben","name","ordner","post","schliesst","schritt","seit","sid","still","tmux","von","wild","zustand"])' <<<"$out" >/dev/null || die "json keys: $out"
 jq -e 'map(.zustand) == ["fragt","wartet","wartet","fertig","arbeitet","zu","zu","zu"]' <<<"$out" >/dev/null || die "json zustand: $out"
 jq -e --argjson s $((n - 600)) '.[4] | .seit == $s and .schritt == "Prüft \"x\"" and .sid == "sid-alpha" and .art == "projekt" and .post == false and .wild == false' <<<"$out" >/dev/null || die "json alpha: $out"
 jq -e '.[1] | .art == "head" and .tmux == "HEAD"' <<<"$out" >/dev/null || die "json head: $out"
@@ -612,7 +612,7 @@ jq -e '.[1] | .art == "head" and .tmux == "HEAD"' <<<"$out" >/dev/null || die "j
 jq -e --arg b "${bad//$'\n'/ }" --arg w "$w" '.[2] | .auftrag == $b and .schritt == "" and .sid == "" and .tmux == $w' <<<"$out" >/dev/null || die "json auftrag: $out"
 jq -e '.[0].schritt == "" and .[5].auftrag[:59] == ("x" * 59) and .[5].auftrag[59:] == "…"' <<<"$out" >/dev/null || die "json cut: $out"
 jq -e '.[6] | .tmux == "my_proj" and .post == true' <<<"$out" >/dev/null || die "json post: $out"
-jq -e --arg o "$S/beta-repo/sub dir" 'all(.[:7][]; .ordner == "") and .[7] == {name: "sub dir", tmux: "", zustand: "zu", seit: null, auftrag: "", frage: "", ordner: $o, schritt: "wild Schritt", art: "projekt", post: false, wild: true, sid: "sid-wild1-0000", geschrieben: null, still: false, von: "", branch: "", agent: "claude"}' <<<"$out" >/dev/null || die "json wild: $out"
+jq -e --arg o "$S/beta-repo/sub dir" 'all(.[:7][]; .ordner == "") and .[7] == {name: "sub dir", tmux: "", zustand: "zu", seit: null, auftrag: "", frage: "", ordner: $o, schritt: "wild Schritt", art: "projekt", post: false, wild: true, sid: "sid-wild1-0000", schliesst: "", geschrieben: null, still: false, von: "", branch: "", agent: "claude"}' <<<"$out" >/dev/null || die "json wild: $out"
 for z in waiting:fragt busy:arbeitet idle:zu; do
   st wild1 "${z%:*}"
   [[ $(j | jq -r '.[7].zustand') == "${z#*:}" ]] || die "wild $z: $(j)"
@@ -1203,6 +1203,7 @@ bleibts() { # REASON: it says why, and it does stay
 setz $q zustand fertig zustand_seit "$(vor 14)"
 bleibts "noch nicht so weit"; [[ $(hinweis) == *"schließt in 1 min" ]] || die "the list: $(hinweis)"
 setz $q zustand_seit "$(vor 9)"; [[ $(hinweis) == *"schließt in 6 min" ]] || die "the list: $(hinweis)"
+a zeilen --json | jq -e --arg q "$q" 'any(.[]; .name == $q and .schliesst == "schließt in 6 min") and any(.[]; .name != $q and .schliesst == "")' >/dev/null || die "for the bar: $(a zeilen --json)"
 setz $q zustand_seit "$(vor 16)"; [[ $(grund) == schließt && $(hinweis) == *"schließt gleich" ]] || die "due: $(grund) $(hinweis)"
 for x in wartet fragt arbeitet; do setz $q zustand $x zustand_seit "$(vor 120)"; bleibts "nicht fertig"; done
 setz $q zustand fertig zustand_seit "$(vor 16)"

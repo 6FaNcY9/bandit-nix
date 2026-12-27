@@ -575,13 +575,14 @@ zeilen_json() { # the same rows as one JSON array; the bar and the menu read it
   ! unter_claude || mit="" # a Claude reads other sessions with `lies` or not at all
   rows=$(roh "$mit")
   # the result of a session stays out: whether it may be shown costs up to a second for each (gesperrt), and the bar asks often
-  jq -Rnc --slurpfile schritte <(schritte 2) --rawfile bei <(beiwerk <<<"$rows") --argjson jetzt "$(now)" --argjson still "${ARBEIT_STILL:-600}" '
+  jq -Rnc --slurpfile schritte <(schritte 2) --rawfile bei <(beiwerk <<<"$rows") --rawfile zu <(schliesst <<<"$rows") --argjson jetzt "$(now)" --argjson still "${ARBEIT_STILL:-600}" '
     ($bei | split("\n") | map(split("\u001f") | select(.[0] == "T") | {key: .[1], value: (.[2] | tonumber)}) | from_entries) as $zeit
+    | ($zu | split("\n") | map(split("\u001f") | select(.[0] == "Z") | {key: .[1], value: .[2]}) | from_entries) as $schliesst
     | [inputs | select(. != "") | split("\u001f") | (.[0] == "6") as $wild | $zeit[.[5]] as $t | (.[12:] | join("\u001f")) as $rest | {
     name: .[1], tmux: .[10], zustand: .[2], ordner: (if $wild then $rest else "" end), seit: (.[4] | tonumber? // null), auftrag: (if $wild then "" else $rest end),
     frage: .[7], schritt: ((if .[5] == "" then null else $schritte[0][.[5]] end) // ""), art: (if .[6] == "head" then "head" else "projekt" end),
     post: (.[3] == "1"), wild: $wild, sid: .[5], von: .[9], branch: .[11], agent: "claude",
-    geschrieben: $t, still: (.[2] == "arbeitet" and $t != null and $jetzt - $t > $still)}]' <<<"$rows"
+    schliesst: ((if $wild then null else $schliesst[.[1]] end) // ""), geschrieben: $t, still: (.[2] == "arbeitet" and $t != null and $jetzt - $t > $still)}]' <<<"$rows"
 }
 selbstcheck() { # A1: the internal sessions format still has the fields the lock reads
   local f

@@ -1009,6 +1009,16 @@ testen_sitzungen() {
   tasten 0
   sprung "ohne HEAD startet 0 ihn" "head"
 
+  # nothing in the folder has changed, but the list has (when a session closes by itself): opening asks again
+  liste
+  jq 'map(select(.name != "rezepte"))' "$F/sitzungen.json" >"$F/s" && mv "$F/s" "$F/sitzungen.json"
+  sitzungen_auf
+  sleep 1.3
+  tasten 1
+  sleep 0.3
+  pruefe "beim Öffnen wird die Liste neu gelesen" menue_da
+  tasten Escape
+
   # the list changes while it is open
   liste
   sitzungen_auf
