@@ -257,7 +257,7 @@ taste M-g; sieht 'REPO +projekt'; taste /; taste -l .worktrees/neben; sieht 'Suc
 wartet '[[ $(i_ list-windows -t eins -F "#{pane_current_path}" | paste -sd" ") == *"$r/.worktrees/neben"* ]]'
 taste M-r; sieht 'DIENST +✗ kaputt'; taste /; taste -l kaputt; sieht 'Suche> kaputt'; sleep 0.5; taste Enter; sieht 'protokoll: --user -u kaputt\.service -n 60'; taste q; taste Escape; taste Escape
 # a low window shows rows, not a preview
-for m in git einsatz rechner; do tmux -L niedrig -f "$t/conf" new-session -d -s $m -x 90 -y 11 "$HOME/.local/bin/tafel $m"; done
+for m in git einsatz rechner; do tmux -L niedrig -f "$t/conf" new-session -d -s $m -c "$r" -x 90 -y 11 "$HOME/.local/bin/tafel $m"; done
 for m in "git REPO|DATEI|ZWEIG" "einsatz ZIEL|HORCHT" "rechner PORT|DIENST"; do
   for z in "${m#* }" 'Esc zu'; do
     for ((i = 0; i < 100; i++)); do ! tmux -L niedrig capture-pane -p -t "${m%% *}" | grep -E "$z" >/dev/null || break; sleep 0.1; done
