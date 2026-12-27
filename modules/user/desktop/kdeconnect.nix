@@ -6,20 +6,11 @@
   pkgs,
   ...
 }: let
-  # A received clipboard image lands as a file URL (text/uri-list) pointing into
-  # /tmp/kdeconnect.daemon-*/. Re-offer it as image/png so Ctrl+V pastes the
-  # picture and cliphist stores it. KDE Connect then sends it back once; the
-  # other side keeps its own file URL there (slayerpc: bild-umwandler.ps1), so
-  # the echo stops after one round.
-  imageFix = pkgs.writeShellScript "kdeconnect-image-fix" ''
-    url=$(head -n1 | tr -d '\r')
-    case $url in
-      file:///tmp/kdeconnect.daemon-*/*.png | file:///tmp/kdeconnect.daemon-*/*.PNG) ;;
-      *) exit 0 ;;
-    esac
-    f=''${url#file://}
-    [ -f "$f" ] && exec ${pkgs.wl-clipboard}/bin/wl-copy --type image/png <"$f"
-  '';
+  imageFix = pkgs.writeShellApplication {
+    name = "kdeconnect-image-fix";
+    runtimeInputs = [pkgs.coreutils pkgs.wl-clipboard];
+    text = builtins.readFile ../../../tools/kdeconnect-bild.sh;
+  };
 
   slayerWatch = pkgs.writeShellScript "kdeconnect-slayer-watch" ''
     cli=${config.services.kdeconnect.package}/bin/kdeconnect-cli
@@ -40,7 +31,7 @@ in {
       After = ["graphical-session.target"];
     };
     Service = {
-      ExecStart = "${pkgs.wl-clipboard}/bin/wl-paste --type text/uri-list --watch ${imageFix}";
+      ExecStart = "${pkgs.wl-clipboard}/bin/wl-paste --type text/uri-list --watch ${imageFix}/bin/kdeconnect-image-fix";
       Restart = "on-failure";
       RestartSec = 5;
     };

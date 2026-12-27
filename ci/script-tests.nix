@@ -61,6 +61,7 @@ in {
   test-zsh-compinit = scriptTest "zsh-compinit" ../modules/user/terminal "bash zsh-compinit.test.sh" [pkgs.zsh];
   test-farbe = scriptTest "farbe" ../tools "bash farbe.test.sh" [];
   test-palette = scriptTest "palette" ../tools "bash palette.test.sh" [];
+  test-kdeconnect-bild = scriptTest "kdeconnect-bild" ../tools "bash kdeconnect-bild.test.sh" [];
   test-launcher = scriptTest "launcher" ../tools "bash launcher.test.sh" [];
   test-waybar = scriptTest "waybar" ../tools "bash waybar.test.sh" [];
   # The desktop bar: data scripts, its logic in node, qmllint over the QML (tools/desktop-probe runs it for real).

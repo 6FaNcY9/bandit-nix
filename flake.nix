@@ -541,6 +541,7 @@
         test-tafel
         test-farbe
         test-palette
+        test-kdeconnect-bild
         test-launcher
         test-waybar
         test-leiste
