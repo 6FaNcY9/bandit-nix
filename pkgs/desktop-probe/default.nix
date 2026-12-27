@@ -14,13 +14,16 @@
   gawk,
   glib,
   getconf,
+  git,
   gnugrep,
   gnused,
   grim,
   hyprland,
   jq,
   kitty,
+  less,
   labwc,
+  iproute2,
   libnotify,
   pipewire,
   python3,
@@ -123,7 +126,7 @@ in
     name = "desktop-probe";
     # German quotes and a literal ~ are text for the photo; the $ is for awk, jq and sed.
     excludeShellChecks = ["SC1111" "SC2016" "SC2088"];
-    runtimeInputs = [bash bubblewrap coreutils dbus foot fzf gawk getconf glib gnugrep gnused grim hyprland jq kitty labwc libnotify pipewire python quickshell rofi tmux util-linux wireplumber wtype];
+    runtimeInputs = [bash bubblewrap coreutils dbus foot fzf gawk getconf git glib gnugrep gnused grim hyprland iproute2 jq kitty labwc less libnotify pipewire python quickshell rofi tmux util-linux wireplumber wtype];
     text =
       ''
           PROBE_LEISTE=''${PROBE_LEISTE:-${../../modules/user/desktop/leiste}}
@@ -142,6 +145,7 @@ in
           PROBE_MAUS=${./maus.py}
           PROBE_KACHELN=${../../modules/user/desktop/hyprland/kacheln.lua}
           PROBE_ARBEIT=${../../tools/arbeit}
+          PROBE_TAFEL=${../../tools/tafel.py}
           PROBE_TMUX=${../../modules/shared/tmux.conf}
         PROBE_DBUS=${dbus}/share/dbus-1/session.conf
         export PROBE_FOOT=${foot-ini}

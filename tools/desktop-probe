@@ -6,7 +6,7 @@
 # (two silent outputs), a mocked UPower, BlueZ and NetworkManager and invented windows, sessions and IPs (documentation ranges).
 # Env from pkgs/desktop-probe: PROBE_LEISTE (QML folder), PROBE_KONFIG (its JSON), PROBE_FONTS (fontconfig file),
 # PROBE_ROFI (rofi themes, only for the scene starter), PROBE_FARBEN (hex: quiet, accent, border, ground), PROBE_TZDIR, PROBE_DBUS (session.conf), PROBE_FOOT (foot.ini), PROBE_AKKU (the UPower mock),
-# PROBE_KACHELN (hyprland/kacheln.lua), PROBE_FUNK (the BlueZ and NetworkManager mocks), PROBE_MAUS (the mouse), PROBE_ARBEIT and PROBE_TMUX (tools/arbeit and tmux.conf, for Alt+S),
+# PROBE_KACHELN (hyprland/kacheln.lua), PROBE_FUNK (the BlueZ and NetworkManager mocks), PROBE_MAUS (the mouse), PROBE_ARBEIT, PROBE_TAFEL and PROBE_TMUX (tools/arbeit, tools/tafel.py and tmux.conf, for the tmux menus),
 # PROBE_PROGRAMM (the programs in the background), PROBE_LOS (the folder of los.py), PROBE_REGEL (the window rule of los).
 set -euo pipefail
 
@@ -23,11 +23,31 @@ Szenen: arbeit arbeit-haupt arbeit-reiter leer alltag zwoelf einsatz stream warn
         menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn
         meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen
         menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen
+        tmux-menue tmux-fenster tmux-zu tmux-wahl tmux-claude tmux-git tmux-einsatz tmux-rechner (auch mit -schmal, -stream, -stream-schmal)
 Andere Leiste zeigen: PROBE_LEISTE=~/src/…/leiste desktop-probe foto alltag
 EOF
 }
 
 # ── inside the cage ──
+tafel_daten() { # an invented repository, engagement and listener for the menus of tafel
+  local r=/tmp/home/src/laden e=/tmp/home/pentest/acme-labor
+  export GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@x
+  mkdir -p "$r/src" "$e"/{discovery,enum,exploit,loot,hosts/web01,hosts/db01}
+  git init -q -b main "$r"
+  printf '%s\n' .worktrees >"$r/.gitignore"
+  seq 40 >"$r/src/kasse.py"; seq 9 >"$r/src/preise.py"
+  git -C "$r" add -A && git -C "$r" commit -qm "Kasse: Summe je Tag" && git -C "$r" update-ref refs/remotes/origin/main HEAD
+  git -C "$r" worktree add -q -b rechnung "$r/.worktrees/rechnung"
+  git -C "$r" checkout -q -b kasse
+  echo neu >"$r/src/bon.py"; git -C "$r" add -A && git -C "$r" commit -qm "Bon drucken"
+  sed -i '7,9d;20s/.*/neue Zeile/' "$r/src/kasse.py"; echo 10 >>"$r/src/preise.py"; echo x >"$r/notiz.txt"
+  touch "$e"/{STATE.md,scope.md,enum/a,enum/b,discovery/c,loot/d}
+  printf 'engagement=acme-labor\ntarget=192.0.2.40\nlport=4444\n' >/tmp/home/src/sec/.pentest-session
+  printf '%s\n' '# Scope' '## Freigegeben' '| Name | Host / IP | Grund | Zeitraum | Erlaubte Tests |' \
+    '| acme-labor | 192.0.2.40, 192.0.2.41 | eigenes Labor | unbefristet | Scan, Web, Exploit |' >/tmp/home/src/scope.md
+  (cd "$r" && exec python3 -m http.server -b 127.0.0.1 3000 >/dev/null 2>&1) &
+  (cd "$e" && exec python3 -m http.server 8000 >/dev/null 2>&1) &
+}
 F=/tmp/home/falsch # what the fake commands print and the shell reads
 bis() { # bis COMMAND...: until it succeeds, at most 10 s
   local i
@@ -853,8 +873,8 @@ sitzungen_auf() {
   sleep 0.4
 }
 
-echte() { # echte NAME STATE
-  tmux new-session -d -s "$1" -c /tmp "bash /desktop-probe _text ${1%/*}"
+echte() { # echte NAME STATE [FOLDER]
+  tmux new-session -d -s "$1" -c "${3:-/tmp}" "bash /desktop-probe _text ${1%/*}"
   jq -n --arg n "$1" --arg z "$2" --arg p "$(tmux display -p -t "=$1:" '#{pane_id}')" --arg s "$(tmux display -p '#{socket_path}')" --argjson t "$(date +%s)" \
     '{name: $n, projekt: $n, ordner: "/tmp", art: "projekt", von: "vino", auftrag: "", sid: "", zustand: $z, zustand_seit: $t, start: $t, pane: $p, server: $s}' \
     >~/.local/state/arbeit/sitzungen/"${1//\//__}.json"
@@ -1396,11 +1416,15 @@ innen() {
     fi
     if [[ $arg == tmux-* ]]; then # the real menu, question and picker of tmux in a window; the names are invented
       sed "1s|.*|#!$BASH|" /arbeit >~/.local/bin/arbeit # whole, with the picker
+      { echo "#!$(command -v python3)"; cat /tafel.py; } >~/.local/bin/tafel
+      chmod +x ~/.local/bin/tafel
+      tafel_daten
+      [[ $arg != *-stream* ]] || : >"$XDG_RUNTIME_DIR/bar-stream-manual"
       tmux -f /tmux.conf start-server \; set -g exit-empty off
       while read -r a b; do tmux set -g "@$a" "$b"; done < <(jq -r '.farben | "akzent \(.akzent)", "flaeche \(.flaeche)", "leise \(.leise)",
-        "achtung \(.achtung)", "sitzung \(.flaechen[0])", "fenster \(.flaechen[1])", "gut \(.flaechen[1])", "teilen \(.flaechen[2])"' /konfig.json) # as tools.nix does
+        "achtung \(.achtung)", "sitzung \(.flaechen[0])", "fenster \(.flaechen[1])", "gut \(.flaechen[1])", "teilen \(.flaechen[2])", "blau #7daea3", "fehler #ea6962"' /konfig.json) # as tools.nix does
       tmux set -g status off # the laptop's own line is not in this file
-      echte HEAD wartet && echte laden/kasse arbeitet && echte wiki fragt && echte garten fertig && echte rezepte wartet
+      echte HEAD wartet && echte laden/kasse arbeitet /tmp/home/src/laden && echte wiki fragt && echte garten fertig && echte rezepte wartet
       lua 'hl.dsp.focus({ workspace = "8" })'
       a=()
       [[ $arg != *-schmal ]] || a=(--window-size-chars 45x30)
@@ -1410,8 +1434,13 @@ innen() {
       sleep 1
       case $arg in
       tmux-menue*) wtype -M alt -k m -m alt ;;
+      tmux-fenster*) wtype -M alt -k m -m alt && sleep 0.5 && wtype f ;;
+      tmux-claude*) wtype -M alt -k a -m alt ;;
+      tmux-git*) wtype -M alt -k g -m alt && sleep 1 && wtype -k Down ;;
+      tmux-einsatz*) wtype -M alt -k e -m alt && sleep 1 && wtype -k Down -k Down -k Down ;;
+      tmux-rechner*) wtype -M alt -k r -m alt ;;
       tmux-zu*) wtype -M alt -k x -m alt ;;
-      tmux-wahl*) tmux display-popup -c "$(tmux list-clients -F '#{client_name}')" -E -w 90% -h 60% "~/.local/bin/arbeit wahl" & ;;
+      tmux-wahl*) wtype -M alt -k s -m alt ;;
       esac
       sleep 1.5
     fi
@@ -1472,7 +1501,7 @@ befehl=${1:-hilfe} arg="" ziel=""
 szenen=" arbeit arbeit-haupt arbeit-reiter leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter "
 szenen+="menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus "
 szenen+="menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn "
-szenen+="menue-sitzungen-zu tmux-menue tmux-menue-schmal tmux-zu tmux-zu-schmal tmux-wahl tmux-wahl-schmal menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen menue-kalender "
+szenen+="menue-sitzungen-zu tmux-menue tmux-menue-schmal tmux-fenster tmux-zu tmux-zu-schmal tmux-wahl tmux-wahl-schmal tmux-wahl-stream tmux-wahl-stream-schmal tmux-claude tmux-claude-schmal tmux-claude-stream tmux-claude-stream-schmal tmux-git tmux-git-schmal tmux-git-stream tmux-git-stream-schmal tmux-einsatz tmux-einsatz-schmal tmux-einsatz-stream tmux-einsatz-stream-schmal tmux-rechner tmux-rechner-schmal tmux-rechner-stream tmux-rechner-stream-schmal menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen menue-kalender "
 szenen+="meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen "
 case $befehl in
 foto)
@@ -1506,7 +1535,7 @@ bwrap --unshare-all --die-with-parent --new-session --clearenv \
   --tmpfs /tmp --bind "$ordner" /probe --ro-bind "$(realpath -- "$PROBE_LEISTE")" /leiste \
   --ro-bind "$(realpath -- "${BASH_SOURCE[0]}")" /desktop-probe --ro-bind "$PROBE_AKKU" /desktop-probe-akku \
   --ro-bind "$PROBE_MAUS" /desktop-probe-maus --ro-bind "$PROBE_FUNK" /desktop-probe-funk \
-  --ro-bind "$(realpath -- "$PROBE_ROFI")" /rofi --ro-bind "$PROBE_ARBEIT" /arbeit --ro-bind "$PROBE_TMUX" /tmux.conf \
+  --ro-bind "$(realpath -- "$PROBE_ROFI")" /rofi --ro-bind "$PROBE_ARBEIT" /arbeit --ro-bind "$PROBE_TAFEL" /tafel.py --ro-bind "$PROBE_TMUX" /tmux.conf \
   --ro-bind "$PROBE_PROGRAMM" /desktop-probe-programm --ro-bind "$PROBE_LOS" /tools --ro-bind "$PROBE_REGEL" /los-regel.lua \
   --ro-bind "$PROBE_KACHELN" /kacheln.lua \
   --ro-bind "$(realpath -- "$PROBE_KONFIG")" /konfig.json --setenv LEISTE_KONFIG /konfig.json \
