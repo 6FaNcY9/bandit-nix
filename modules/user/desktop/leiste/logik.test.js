@@ -634,7 +634,7 @@ test("sections: stream mode shows no name and no address, but still acts", () =>
     for (const nr of [0, 3, 4, 5]) {
         const sichtbar = JSON.stringify(L.bereiche(geheim, nr, 0).map(b => [b.titel, b.zustand, b.zeilen.map(z => [z.text, z.zustand, z.knoepfe.map(k => k.wort)])]));
         assert.doesNotMatch(sichtbar, /Maus|Kopfhörer|Fernseher|Heimnetz|Werkstatt|Zug|Garten|Nachbar|Büro|Labor|192|198/);
-        assert.match(sichtbar, /verborgen verbunden.*verborgen, gut.*verborgen an/);
+        assert.match(sichtbar, /Name verborgen · verbunden.*Name verborgen · gut.*Name verborgen · an/);
     }
     assert.deepEqual(drueck("4 " + "runter ".repeat(7) + "enter", geheim).taten, ["kopieren lan"]);
     assert.deepEqual(drueck("3 runter enter", geheim).taten, ["btAn k"]);

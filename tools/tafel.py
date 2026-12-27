@@ -924,7 +924,8 @@ def tafel_rechner(t):
             continue
         offen = adresse == "0.0.0.0"
         if t.schmal:
-            text = f":{port:<6}{sauber(name or 'System')} " + (f("achtung", adresse) + " " if offen else "") + leise(links_kurz(wo if name else "", 18))
+            text = f":{port:<6}{sauber(name or 'System')} " + (f("achtung", adresse) + " " if offen else "")
+            text += leise(links_kurz(wo if name else "", max(8, voll - len(sichtbar(text)))))
         else:
             seit = leise(f"seit {dauer(JETZT - p['start'])}") if p and voll >= 77 else ""
             text = f"  {spalte(f':{port}', 8)}{spalte(f('achtung', adresse) if offen else leise(kurz(adresse, b_adresse - 2)), b_adresse)}" + spalte(kurz(sauber(name or "–"), b_name - 10) + leise(f" ({p['pid']})" if p else ""), b_name) + spalte(leise(links_kurz(wo, b_wo - 2)), b_wo) + seit
@@ -1008,6 +1009,8 @@ def text_rechner(schluessel, ganz):
         if stream() and (not p["ordner"] or privat(p["ordner"])):
             return "Im Stream verborgen."
         zeile = sauber(p["name"]) + leise(" · die ganze Zeile ist im Stream verborgen") if stream() else sauber(" ".join(p["argv"]))
+        if not ganz:  # the preview is small: without the long folder in the store
+            zeile = re.sub(r"/nix/store/[^/ ]+/(?:s?bin/)?", "", zeile)
         return zeile + "\n" + leise(f"Ordner {sauber(kurzpfad(p['ordner'])) or '–'} · pid {p['pid']}")
     if art in ("docker", "podman") and wert:
         for name, status, ports, bild, ordner in container(art) or []:

@@ -1918,7 +1918,11 @@ auswahl() {
       nb = b < 70 ? 16 : b < 110 ? 24 : 30
       voller = "━━━━━━━━━━"
       split("fragt fragen wartet warten arbeitet arbeiten fertig fertig zu zu", w, " ")
-      for (i = 1; i <= (b < 70 && menue != "claude" ? 3 : 9); i += 2) if (n[w[i]]) kopf = kopf (kopf == "" ? "" : " · ") n[w[i]] " " w[i + (n[w[i]] > 1)]
+      for (i = 1; i <= (b < 70 && menue != "claude" ? 3 : 9); i += 2) if (n[w[i]]) {
+        l = n[w[i]] " " w[i + (n[w[i]] > 1)]
+        if (menue == "claude" && length(anz " Claude · " kopf " · " l) > b - 1) break # as a whole or not at all
+        kopf = kopf (kopf == "" ? "" : " · ") l
+      }
       if (ohne && menue == "claude") kopf = kopf (kopf == "" ? "" : " · ") ohne " von Hand gestartet"
       if (menue == "claude") {
         kopf = kopf == "" ? "Kein Claude läuft. Alt+S, dann n öffnet eine Sitzung." : anz " Claude · " kopf

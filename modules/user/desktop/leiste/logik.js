@@ -1003,7 +1003,9 @@ function bereiche(d, offen, seite, tag) {
     return bereichNummern().filter(nr => nr === 1 ? d.sitzungen !== undefined : nr === 7 ? d.programme && d.programme.liste.length > 0 : nr === 8 ? d.system !== undefined
         : nr === 9 ? d.jetzt !== undefined : nr !== 2 || d.meldungen).map(nr => {
         const b = inhalt[nr]();
-        return {nr: nr, titel: BEREICHE[nr].titel, zustand: b.zustand, zeilen: nr === offen ? b.zeilen : [], wochen: nr === offen ? b.wochen : undefined};
+        // "verborgen verbunden" reads like one state
+        const zustand = d.verborgen ? b.zustand.replace(/^verborgen(, | )/, "Name verborgen · ") : b.zustand;
+        return {nr: nr, titel: BEREICHE[nr].titel, zustand: zustand, zeilen: nr === offen ? b.zeilen : [], wochen: nr === offen ? b.wochen : undefined};
     });
 }
 
