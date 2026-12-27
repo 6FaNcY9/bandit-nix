@@ -182,6 +182,20 @@ stand() { # CLAIM → its state as it is now
 # ── who is who ──
 # A claim belongs to a tmux pane. ARBEIT_NAME stays in a process after a rename or a move, so it only counts without tmux.
 feld() { jq -r ".$2 // \"\"" "$1.json"; }
+# verlauf.tsv, for arbeit-messen: time, name, sid, from, to, source. Names and states only. The hook arbeit-zustand.sh writes there too.
+# A line that cannot be written costs only itself
+verlauf() { # verlauf CLAIM TO SOURCE [FROM]: before the claim changes; no line when it stays the same. An empty FROM = a new claim
+  local z=${4-$(feld "$1" zustand)}
+  [[ $z == "$2" ]] || printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(now)" "$(feld "$1" name)" "$(feld "$1" sid)" "$z" "$2" "$3" >>"$state/verlauf.tsv" || true
+}
+berichtigt() { # berichtigt CLAIM NAME SID FROM SINCE TO WHEN: the claim says FROM since SINCE, Claude's own status TO since WHEN. One line per change
+  local d=$state/verlauf.letzt/${1##*/} von=$4 seit="" z=""
+  read -r seit z 2>/dev/null <"$d" || true # what the last line said, and about which state of the claim
+  [[ $seit != "$5" ]] || von=$z
+  [[ $von != "$6" && $5 =~ ^[0-9]+$ && $7 =~ ^[0-9]+$ ]] && (($7 > $5)) || return 0 # an older status: the hook knows better
+  { mkdir -p "${d%/*}" && printf '%s\t%s\t%s\t%s\t%s\tstatus\n' "$7" "$2" "$3" "$von" "$6" >>"$state/verlauf.tsv" &&
+    printf '%s %s\n' "$5" "$6" >"$d"; } 2>/dev/null || true
+}
 # another tmux server (a test with tmux -L) counts its panes from %0 too: nothing there belongs to our claims
 fremder_server() { [[ -n ${TMUX:-} && $(basename -- "${TMUX%%,*}") != "${ARBEIT_SOCKET:-default}" ]]; }
 server_pfad() { # the socket of the tmux server that `tmux` asks here, also when none runs
@@ -372,6 +386,7 @@ starten() {
     '{name: $name, projekt: $projekt, ordner: $ordner, branch: $branch, auftrag: $auftrag, von: $von, start: $start,
       zustand: $z, zustand_seit: $start, ergebnis: "", sid: $sid, pane: "", server: $server, art: $art, hand: false}' >"$f.json.tmp"
   mv -- "$f.json.tmp" "$f.json"
+  verlauf "$f" "$z" start ""
   # 9>&-: a tmux server started here must not inherit the lock (it would hold it forever).
   # argv form: tmux execs it without a shell, so no name or path is ever parsed as shell code
   pane=$(tmux new-session -d -P -F '#{pane_id}' -s "$(tname "$name")" -c "${dir//#/##}" -x 200 -y 50 \
@@ -417,6 +432,7 @@ lauf() {
   # Claude closed: the shell stays (spec 6, zustand zu). The session may have another name by now
   f=$(datei "$(ich)")
   if [[ -f $f.json ]]; then
+    [[ $(feld "$f" zustand) == fertig ]] || verlauf "$f" zu lauf
     jq --argjson t "$(now)" 'if .zustand != "fertig" then .zustand = "zu" | .zustand_seit = $t else . end' "$f.json" >"$f.json.tmp" &&
       mv -- "$f.json.tmp" "$f.json"
   fi
@@ -495,7 +511,7 @@ vor_dauer() { local d; d=$(dauer "$1"); [[ $d == jetzt ]] && printf "gerade eben
 # \x1f (read collapses empty tab fields); sorted by need, wild ones last (rank 6, cwd in place of the auftrag); moves stale claims to alt/
 # frage: the first question of the open dialog, in one line; empty for a permission prompt, the hook does not note its text
 roh() { # roh [frage|bild]: the open questions only when asked for; bild = for the picker, which shows the owner that screen anyway
-  local c f n z zs sid o st art r a post kopfpane frage text pane erg v b t live namen known pid cwd
+  local c f n z zs sid o st art r a post vor kopfpane frage text pane erg v b t live namen known pid cwd
   local -A da=()
   live=$(live_sessions)
   while IFS=$'\x1f' read -r pid sid cwd st a; do
@@ -511,7 +527,8 @@ roh() { # roh [frage|bild]: the open questions only when asked for; bild = for t
     fi
     if [[ -n $sid && -n ${da[$sid]+x} ]]; then
       IFS=$'\x1f' read -r r pid <<<"${da[$sid]}"
-      z=$(richtig "$z" "$r")
+      vor=$z z=$(richtig "$z" "$r")
+      berichtigt "$f" "$n" "$sid" "$vor" "$zs" "$z" "$pid"
       # its time, not the hook's: the hook comes seconds later or never, and wache would take that for news again
       if [[ $r:$z =~ ^(waiting:fragt|(idle|shell):wartet)$ && $pid =~ ^[1-9][0-9]*$ ]]; then
         zs=$pid
@@ -657,6 +674,7 @@ kopf() {
       pane=$(feld "$f" pane)
       # "bash" is also what a pane with a running Claude shows
       if [[ $pane =~ ^%[0-9]+$ && $(tmux display -p -t "$pane" '#{pane_current_command}' 2>/dev/null) =~ ^(zsh|bash)$ ]] && ! claude_im_pane "$pane"; then
+        verlauf "$f" wartet start
         jq --argjson t "$(now)" '.zustand = "wartet" | .zustand_seit = $t' "$f.json" >"$f.json.tmp" && mv -- "$f.json.tmp" "$f.json"
         tmux respawn-pane -k -c "$HOME" -t "$pane" -- "$self" _lauf HEAD 9>&-
       fi
@@ -733,6 +751,7 @@ fertig() {
   # shellcheck disable=SC2016 # jq program
   (
     flock -w 5 9 || die "Sperre seit 5 s belegt – nochmal versuchen"
+    verlauf "$f" fertig fertig
     aendern "$f" --arg s "$satz" --argjson t "$(now)" '.zustand = "fertig" | .zustand_seit = $t | .ergebnis = $s'
   ) 9>"$state/lock"
   v=$(feld "$f" von)
@@ -845,7 +864,7 @@ auto_zu() { # auto_zu [--probe]
     [[ $id == \$* ]] || continue # ended meanwhile: -t "" would close another session
     tmux kill-session -t "$id" 2>/dev/null || true
     ! tmux has-session -t "$id" 2>/dev/null || continue
-    printf '%s\t%s\t%s\t%s\tweg\tzu-auto\n' "$(now)" "$n" "$(feld "$f" sid)" "$t" >>"$state/verlauf.tsv"
+    verlauf "$f" weg zu-auto "$t"
     printf '%s\tvon selbst\tauto-zu %s\n' "$(date '+%F %T')" "$n" >>"$state/protokoll"
     ablegen "$f"
   done
@@ -893,7 +912,7 @@ ohne_eintrag_zu() { # ohne_eintrag_zu TMUX-ID
   schliessen "$id"
 }
 zumachen() { # zumachen NAME [--ja]
-  local name=$1 wie=$1 f z id p start ans=n frage
+  local name=$1 wie=$1 f z id p start ans=n frage sid wer
   f=$(datei "$name")
   if [[ -f $f.json ]] && woanders "$f" && beendet "$f"; then ablegen "$f"; fi
   [[ -f $f.json ]] || die "keine Sitzung »$name« (arbeit liste)"
@@ -907,9 +926,9 @@ zumachen() { # zumachen NAME [--ja]
   unter_claude || wie=$(nenn "$name")
   frage="Sitzung $wie schließen?"
   z=$(stand "$f")
-  # while the question is open the session may get another name: its id stays, and so do pane and start of the claim
+  # while the question is open the session may get another name: its id stays, and so do pane, start and sid of the claim
   id=$(pane_info "=$(tname "$name"):" '#{session_id}') || id=""
-  p=$(feld "$f" pane) start=$(feld "$f" start)
+  p=$(feld "$f" pane) start=$(feld "$f" start) sid=$(feld "$f" sid)
   if [[ $z == arbeitet && ${2:-} != --ja ]]; then
     frage="$wie arbeitet gerade. Trotzdem schließen?"
   elif [[ $z == arbeitet ]]; then
@@ -926,13 +945,16 @@ zumachen() { # zumachen NAME [--ja]
     echo "Nichts geschlossen."
     return 0
   fi
-  protokoll "zu $name"
+  protokoll "zu $name" immer
+  wer=vino
+  ! unter_claude || wer=head
   if [[ ${2:-} == --ja ]]; then
     tmux kill-session -t "=$(tname "$name")" 2>/dev/null || true
   else
     schliessen "${id:-=$(tname "$name")}"
   fi
   [[ -z $id ]] || ! tmux has-session -t "$id" 2>/dev/null || die "$wie ließ sich nicht schließen"
+  printf '%s\t%s\t%s\t%s\tweg\tzu-%s\n' "$(now)" "$name" "$sid" "$z" "$wer" >>"$state/verlauf.tsv" || true
   # no hit: a listing was faster and has put it away
   f=$(jq -r --arg p "$p" --arg s "$start" 'select(.pane == $p and (.start | tostring) == $s) | input_filename' "$sitz"/*.json 2>/dev/null | head -n1) || true
   [[ -z $f ]] || ablegen "${f%.json}"
@@ -1232,6 +1254,7 @@ stopp() { # stopp NAME: Esc while Claude works. Never into a dialog: there it wo
   done
   (
     flock -w 5 9 || exit 0
+    verlauf "$f" wartet stopp
     aendern "$f" --argjson t "$(now)" '.zustand = "wartet" | .zustand_seit = $t | del(.dialog)' # no hook runs after Esc
   ) 9>"$state/lock"
   echo "Angehalten: $name"
@@ -1513,6 +1536,7 @@ aufnehmen() { # aufnehmen PANE NAME HAND: a claim for a Claude that arbeit did n
     '{name: $name, projekt: "", ordner: "", branch: "", auftrag: "", von: "vino", start: $t, zustand: "wartet",
       zustand_seit: $t, ergebnis: "", sid: "", pane: $pane, server: $server, art: "projekt", hand: $hand, benennen: true}' >"$f.json.tmp"
   mv -- "$f.json.tmp" "$f.json"
+  verlauf "$f" wartet start ""
   printf '%s' "$f"
 }
 # shellcheck disable=SC2016 # jq programs

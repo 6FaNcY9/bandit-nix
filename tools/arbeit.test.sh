@@ -89,6 +89,12 @@ live() {
 }
 sess() { [[ -f $TS ]] && cat "$TS"; true; }
 claim() { jq -r ".$2" "$t/state/sitzungen/${1//\//__}.json"; }
+# verlauf NAME SID FROM TO SOURCE [COUNT]: this line is that often in verlauf.tsv (once)
+verlauf() {
+  local n
+  n=$(cut -f2- "$t/state/verlauf.tsv" 2>/dev/null | grep -cxF -- "$1"$'\t'"$2"$'\t'"$3"$'\t'"$4"$'\t'"$5") || true
+  [[ $n == "${6:-1}" ]] || die "verlauf.tsv (line ${BASH_LINENO[0]}): $n times $*: $(cat "$t/state/verlauf.tsv" 2>&1)"
+}
 
 # setz NAME KEY VALUE...: change claim fields (strings; numbers with --argjson semantics via jq)
 setz() {
@@ -225,6 +231,7 @@ grep -q -- --effort "$LOG.claude-args"
 grep -qE '^(CLAUDECODE|ANTHROPIC_BASE_URL|ANTHROPIC_API_KEY|CLAUDE_CONFIG_DIR)=' "$LOG.claude-env" && die "env not scrubbed"
 grep -qx ARBEIT_NAME=alpha "$LOG.claude-env"
 [[ $(claim alpha zustand) == zu ]] # Claude closed, shell stays
+verlauf alpha "" "" arbeitet start; verlauf alpha "" arbeitet zu lauf # closed twice, changed once
 # every -t starts with = or is a pane id
 reset
 live x "$S/alpha"
@@ -325,6 +332,7 @@ calls | gq '^respawn-pane' && die "respawn over a running program"
 PANECMD=zsh a head >/dev/null
 PANECMD=zsh a head >/dev/null
 [[ $(calls | grep -c '^respawn-pane .*_lauf HEAD') == 1 && $(claim HEAD zustand) == wartet ]] || die "head respawn: $(calls)"
+verlauf HEAD "" "" wartet start; verlauf HEAD "" wartet zu lauf; verlauf HEAD "" zu wartet start
 mkdir -p "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}"
 touch "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}/x.jsonl"
 a _lauf HEAD
@@ -376,6 +384,7 @@ ARBEIT_NAME=HEAD a alpha "tu was" >/dev/null
 : >"$LOG.bm"
 ARBEIT_NAME=alpha a fertig "Alles erledigt." >/dev/null
 [[ $(claim alpha zustand) == fertig && $(claim alpha ergebnis) == "Alles erledigt." ]]
+verlauf alpha "" arbeitet fertig fertig; ! gq erledigt <"$t/state/verlauf.tsv" || die "the result is in the log"
 grep -qE '^bm write chat/testdev-99887766/[0-9]{8}-[0-9]{6}-alpha\.md$' "$LOG.bm" && grep -q 'Alles erledigt.' "$LOG.bm"
 # fertig_outside_arbeit_session_exit2
 rc=0; a fertig "x" 2>/dev/null || rc=$?
@@ -395,9 +404,18 @@ setz alpha zustand fertig
 echo n | a zu alpha >/dev/null
 grep -qx alpha "$TS"
 : >"$LOG"
+gq -P '\tzu alpha' <"$t/state/protokoll" && die "logged without a yes"
 echo j | a zu alpha >/dev/null
+gq -P '\tvino\tzu alpha' <"$t/state/protokoll" && gq -P '^\d+\talpha\t.*\tweg\tzu-vino$' <"$t/state/verlauf.tsv" || die "his own close is not in the logs"
 [[ $(sess) == alpha/zweites ]] && calls | gq -xF 'kill-session -t =alpha'
 [[ -f $t/state/sitzungen/alt/alpha.json && ! -e $t/state/sitzungen/alpha.json ]]
+
+# a log that cannot be written stops no work
+reset
+mkdir -p "$t/state/verlauf.tsv"
+a alpha "tu was" >/dev/null 2>&1 || die "not started without the log"
+echo j | a zu alpha >/dev/null 2>&1 || die "not closed without the log"
+[[ $(sess) != *alpha* && -f $t/state/sitzungen/alt/alpha.json ]] || die "half closed without the log"
 
 # the claim stays while its tmux session is still there
 reset
@@ -1508,6 +1526,7 @@ vino "bash $tool vollmacht farbe 1h" j; h 'antwort farbe 1'; [[ $(ergebnis "$w")
 # stopp: only while it works; the claim says wartet, sag can go on. A new task after fertig needs the authority too
 zeige "$w" farbe arbeit; h 'zu farbe --ja'; [[ $rc == 1 && $out == "farbe arbeitet noch."* ]] || die "zu --ja while it works: $out"
 h 'stopp farbe'; [[ $rc == 0 && $(ergebnis "$w") == ESC && $(claim farbe zustand) == wartet ]] || die "stopp: $out"
+verlauf farbe sid-farbe arbeitet wartet stopp
 tmux -u capture-pane -p -t "$w" | gq "Bau etwas" && die "the old prompt is left in the input line"
 nein 'stopp farbe'
 ENDE=shell zeige "$w" farbe arbeit; h 'stopp farbe'; [[ $rc == 0 && $(claim farbe zustand) == wartet ]] || die "stopp with a command in the background: $out"
@@ -1517,10 +1536,23 @@ vino "bash $tool vollmacht weg"; [[ $(a vollmacht) == "Keine Sitzung"* ]] || die
 h 'sag beta-repo "Noch etwas"'; [[ $out == *"nichts getippt"* ]] || die "sag after fertig without authority: $out"
 nein 'zu beta-repo --ja'
 vino "bash $tool vollmacht beta-repo 5m" j; h 'zu beta-repo --ja'; [[ $rc == 0 && ! -e $t/state/sitzungen/beta-repo.json ]] || die "zu --ja: $out"
+gq -P '^\d+\tbeta-repo\tsid-beta\t(fertig|wartet)\tweg\tzu-head$' <"$t/state/verlauf.tsv" || die "HEAD's close is not in the log: $(cat "$t/state/verlauf.tsv")"
 [[ $(a protokoll 3) == *"zu beta-repo"* && $(a protokoll) == *$'\tvino\tvollmacht beta-repo 5m'* ]] || die "protokoll: $(a protokoll)"
 
 # ── the state is what Claude says: no hook runs after "Yes", after Esc, or at the trust question ──
 zustand() { a liste | awk -v n="$1" '$1 == n {print $2}'; }
+# each change that only Claude's status tells is one line in the log, with its time, however often somebody looks
+zeige "$w" farbe arbeit; x=$ARBEIT_SESSIONS/$(tmux display -p -t "$w" '#{pane_pid}').json
+status() { jq --arg s "$1" --argjson t "$2" '.status = $s | .statusUpdatedAt = $t * 1000' "$x" >"$t/c" && cp "$t/c" "$x"; a liste >/dev/null; a liste >/dev/null; }
+um() { gq -xF "$1"$'\tfarbe\tsid-farbe\t'"$2"$'\t'"$3"$'\tstatus' <"$t/state/verlauf.tsv" || die "no status line $*: $(cat "$t/state/verlauf.tsv")"; }
+zeilen_status() { grep -c $'\tstatus$' "$t/state/verlauf.tsv" || true; }
+: >"$t/state/verlauf.tsv"
+setz farbe zustand fragt zustand_seit 1000; status waiting 995; [[ $(zeilen_status) == 0 ]] || die "nothing changed"
+status busy 1090; um 1090 fragt arbeitet # "Yes" to a permission prompt
+status waiting 1200; um 1200 arbeitet fragt # the next prompt, before its hook
+setz farbe zustand_seit 1205; status waiting 1200; [[ $(zeilen_status) == 2 ]] || die "the hook's line came, one more is wrong: $(cat "$t/state/verlauf.tsv")"
+status busy 1300; um 1300 fragt arbeitet
+setz farbe zustand arbeitet zustand_seit 2000; status idle 1999; [[ $(zeilen_status) == 3 ]] || die "a status from before the hook: $(cat "$t/state/verlauf.tsv")"
 zeige "$w" farbe arbeit; setz farbe zustand fragt; [[ $(zustand farbe) == arbeitet ]] || die "after Yes: $(a liste)"
 zeige "$w" farbe rechte; setz farbe zustand arbeitet; [[ $(zustand farbe) == fragt ]] || die "open prompt: $(a liste)"
 tmux send-keys -t "$w" 1; ergebnis "$w" >/dev/null; [[ $(zustand farbe) == wartet ]] || die "idle: $(a liste)"
