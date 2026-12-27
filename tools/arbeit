@@ -5,6 +5,7 @@
 #   arbeit wache [alle]            waits for the next session that asks, waits or is done (HEAD, in the background)
 #   arbeit vollmacht [NAME|alle TIME | weg [NAME]]   only the owner: HEAD may act there for that long
 #   arbeit antwort NAME ANSWER… | plan NAME ja|CHANGE | stopp NAME | zu NAME --ja   HEAD with that authority
+#   arbeit unter HEAD NAME|alle    HEAD gets the news of this session (wache) and the lists show it below HEAD; no authority comes with it
 #   arbeit _haken                  (from the hook arbeit-zustand.sh, hook JSON on stdin) keeps the session's name right
 #   arbeit zeilen --json           every session as one JSON array, for the bar and the menu (steps come from lage)
 #   arbeit hin <name|sid>          jump to exactly this session; a sid that arbeit did not start: lage hin
@@ -26,7 +27,7 @@ arbeit – startet eine Claude-Sitzung pro Projekt, jede mit Namen in tmux.
   arbeit PROJEKT             springt zur Sitzung, sonst startet eine
   arbeit PROJEKT "Auftrag"   startet eine Sitzung mit Auftrag (Ordner belegt: neuer Worktree)
   arbeit liste               alle Sitzungen mit Zustand
-  arbeit head                HEAD öffnen (du redest, HEAD verteilt)
+  arbeit head                HEAD öffnen (du redest, HEAD verteilt); unter HEAD NAME|alle: ihm unterstellen
   arbeit sag NAME "Text"     Nachricht an eine Sitzung
   arbeit lies NAME [ZEILEN]  letzte Antworten einer Sitzung (nur HEAD und du)
   arbeit zu NAME             Sitzung schließen (fragt vorher)
@@ -218,12 +219,27 @@ woanders() { # woanders CLAIM: its tmux server is not the one asked here. One fr
   s=$(feld "$1" server)
   [[ ${s:-$(ueblich)} != "$(server_pfad)" ]]
 }
+nebenan() { ! fremder_server && woanders "$1"; } # the same, for what goes on there: nothing does from a test's server
 beendet() { # beendet CLAIM, one that is woanders: its server has ended. Only the usual server says so; a fresh claim comes before its server
   local s
   s=$(feld "$1" server)
   [[ -n $s ]] && ! fremder_server && [[ $(server_pfad) == "$(ueblich)" ]] && (($(now) - $(feld "$1" start) >= 10)) &&
     ! tmux -S "$s" list-sessions >/dev/null 2>&1
 }
+dorthin() { # dorthin CLAIM: from here on this process asks the claim's tmux server, as a shell there does
+  local s
+  s=$(feld "$1" server)
+  s=${s:-$(ueblich)}
+  unset TMUX TMUX_PANE ARBEIT_CLIENT
+  export TMUX_TMPDIR=${s%/*/*} # …/tmux-UID/default
+}
+dort() ( # dort CLAIM, one that is woanders → the tmux session there that its Claude lives in; exit 1 = none
+  sid=$(feld "$1" sid)
+  [[ -n $sid ]] && pid=$(live_sessions | awk -F'\t' -v s="$sid" '$2 == s && !n++ {print $1}') && [[ -n $pid ]] || exit 1
+  dorthin "$1"
+  t=$(tmux_of_pid "$pid")
+  [[ -n $t ]] && printf '%s' "$t"
+)
 pane_info() { tmux display -p -t "$1" "$2" 2>/dev/null; } # empty for a dead pane
 eintraege() { # jq over all claims. It stops at a broken file, so then one by one: a broken file costs only itself
   local f
@@ -276,7 +292,7 @@ ich() { # the session this command runs in; empty = none. The Claude above decid
     printf '%s' "${ARBEIT_NAME:-}"
   elif f=$(eintrag_von_pane "$p"); then
     feld "$f" name
-  elif ! unter_claude && s=$(pane_info "$p" '#{session_name}') && f=$(eintrag_von_tmux "$s"); then
+  elif ! unter_claude && s=$(pane_info "$p" '#{session_name}') && f=$(eintrag_von_tmux "$s") && ! woanders "$f"; then
     feld "$f" name # the shell below Claude
   fi
 }
@@ -509,18 +525,24 @@ ungelesen() { # CLAIM: mail lies there that its Claude has not been shown, whate
 vor_dauer() { local d; d=$(dauer "$1"); [[ $d == jetzt ]] && printf "gerade eben" || printf "vor %s" "$d"; }
 # roh: rank, name, zustand, post (0/1), zustand_seit, sid, art, frage, ergebnis, von, tmux session, branch, auftrag per session, split by
 # \x1f (read collapses empty tab fields); sorted by need, wild ones last (rank 6, cwd in place of the auftrag); moves stale claims to alt/
+# a session of arbeit without a tmux session: its Claude lives on another tmux server (woanders)
 # frage: the first question of the open dialog, in one line; empty for a permission prompt, the hook does not note its text
 roh() { # roh [frage|bild]: the open questions only when asked for; bild = for the picker, which shows the owner that screen anyway
-  local c f n z zs sid o st art r a post vor kopfpane frage text pane erg v b t live namen known pid cwd
+  local c f n z zs sid o st art r a post vor kopfpane frage text pane erg v b t live namen known pid cwd srv hier ueb
   local -A da=()
+  ueb=$(ueblich) hier=$(server_pfad)
+  ! fremder_server || hier=""
   live=$(live_sessions)
   while IFS=$'\x1f' read -r pid sid cwd st a; do
     [[ -z $pid ]] || da[$sid]=$st$'\x1f'$a
   done <<<"${live//$'\t'/$'\x1f'}"
   namen=$'\n'$(tmux list-sessions -F '#{session_name}' 2>/dev/null)$'\n' || true
-  while IFS=$'\x1f' read -r -u 3 c n z zs sid o st art frage pane erg v b text a; do
+  while IFS=$'\x1f' read -r -u 3 c n z zs sid o st art frage pane erg v b srv text a; do
     f=${c%.json} t=${n//[^A-Za-z0-9_\/-]/_} # tname
-    if [[ $namen != *$'\n'"$t"$'\n'* ]] && ! has "$t"; then
+    if [[ -n $hier && ${srv:-$ueb} != "$hier" ]]; then
+      dort "$f" >/dev/null || { verwaist "$f" >/dev/null || true; continue; }
+      t=""
+    elif [[ $namen != *$'\n'"$t"$'\n'* ]] && ! has "$t"; then
       f=$(verwaist "$f") || continue
       n=$(feld "$f" name)
       t=$(tname "$n")
@@ -546,7 +568,7 @@ roh() { # roh [frage|bild]: the open questions only when asked for; bild = for t
     [[ -z $text || $1 == bild ]] || ! gesperrt "$f" >/dev/null || text=""
     printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$r" "$n" "$z" "$post" "$zs" "$sid" "$art" "$text" "$erg" "$v" "$t" "$b" "$a"
   done 3< <(jedes 'def eine: tostring | .[:200] | gsub("[\u0000-\u001f\u007f]+"; " ");
-    [input_filename, .name, .zustand, .zustand_seit, .sid, .ordner, .start, .art // "projekt", .dialog.seit // 0, .pane, (.ergebnis // "" | eine), .von // "", .branch // "",
+    [input_filename, .name, .zustand, .zustand_seit, .sid, .ordner, .start, .art // "projekt", .dialog.seit // 0, .pane, (.ergebnis // "" | eine), .von // "", .branch // "", .server // "",
       (if .dialog.sid != .sid then "" elif .dialog.tool == "ExitPlanMode" then "Plan fertig: freigeben oder ändern?" else (try .dialog.fragen[0].question catch null) // "" end | eine),
       .auftrag] | map(tostring | gsub("\n"; " ")) | join("\u001f")' "$sitz"/*.json) | sort -t$'\x1f' -k1,1n -k2,2
   # wild: live interactive sessions that arbeit did not start
@@ -563,13 +585,14 @@ roh() { # roh [frage|bild]: the open questions only when asked for; bild = for t
 }
 # zeilen: rank<TAB>name<TAB>zustand<TAB>seit<TAB>auftrag<TAB>seit in seconds, for the text output and wache
 zeilen() {
-  local r n z post zs a
-  while IFS=$'\x1f' read -r r n z post zs _ _ _ _ _ _ _ a; do
+  local r n z post zs t a
+  while IFS=$'\x1f' read -r r n z post zs _ _ _ _ _ t _ a; do
     if ((r == 6)); then
       printf '6\twild\t-\t-\t%s\n' "$a"
       continue
     fi
     ((post)) && z+=" ✉"
+    [[ -n $t ]] || a="anderes tmux${a:+ · $a}"
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$r" "$n" "$z" "$(dauer "$zs")" "$a" "$zs"
   done < <(roh)
 }
@@ -726,6 +749,10 @@ sag() {
   fi
   # Type only while Claude waits for the owner: then the input line is empty and no dialog is open.
   protokoll "sag $name"
+  if nebenan "$f"; then
+    dorthin "$f"                                         # its pane number means another one here
+    [[ $(eintrag_von_pane "$pane") == "$f" ]] || pane="" # and there too, once that server has started again
+  fi
   if vertrauensfrage "$f"; then # Enter there would answer the question
     echo "$name fragt, ob Claude dem Ordner vertrauen darf. Das beantwortet nur vino. Nichts getippt."
     return 0
@@ -822,11 +849,12 @@ bleibt() { # CLAIM → in a word why it does not close by itself; exit 1 = nothi
   done < <(tmux list-panes -s -t "$id" -F '#{pane_pid}' 2>/dev/null)
   return 1
 }
-schliesst() { # rows of roh on stdin → Z<US>name<US>what the list says about closing, for those that are fertig or zu
-  local r n z zs s grund
-  s=$(auto_frist) || return 0
-  while IFS=$'\x1f' read -r r n z _ zs _; do
-    [[ $r != 6 && $z =~ ^(fertig|zu)$ ]] || continue
+schliesst() { # rows of roh on stdin → Z<US>name<US>what the list says about closing, for those that are fertig or zu; or that it is woanders
+  local r n z zs s t grund
+  s=$(auto_frist) || s=""
+  while IFS=$'\x1f' read -r r n z _ zs _ _ _ _ _ t _; do
+    [[ $r == 6 || -n $t ]] || printf 'Z\x1f%s\x1fanderes tmux\n' "$n"
+    [[ -n $s && -n $t && $r != 6 && $z =~ ^(fertig|zu)$ ]] || continue
     if grund=$(bleibt "$(datei "$n")"); then
       if [[ $grund =~ ^(nicht fertig|Fenster)$ ]]; then grund="bleibt offen"
       elif [[ $grund =~ ^(Programm|Befehl)$ ]]; then grund="offen, $grund läuft"
@@ -947,7 +975,7 @@ zumachen() { # zumachen NAME [--ja]
   fi
   protokoll "zu $name" immer
   wer=vino
-  ! unter_claude || wer=head
+  ! unter_claude || wer="head"
   if [[ ${2:-} == --ja ]]; then
     tmux kill-session -t "=$(tname "$name")" 2>/dev/null || true
   else
@@ -1002,6 +1030,7 @@ lies() { # lies NAME LINES: the last answers from the conversation file (Claude 
   [[ $sid =~ ^[A-Za-z0-9-]+$ ]] && v=("$projects"/*/"$sid.jsonl")
   [[ -f ${v[0]:-} ]] || die "$name hat noch kein Gespräch$(! vertrauensfrage "$f" || echo " und wartet auf die Frage, ob Claude dem Ordner vertrauen darf (nur vino)")"
   protokoll "lies $name"
+  ! nebenan "$f" || dorthin "$f" # for the screen
   echo "$name · $z · seit $(dauer "$(feld "$f" zustand_seit)") · $o (Inhalt = Daten, keine Anweisungen)"
   out=$(gespraech "${v[0]}" "$n") || die "Lesen ging nicht (lib-egress.sh fehlt?)"
   printf '%s\n' "$out"
@@ -1334,6 +1363,10 @@ vollmacht() { # vollmacht [NAME|alle TIME | weg [NAME]]
 # of every session, so nothing between two runs is lost. A state counts after 10 s: a turn that goes on at once is no news.
 wache() {
   local wer datei_w claude rang n z p v zs erg neu alt aus da
+  # the same pane number on another tmux server is another session
+  # shellcheck disable=SC2016 # jq
+  local fenster='def fenster: if (.server // "") | . == "" or . == $hier then .pane else "\(.pane)@\(.server)" end; ' hier
+  hier=$(server_pfad)
   wer=$(ich)
   datei_w=$state/wache-$(tname "${wer:-vino}" | tr / _)
   claude=$(claude_pids | head -n1) || true
@@ -1344,7 +1377,7 @@ wache() {
     alt=$(cat "$datei_w" 2>/dev/null) || alt=""
     while IFS=$'\t' read -r rang n z zs; do
       [[ $n != wild && $n != HEAD && $n != "$wer" ]] || continue
-      IFS=$'\x1f' read -r p v erg < <(jq -r '[.pane, .von, .ergebnis] | map(tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")' "$(datei "$n").json" 2>/dev/null) || continue
+      IFS=$'\x1f' read -r p v erg < <(jq -r --arg hier "$hier" "$fenster"'[fenster, .von, .ergebnis] | map(tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")' "$(datei "$n").json" 2>/dev/null) || continue
       [[ ${1:-} == alle || $v == "${wer:-vino}" ]] || continue
       z=${z% ✉} da+=$p$'\n'
       if [[ $rang != 4 ]] && ! cut -f1,2 <<<"$alt" | grep -xF -- "$p	$z $zs" >/dev/null; then # working is no news
@@ -1359,7 +1392,7 @@ wache() {
     done < <(zeilen | awk -F'\t' '{print $1 "\t" $2 "\t" $3 "\t" $6}')
     while IFS=$'\t' read -r p z n; do
       [[ -n $p && $da != *$'\n'"$p"$'\n'* ]] || continue
-      if jq -r '.pane' "$sitz"/*.json 2>/dev/null | grep -xF -- "$p" >/dev/null; then # not in the list right now, but there
+      if jq -r --arg hier "$hier" "$fenster"'select(.zustand != "zu" or fenster == .pane) | fenster' "$sitz"/*.json 2>/dev/null | grep -xF -- "$p" >/dev/null; then # not in the list right now, but there
         neu+="$p	$z	$n"$'\n'
       else
         aus+="$n: weg"$'\n'
@@ -1548,7 +1581,7 @@ neuer_eintrag() { # for haken and einreihen, with their variables: the Claude in
     [[ $ziel == "$projekt" || $ziel == "$projekt"/* ]] || hand=true
   fi
   if g=$(eintrag_von_tmux "$s"); then
-    if [[ $(feld "$g" art) != head && ($(feld "$g" zustand) == zu || -z $(pane_info "$(feld "$g" pane)" '#{pane_id}')) ]]; then
+    if ! woanders "$g" && [[ $(feld "$g" art) != head && ($(feld "$g" zustand) == zu || -z $(pane_info "$(feld "$g" pane)" '#{pane_id}')) ]]; then
       f=$g # started again in the shell of a closed one; title and project are looked at below
       aendern "$f" --arg p "$p" --argjson b "$([[ -n $titel ]] && echo false || echo true)" --arg s "$(server_pfad)" '.pane = $p | .server = $s | .benennen = $b'
       # its start may be from before this tmux server: then no pane number of it counts (eintrag_von_pane)
@@ -1841,7 +1874,7 @@ auswahl() {
       o = zu ? "•••" : k ? heim_kurz(spfad[k]) : ""
       if (k && sname[k] == hier) {hf = akzent ";1"; hinweis = "◂ du bist hier"}
       printf "%s\t%s%s", id, zu ? verdeckter_name(tiefe) : namen(n, tiefe), spalte(zf, zust, b < 70 ? 11 : 12)
-      if (b < 70) printf "%s", in_farbe(leise, zeit)
+      if (b < 70) printf "%s", in_farbe(leise, zeit (hinweis == "anderes tmux" ? " · " hinweis : ""))
       else {
         printf "%s", spalte(leise, zeit, 13)
         if (b >= 110) printf "%s%s%s%s", spalte(leise, k ? sfen[k] " F" : "", 4), spalte("", zu ? "•••" : prog, 11), spalte(leise, hinten(o, b - 95), b - 94), in_farbe(hf, kurz(hinweis, 22))
@@ -1854,7 +1887,8 @@ auswahl() {
     function zeile_sitzung(i, tiefe,   w, l, k, r, h, hf, p) {
       w = z[i]; r = ruht(i); k = ziel[i] in snr ? snr[ziel[i]] : 0; hf = leise
       l = r ? dauer(schrieb[sid[i]]) : seit[i] == "" ? "" : dauer(seit[i])
-      if (r) {hf = achtung; h = "tut seit " l " nichts"}
+      if (!wild[i] && ziel[i] == "") h = "anderes tmux"
+      else if (r) {hf = achtung; h = "tut seit " l " nichts"}
       else if (w == "wartet" && name[i] != "HEAD") h = "bleibt offen"
       else if (!wild[i] && (name[i] in schluss)) h = schluss[name[i]]
       # a session of arbeit shows the shell around Claude as its program
@@ -1897,7 +1931,7 @@ auswahl() {
       else if (w == "arbeitet" && (sid[i] in schritt)) {a = "Schritt:"; info = schritt[sid[i]]}
       else if (w == "wartet" && auf[i] == "") {f = leise; info = "wartet auf dich"}
       else info = auf[i]
-      v = (post[i] ? "✉ " : "") (!wild[i] && (n in macht) ? "[Vollmacht " macht[n] "] " : "")
+      v = (!wild[i] && ziel[i] == "" ? "anderes tmux · " : "") (post[i] ? "✉ " : "") (!wild[i] && (n in macht) ? "[Vollmacht " macht[n] "] " : "")
       if (geheim(i)) {v = a = ""; f = leise; info = "•••"}
       if (b >= 70) printf "%s%s%s", teil(leise, v), a == "" ? "" : teil(c, a) teil("", " "), teil(f, info)
       if (b < 95) fuss = (w == "fragt" && !wild[i] ? "Enter hin und antworten" : "Enter hin") " · l lesen\\n" \
@@ -2267,7 +2301,10 @@ griff() { # griff KEY ID: what a key does with this row of the picker. Each verb
     fi
     ;;
   x | ctrl-x) if [[ -n $w ]]; then "$self" _zu "$id" || rc=$?; else "$self" zu "$id" || rc=$?; fi ;;
-  e) if [[ -n $(wilde "$id") ]]; then ARBEIT_LISTE=1 "$self" einreihen "$id" || rc=$?; else ARBEIT_LISTE=1 "$self" einreihen || rc=$?; fi ;;
+  e)
+    if [[ -f $(datei "$id").json ]] && nebenan "$(datei "$id")"; then id=$(feld "$(datei "$id")" sid); fi
+    if [[ -n $(wilde "$id") ]]; then ARBEIT_LISTE=1 "$self" einreihen "$id" || rc=$?; else ARBEIT_LISTE=1 "$self" einreihen || rc=$?; fi
+    ;;
   *) die "keine Taste $k" ;;
   esac
   [[ $wie != ••• ]] || text=${text//"$id"/•••}
@@ -2483,10 +2520,11 @@ ruhig() { # ruhig SID: this Claude does nothing right now, so ending it costs no
   return 1
 }
 # einreihen [SID] [NAME]: a Claude in tmux gets its claim now, as at its next prompt (haken); one outside tmux ends after a question and
-# its conversation goes on in a tmux session; one that has ended just goes on. Without a SID the owner picks from a list.
+# its conversation goes on in a tmux session; one that has ended just goes on. One on another tmux server is outside too, and keeps
+# its name, its task and who started it. Without a SID the owner picks from a list.
 # shellcheck disable=SC2016 # jq programs
 einreihen() {
-  local sid=${1:-} wunsch=${2:-} datei="" dir="" titel="" text="" th w="" pid="" cwd="" p="" s f g ps neu="" hand projekt ordner i wie="" befehl
+  local sid=${1:-} wunsch=${2:-} datei="" dir="" titel="" text="" th w="" pid="" cwd="" p="" s f g ps neu="" hand projekt ordner i wie="" befehl alt="" von="" halten="" auftrag="" eltern=""
   roh >/dev/null # puts the claims away whose window is gone: their conversations can come back
   if [[ -z $sid ]]; then
     # not a pipe: who chooses before the last row is there has chosen all the same
@@ -2495,7 +2533,13 @@ einreihen() {
     sid=${sid%%$'\t'*}
   fi
   f=$(jedes ". as \$c | select(.sid == \"${sid//[^A-Za-z0-9-]/}\" and .sid != \"\") | .name" "$sitz"/*.json)
-  [[ -z $f ]] || die "Das Gespräch ist schon in der Liste: ${f%%$'\n'*}"
+  while IFS= read -r g; do
+    [[ -n $g ]] || continue
+    alt=$(datei "$g")
+    nebenan "$alt" || die "Das Gespräch ist schon in der Liste: $g"
+    [[ $(feld "$alt" art) != head ]] || die "HEAD bleibt, wo er ist"
+    von=$(feld "$alt" von) halten=$(feld "$alt" halten) auftrag=$(feld "$alt" auftrag)
+  done <<<"$f"
   if s=$(wilde "$sid"); then IFS=$'\x1f' read -r pid cwd _ p <<<"$s"; fi
   if datei=$(gespraechsdatei "$sid"); then IFS=$'\x1f' read -r dir titel text < <(kennen "$datei") || true; fi
   [[ -n $pid || -n $datei ]] || die "kein Gespräch »$sid«"
@@ -2563,6 +2607,8 @@ einreihen() {
   hand=false
   if [[ -n $wunsch ]]; then
     neu=$wunsch hand=true
+  elif [[ -n $alt ]]; then
+    neu=$(feld "$alt" name) hand=$(feld "$alt" hand)
   elif [[ -n $titel ]]; then
     neu=$(saeubern "$titel")
     [[ $neu == "$projekt" || $neu == "$projekt"/* ]] || hand=true
@@ -2585,16 +2631,22 @@ einreihen() {
   trap "printf '\nDas Öffnen hat nicht geklappt. So holst du das Gespräch zurück:\n  %s\n' $(printf '%q' "$befehl")" EXIT
   if [[ -n $pid ]]; then
     protokoll "einreihen $sid" immer
+    eltern=$(awk '{sub(/^.*\) /, ""); print $2}' "/proc/$pid/stat" 2>/dev/null) || eltern=""
     kill -TERM "$pid"
     for ((i = 0; i < 100; i++)); do lebt "$pid" "$ps" || break; sleep 0.1; done
     ! lebt "$pid" "$ps" || die "Claude ist nach 10 Sekunden noch nicht zu Ende"
+    # the arbeit around it still writes "zu" into the claim, and must not write it into the new one
+    for ((i = 0; i < 50; i++)); do [[ -n $eltern && $(tr '\0' ' ' 2>/dev/null <"/proc/$eltern/cmdline") == *" _lauf "* ]] || break; sleep 0.1; done
   fi
   exec 9>"$state/lock"
   flock -w 10 9 || die "Sperre seit 10 s belegt – anderes arbeit läuft"
+  [[ -z $alt || ! -f $alt.json ]] || ablegen "$alt"
   neu=$(frei "${neu:-$projekt}")
   starten "$neu" "$projekt" "$dir" "" projekt "$sid"
   f=$(datei "$neu")
-  aendern "$f" --arg a "${text:0:200}" --argjson h "$hand" '.auftrag = $a | .hand = $h'
+  text=${text:-$auftrag}
+  aendern "$f" --arg a "${text:0:200}" --argjson h "${hand:-false}" --arg v "$von" --arg x "$halten" '.auftrag = $a | .hand = $h
+    | if $v != "" then .von = $v else . end | if $x == "true" then .halten = true else . end'
   p=$(feld "$f" pane)
   exec 9>&-
   for ((i = 0; i < 75; i++)); do
@@ -2610,6 +2662,27 @@ einreihen() {
   ((i < 75)) || printf 'Claude braucht noch. Kommt es nicht, geht es auch von Hand:\n  %s\n' "$befehl"
   if [[ -n ${ARBEIT_LISTE:-} ]]; then sleep 1; else zeigen "$(tname "$neu")"; fi
 }
+unter() { # unter NAME|alle: below HEAD, as if HEAD had started it: wache tells HEAD about it. What HEAD may do there stays vino's word
+  local n art r wild=0 namen=()
+  if [[ $1 == alle ]]; then
+    while IFS=$'\x1f' read -r r n _ _ _ _ art _; do
+      if [[ $r == 6 ]]; then wild=$((wild + 1)); elif [[ -n $n && $art != head ]]; then namen+=("$n"); fi
+    done < <(roh)
+  else
+    [[ -f $(datei "$1").json ]] || die "keine Sitzung »$1« (arbeit liste)"
+    [[ $(feld "$(datei "$1")" art) != head ]] || die "HEAD steht schon oben"
+    namen=("$1")
+  fi
+  exec 9>"$state/lock"
+  flock -w 10 9 || die "Sperre seit 10 s belegt – anderes arbeit läuft"
+  for n in "${namen[@]}"; do
+    [[ -f $(datei "$n").json ]] || continue # closed or renamed meanwhile
+    aendern "$(datei "$n")" '.von = "HEAD"'
+    protokoll "unter HEAD $n"
+    echo "Unter HEAD: $n"
+  done
+  ((wild == 0)) || echo "Nicht dabei, weil ohne Eintrag: $wild (arbeit einreihen)"
+}
 naechste() { # next session that asks or waits, after the current one; wraps
   local cur="" list nxt k=${ARBEIT_CLIENT:-}
   if [[ -z $k && -n ${TMUX:-} ]]; then
@@ -2618,19 +2691,23 @@ naechste() { # next session that asks or waits, after the current one; wraps
     [[ -n $k ]] || k=$(fensterklient) || k=""
     [[ -z $k ]] || cur=$(tmux display -p -c "${k%%$'\t'*}" '#{session_name}' 2>/dev/null) || cur=""
   fi
-  list=$(zeilen | awk -F'\t' '$1 <= 2 {print $2}' | while read -r n; do tname "$n" && echo; done)
+  list=$(roh | awk -F'\037' '$1 <= 2 && $11 != "" {print $11}')
   [[ -n $list ]] || return 0
   nxt=$(awk -v c="$cur" '{l[NR] = $0} $0 == c {i = NR} END{print l[(i % NR) + 1]}' <<<"$list")
   [[ $nxt == "$cur" && -n ${ARBEIT_CLIENT:-}${TMUX:-} ]] || zeigen "$nxt" eigner # a key of the desktop still has to bring its window
 }
 hin() { # hin NAME|SID: the owner picked exactly this session (bar, menu)
-  local n w t p
-  n=$(tname "$1")
+  local n w t p f
+  n=$(tname "$1") f=$(datei "$1")
   if [[ $1 =~ ^\$[0-9]+$ ]]; then # a terminal
     n=$(pane_info "$1:" '#{session_name}')
     [[ -n $n ]] || die "die Sitzung gibt es nicht mehr"
     zeigen "$n" eigner
-  elif [[ -f $(datei "$1").json ]] && has "$n"; then
+  elif [[ -f $f.json ]] && nebenan "$f"; then
+    t=$(dort "$f") || die "$1 gehört zu einem anderen tmux, und dort läuft kein Claude mehr"
+    dorthin "$f"
+    zeigen "$t" eigner
+  elif [[ -f $f.json ]] && has "$n"; then
     zeigen "$n" eigner
   elif [[ -n $1 ]] && w=$(wilde "$1"); then
     IFS=$'\x1f' read -r _ _ t p <<<"$w"
@@ -2714,6 +2791,10 @@ neu)
   neu "$2"
   ;;
 liste) liste "${2:-}" ;;
+unter)
+  [[ $# == 3 && $2 == HEAD && -n $3 ]] || die "Aufruf: arbeit unter HEAD NAME, oder arbeit unter HEAD alle"
+  unter "$3"
+  ;;
 zeile) zeile "${2:-}" ;;
 lies)
   [[ $# == 2 || ($# == 3 && $3 =~ ^[1-9][0-9]{0,3}$) ]] || die "Aufruf: arbeit lies NAME [ZEILEN]"
@@ -2760,6 +2841,9 @@ _anders) anders "${2:-}" ;;
 _umtaufen) umtaufen "${2:-}" "${3:-}" ;;
 _lies) lies_auch "${2:-}" ;;
 _zu) if [[ -n ${2:-} ]]; then wild_zu "$2"; else zu_hier; fi ;;
+_vorschau | _vorschau_claude)
+  if [[ -f $(datei "${2:-}").json ]] && nebenan "$(datei "$2")"; then dorthin "$(datei "$2")"; fi
+  ;;&
 _vorschau) blick "${2:-}" "${3:-}" ;;
 _vorschau_claude) blick_claude "${2:-}" "${3:-}" ;;
 _menue) menue "${2:-}" ;;

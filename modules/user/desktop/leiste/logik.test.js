@@ -1076,6 +1076,8 @@ test("sessions: Super+N goes to the one that asks or waits longest, then to the 
     assert.equal(n("", [reihe("HEAD", "wartet", 1), reihe("a", "arbeitet", 1)]), null); // HEAD waits all day
     assert.equal(n("", [reihe("HEAD", "fragt", 1)]), "HEAD");
     assert.equal(n("", [reihe("x", "fragt", null, {wild: true, tmux: ""})]), "s-x");
+    // on another tmux server: its window has no name here, so Super+N would never get past it
+    assert.equal(n("", [reihe("dort", "fragt", 9, {tmux: ""}), reihe("hier", "wartet", 1)]), "hier");
     assert.equal(n("", []), null);
 });
 

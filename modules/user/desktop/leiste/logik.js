@@ -98,7 +98,7 @@ function sitzungsZiel(s) {
 
 // Super+N: the first that calls, or the one after the session the owner looks at (titel: of the active terminal, else ""); null = none
 function naechsteSitzung(sitzungen, titel) {
-    const alle = rufer(sitzungen);
+    const alle = rufer(sitzungen).filter(s => s.wild || s.tmux); // one on another tmux server is never found by its title
     return alle.length ? alle[(alle.findIndex(s => s.tmux !== "" && s.tmux === titel) + 1) % alle.length] : null;
 }
 

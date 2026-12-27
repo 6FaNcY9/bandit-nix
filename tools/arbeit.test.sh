@@ -2,7 +2,7 @@
 # Test for tools/arbeit: fake ~/src, fake ~/.claude/sessions, stubs for tmux, claude, kitty, wt, fzf, bm, hyprctl.
 # A live session is a `sleep` started here. Run: tools/arbeit.test.sh [script [part]]
 # Parts (at the same time, each with its own folder and tmux): 1 stubs, 2 names, 3 HEAD, reading and wache, 4 vino's authority,
-# 5 the picker as the surface and sessions taken in by hand.
+# 5 the picker as the surface and sessions taken in by hand, 6 sessions on another tmux server and below HEAD.
 # Every bash in here is the one that runs this file: with the package's own bash the test sees what the package sees.
 set -Eeuo pipefail
 trap 'echo "FAIL at line $LINENO" >&2' ERR
@@ -10,7 +10,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 tool=$(realpath "${1:-$here/arbeit}")
 if [[ -z ${2:-} ]]; then
   teile=() rc=0
-  for i in 1 2 3 4 5; do "$BASH" "${BASH_SOURCE[0]}" "$tool" "$i" & teile+=($!); done
+  for i in 1 2 3 4 5 6; do "$BASH" "${BASH_SOURCE[0]}" "$tool" "$i" & teile+=($!); done
   for i in "${teile[@]}"; do wait "$i" || rc=1; done
   ((rc)) || echo "arbeit: all tests passed"
   exit "$rc"
@@ -59,7 +59,7 @@ echo "gitdir: x" >"$PWD/.worktrees/$2/.git"
 echo "$PWD/.worktrees/$2"
 FAKE
 # shellcheck disable=SC2016 # expands in the stub
-printf '#!/bin/sh\necho "kitty $*" >>"$LOG"\n' >"$t/bin/kitty"
+printf '#!/bin/sh\necho "kitty $*" >>"$LOG"\necho "$TMUX_TMPDIR|$TMUX" >"$LOG.kitty"\n' >"$t/bin/kitty"
 printf '#!/bin/sh\necho "[]"\n' >"$t/bin/hyprctl"
 printf '#!/bin/sh\nexit 0\n' >"$t/bin/true"
 find "$t/bin" -type f -exec chmod +x {} + # not the link to bash
@@ -857,7 +857,7 @@ frisch() { # everything empty, a commit in alpha and one worktree
 }
 sitzung() { tmux new-session -d -P -F '#{pane_id}' -x 120 -y 30 -c "$2" ${1:+-s "$1"} claude; }
 
-if [[ $teil == 5 ]]; then
+if [[ $teil =~ ^[56]$ ]]; then
 # ── the picker as the surface, and sessions taken in by hand ──
 # This Claude goes on with the conversation it is asked for, like the real one (tried on 2026-12-26 with 2.1.358): the same
 # session id, "No conversation found" and exit 1 without a file, and SIGTERM ends it cleanly.
@@ -911,7 +911,104 @@ nein() { # nein RC TEXT COMMAND…: it says so and does nothing
   [[ $r == "$w" && $out == *"$x"* ]] || die "'$x' expected (line ${BASH_LINENO[0]}): $r $out"
   [[ $(ls "$t/state/sitzungen"; tmux list-sessions -F '#S' 2>/dev/null) == "$vor" ]] || die "it did something (line ${BASH_LINENO[0]})"
 }
+fi
 
+if [[ $teil == 6 ]]; then
+# ── sessions on another tmux server that is called the same (its socket is in another folder), and sessions put below HEAD ──
+dort() { TMUX_TMPDIR=$t/dort "$@"; }
+trap 'dort tmux kill-server 2>/dev/null || true; tmux kill-server 2>/dev/null || true; kill "${pids[@]}" 2>/dev/null || true; rm -rf "$t"' EXIT
+mkdir -p "$t/dort"
+zeile_von() { a _auswahl "${@:2}" | sed 's/\x1b\[[0-9;]*m//g' | grep "^$1"$'\t'; }
+suche=beta-repo/suche-bauen akte_suche=$t/state/sitzungen/beta-repo__suche-bauen.json
+gespraech o-eins "$S/alpha" "Farben"; gespraech o-zwei "$S/beta-repo" "Suche bauen"; gespraech o-drei "$S/beta-repo" "Etwas anderes"
+# there: one opened by hand in a session with a name, one that arbeit started. Here: a terminal with the name and the pane number of the first
+dort im_tmux o-eins "$S/alpha" alpha >/dev/null; warte 'lebt_noch o-eins'; dort a einreihen o-eins </dev/null >/dev/null
+dort a einreihen o-zwei </dev/null >/dev/null; warte 'lebt_noch o-zwei'
+[[ $(claim alpha server) == "$t/dort/"* && $(claim "$suche" server) == "$t/dort/"* ]] || die "not made there: $(cat "$t"/state/sitzungen/*.json)"
+tmux new-session -d -s alpha -x 120 -y 30 "echo 'Schirm von hier'; exec sleep 300"
+[[ $(tmux display -p -t =alpha: '#{pane_id}') == "$(claim alpha pane)" ]] || die "the pane numbers differ, the test shows nothing"
+a head >/dev/null; k=$(claim HEAD pane); warte '[[ $(ls "$ARBEIT_SESSIONS" | wc -l) == 3 ]]'
+
+# in every list, marked; Alt+S also shows the terminal here with the same name
+out=$(a liste); gq -E '^alpha +wartet .* anderes tmux · Farben' <<<"$out" && gq -E "^$suche +wartet .* anderes tmux" <<<"$out" || die "liste: $out"
+a zeilen --json | jq -e '[.[] | select(.schliesst == "anderes tmux" and (.wild | not) and .tmux == "") | .name] == ["alpha", "beta-repo/suche-bauen"]' >/dev/null || die "json: $(a zeilen --json)"
+for b in 150 100 60; do
+  [[ $(zeile_von alpha "$b") == *wartet*"anderes tmux"* && $(zeile_von alpha --claude "$b") == *wartet*"anderes tmux"* ]] || die "row $b: $(zeile_von alpha "$b") / $(zeile_von alpha --claude "$b")"
+done
+[[ $(zeile_von '\$[0-9]*' 150) == *alpha*Terminal* ]] || die "the terminal here is gone: $(a _auswahl 150)"
+[[ $(zeile_von HEAD 150) != *"anderes tmux"* ]] || die "HEAD is here"
+# the preview shows the screen there, not that of the same pane number here
+for x in _vorschau _vorschau_claude; do
+  out=$(FZF_PREVIEW_COLUMNS=120 FZF_PREVIEW_LINES=9 a "$x" alpha ""); [[ $out == *"Claude o-eins"* && $out != *"Schirm von hier"* ]] || die "$x: $out"
+done
+# the next one that waits is always one of here
+WAYLAND_DISPLAY=x a naechste; warte 'grep -q "^kitty" "$LOG"'; grep -qF "attach -t =HEAD" "$LOG" || die "naechste: $(grep ^kitty "$LOG")"
+# a message is typed there, never into the pane with that number here
+out=$(a sag alpha "Hallo dort"); [[ $out == "Getippt in alpha." ]] || die "sag: $out"
+warte 'dort tmux capture-pane -p -t =alpha: | gq "Hallo dort"'; tmux capture-pane -p -t =alpha: | gq "Hallo dort" && die "typed into the wrong pane"
+# the pane has the number of a claim from before that server started again: whoever is in it now gets nothing
+v=$(claim alpha start); setz alpha start 5; out=$(a sag alpha "Zu spät"); [[ $out == *"nichts getippt"* ]] || die "sag to an old number: $out"; setz alpha start "$v"
+# an open question: `lies` shows the screen there
+sagt o-eins waiting; out=$(a lies alpha); [[ $out == *"Claude o-eins"* && $out != *"Schirm von hier"* ]] || die "lies: $out"; sagt o-eins idle
+# HEAD is no session to take in, from there neither
+v=$(jq -r 'select(.cwd == env.HOME) | .sessionId' "$ARBEIT_SESSIONS"/*.json); setz HEAD sid "$v"
+nein 2 "HEAD" dort a einreihen "$v"; lebt_noch "$v" || die "HEAD ended"; setz HEAD sid ""
+# Enter opens it there: a new window with a terminal of that server
+: >"$LOG"; (export WAYLAND_DISPLAY=x TMUX="$(tmux display -p '#{socket_path}'),1,0" ARBEIT_CLIENT=x; a hin alpha); warte 'grep -qF "kitty --class cockpit tmux attach -t =alpha" "$LOG"'
+[[ $(<"$LOG.kitty") == "$t/dort|" ]] || die "the window asks another server: $(<"$LOG.kitty")"
+
+# below HEAD: by name, then all; only who gets the news changes
+printf 'ja\talle\t0\t%s\n' "$(($(date +%s) + 600))" >"$t/state/vollmacht"; vor=$(cat "$t/state/vollmacht")
+im_tmux h-eins "$S/my.proj" hier >/dev/null; warte 'lebt_noch h-eins'; a einreihen h-eins </dev/null >/dev/null
+nein 2 "keine Sitzung" a unter HEAD gibt-es-nicht; nein 2 "HEAD" a unter HEAD HEAD; nein 2 "Aufruf" a unter alpha hier; nein 2 "Aufruf" a unter HEAD
+[[ $(zeile_von hier 150) == $'hier\thier'* ]] || die "below HEAD already: $(zeile_von hier 150)"
+a unter HEAD hier >/dev/null; [[ $(claim hier von) == HEAD && $(claim alpha von) == vino ]] || die "von: $(claim hier von), $(claim alpha von)"
+[[ $(zeile_von hier 150) == $'hier\t  hier'* ]] || die "not below HEAD: $(zeile_von hier 150)"
+im_tmux w-wild "$S/plain" >/dev/null; warte 'lebt_noch w-wild'
+out=$(a unter HEAD alle); [[ $out == *"ohne Eintrag: 1"* ]] || die "alle: $out"
+for x in alpha "$suche" hier; do [[ $(claim "$x" von) == HEAD && $(zeile_von "$x" 150) == "$x"$'\t  '"$x"* ]] || die "alle, $x: $(zeile_von "$x" 150)"; done
+[[ $(claim HEAD von) == vino && $(cat "$t/state/vollmacht") == "$vor" ]] || die "HEAD or the authority changed"
+# wache tells about them, and knows the same pane number here and there apart
+export ARBEIT_TAKT=0.2
+tmux kill-session -t =alpha; im_tmux h-zwei "$S/plain" platz >/dev/null; warte 'lebt_noch h-zwei'; a einreihen h-zwei </dev/null >/dev/null; a unter HEAD platz >/dev/null
+setz platz pane "$(claim alpha pane)"; for x in alpha "$suche" hier platz; do setz "$x" zustand_seit "$(($(date +%s) - 60))"; done
+out=$(TMUX_PANE=$k a wache </dev/null | sort | paste -sd' '); [[ $out == "alpha: wartet $suche: wartet hier: wartet platz: wartet" ]] || die "wache: $out"
+mv "$t/state/sitzungen/platz.json" "$t/platz"; out=$(TMUX_PANE=$k timeout 20 bash "$tool" wache </dev/null) || true; [[ $out == "platz: weg" ]] || die "wache, same number: $out"
+# its Claude there ends: HEAD hears of it
+kill "$(jq .pid "$(akte o-eins)")"; warte '! lebt_noch o-eins'
+rc=0; out=$(TMUX_PANE=$k timeout 2 bash "$tool" wache </dev/null) || rc=$?; [[ $rc == 124 && -z $out ]] || die "wache: gone, but its claim does not say so: $out"
+setz alpha zustand zu
+out=$(TMUX_PANE=$k timeout 20 bash "$tool" wache </dev/null) || true; [[ $out == "alpha: weg" ]] || die "wache, ended there: $out"
+
+# taken in: the question for vino as for one outside tmux, then it goes on here under its name
+nein 2 "vino selbst" env CLAUDECODE=1 bash "$tool" einreihen o-zwei; lebt_noch o-zwei || die "a Claude ended it"
+sagt o-zwei busy; nein 1 "arbeitet gerade" a einreihen o-zwei; sagt o-zwei idle
+out=$(a einreihen o-zwei <<<n); [[ $out == *"Nichts getan"* ]] && lebt_noch o-zwei && [[ $(claim "$suche" server) == "$t/dort/"* ]] || die "No: $out"
+out=$(a _griff e "$suche" <<<n); [[ $out == *"Suche bauen"*"Nichts getan"* ]] || die "the key e: $out"
+alt=$(jq .pid "$(akte o-zwei)"); setz "$suche" halten true
+out=$(a einreihen o-zwei <<<j) || die "taken in: $out"
+! kill -0 "$alt" 2>/dev/null || die "the old one lives"
+warte 'lebt_noch o-zwei'; passt "$(claim "$suche" pane)" "$suche"
+[[ $(claim "$suche" sid) == o-zwei && $(claim "$suche" halten) == true && $(claim "$suche" von) == HEAD && $(claim "$suche" server) == "$t/tm/"* && $(claim "$suche" zustand) == wartet ]] || die "claim: $(cat "$akte_suche")"
+[[ $(jq -r .server "$t/state/sitzungen/alt/${akte_suche##*/}") == "$t/dort/"* ]] || die "the old claim is not kept"
+a liste | gq "^$suche .*anderes tmux" && die "still elsewhere: $(a liste)"
+nein 2 "schon in der Liste" a einreihen o-zwei
+# its old window there has the same name: neither its shell nor a new Claude in it speaks for the claim here
+vor=$(cat "$akte_suche")
+dort tmux respawn-pane -k -t "=$suche:" "bash $tool fertig Falsch; echo rc=\$?; exec sleep 300"; warte 'dort tmux capture-pane -p -t "=$suche:" | gq "rc=[0-9]"'
+[[ $(cat "$akte_suche") == "$vor" ]] || die "the old window changed the claim: $(cat "$akte_suche")"
+dort tmux respawn-pane -k -t "=$suche:" -c "$S/beta-repo" -e NEUE_SID=o-drei claude; warte 'lebt_noch o-drei'; dort a einreihen o-drei </dev/null >/dev/null
+[[ $(cat "$akte_suche") == "$vor" && $(jq -r 'select(.sid == "o-drei") | .server' "$t"/state/sitzungen/*.json) == "$t/dort/"* ]] || die "a new Claude there took the claim: $(cat "$t"/state/sitzungen/*.json)"
+# an arbeit from before this rule wrote "zu" by the name of its session, a moment after its Claude had ended: not into the new claim
+printf '#!/bin/bash\nNEUE_SID=o-vier claude\nsleep 1; f=$ARBEIT_STATE/sitzungen/vier.json; jq ".zustand = \\"zu\\"" "$f" >"$f.x" && mv "$f.x" "$f"\nexec sleep 300\n' >"$t/alt-arbeit"
+gespraech o-vier "$S/plain" "Vier"; dort tmux new-session -d -s vier -c "$S/plain" "bash $t/alt-arbeit _lauf vier"; warte 'lebt_noch o-vier'; dort a einreihen o-vier </dev/null >/dev/null
+out=$(a einreihen o-vier <<<j) || die "vier: $out"
+sleep 1.5; [[ $(claim vier zustand) == wartet && $(claim vier server) == "$t/tm/"* ]] || die "the old arbeit wrote into the new claim: $(claim vier zustand)"
+echo "part 6 passed"
+exit 0
+fi
+
+if [[ $teil == 5 ]]; then
 # in tmux, no claim: taken in at once, with the topic of its conversation, a title, or the name given
 gespraech s-eins "$S/alpha" "Bitte mach die Farben schöner"
 p=$(im_tmux s-eins "$S/alpha"); warte 'lebt_noch s-eins'

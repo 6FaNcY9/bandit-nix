@@ -129,6 +129,7 @@ arbeit fertig "satz"            (called by a delegated session) mark done, tell 
 arbeit neu <name>               new project ~/src/<name> (git init), then start there
 arbeit zu <name>                close a session (asks; the owner may also close one that works)
 arbeit einreihen [sid] [name]   take in another Claude, or bring a closed conversation back (claude --resume)
+arbeit unter HEAD NAME|alle     HEAD gets the news of this session
 ```
 
 ### 5.1 Resolve the project
@@ -190,6 +191,7 @@ It cannot move a running session to another folder in a clean way (the registere
 - Follow-up: `arbeit sag <name> "text"` → `bm write chat/<device>-<sid8>/<ts>-<von>.md` (skipped for no-egress folders, lib-egress.sh) and, only in state `wartet`, types `[<von>] <text>` + Enter into the Claude pane. State `arbeitet`/`fragt`: nothing is typed; the chat hook delivers it with the next prompt, and `arbeit liste` shows `✉`.
 - `arbeit fertig`: sets state, writes `chat/<ARBEIT_VON>/…` with the sentence. HEAD sees it before its next prompt (memory-chat.sh).
 - Stale claim (no tmux session): moved to `sitzungen/alt/<name>.json`, never deleted; an older one of that name becomes `<name>.<time>.json`. The conversation comes back with `arbeit einreihen` (`e` in `Alt+a`).
+- Another tmux server (since 2026-12-27): a claim whose `server` is not the one asked here stays in every list while its Claude lives there, marked `anderes tmux` (no tmux session in the row). Enter, the preview and `sag` ask that server. `arbeit einreihen SID` (`e` in `Alt+a`) treats it like a Claude outside tmux: the owner is asked, that Claude ends, the conversation goes on here with its name, task and `von`; the old claim goes to `alt/`.
 - Authority for HEAD (Vollmacht, 2026-12-25, the owner's yes the same day): `arbeit vollmacht NAME|alle TIME` (at most 12h, asks once, needs a terminal, refuses under any Claude), `arbeit vollmacht` shows it, `weg [NAME]` ends it. File `~/.local/state/arbeit/vollmacht`, bound to pane and claim start, not to the name. While it holds, HEAD may use `antwort`, `plan`, `stopp`, `zu --ja`, and `sag` also after `fertig`. Never for no-egress folders or sessions that touched one, also not with `alle`. All uses and refusals: `arbeit protokoll`. The hook `vollmacht-sperre.sh` (claude-standard) refuses granting and touching the file to every Claude. Rules and checks, no lock: all sessions run as one user.
 - The interface (picker, bar) adds no authority and no guard. A key pressed there is the owner's: the popup runs under the tmux server, which runs under no Claude, and only the process tree says who acts. A Claude can still drive tmux; that limit is the same as before.
 - What is open: Claude writes AskUserQuestion and ExitPlanMode into the conversation file only after the answer. So `arbeit-zustand.sh` notes them in the claim (`dialog`, PreToolUse to PostToolUse). `antwort` and `plan` need that note, Claude's own status `waiting`, and the same question with the same options on the screen before each key. A permission prompt has no note and is never answered. `stopp` works only while the status is `busy`.
@@ -197,6 +199,7 @@ It cannot move a running session to another folder in a clean way (the registere
 - The script must run with the bash of the package (`runtimeShell`), which has no `compgen`; `test-arbeit` uses that one.
 - `arbeit lies <name> [lines]` (2026-12-25): last answers from the conversation file, for HEAD and the owner's own shell. The process tree says who asks, not the environment. It is a rule, not a barrier: all sessions run as one user. No-egress folders, and sessions that touched one, are refused. `lies`, `sag`, `zu` go to `~/.local/state/arbeit/protokoll`, also the owner's own closes and every close by the timer. Every state change goes to `~/.local/state/arbeit/verlauf.tsv` (time, name, sid, from, to, source; names and states only, written by `arbeit-zustand.sh` and `arbeit`); `arbeit-messen` turns it into the report.
 - `arbeit wache [alle]`: waits until a session that HEAD started asks, waits, is done or closed, prints it and ends. HEAD runs it as a background command (the Monitor tool ends after 30 minutes), its end wakes HEAD. `~/.local/state/arbeit/wache` keeps what was told, so nothing between two runs is lost.
+- `arbeit unter HEAD NAME|alle` sets `von` to HEAD: `wache` tells HEAD about the session and the lists show it below HEAD. It gives no authority (`arbeit vollmacht` stays the owner's word).
 - "Trust this folder?": no hook runs before the answer, so the list looks at the screen of a session without a `sid` and shows `fragt`. Nothing is ever typed there; the owner answers.
 
 ### Names (2026-12-25)
