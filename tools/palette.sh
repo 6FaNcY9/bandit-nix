@@ -59,7 +59,7 @@ n=$(lage bar 2>/dev/null | jq -r '.text | capture("▲ (?<n>[0-9]+)").n' 2>/dev/
 n=${n:-0}
 
 if ((n > 0)); then row "lage bar --focus" KI "Claude wartet: $n" "" "<span color=\"$warn\">Claude wartet: $n</span>"; else row "lage bar --focus" KI "Claude: nichts offen"; fi
-row hypr-cockpit KI Cockpit Super+C
+row hypr-cockpit KI Cockpit
 row folder KI "Claude in Ordner …"
 row "kitty liefern" Bandit Liefern
 row "kitty --hold liefern -n" Bandit "Was wartet in liefern"

@@ -17,7 +17,7 @@
         | ${config.programs.rofi.package}/bin/rofi -dmenu -i -p "session" -theme retro-power -no-show-icons -lines 5)
       case "$chosen" in
         *Lock)     ${pkgs.hyprlock}/bin/hyprlock ;;
-        *Logout)   ${pkgs.hyprland}/bin/hyprctl dispatch exit ;;
+        *Logout)   ${pkgs.hyprland}/bin/hyprctl dispatch 'hl.dsp.exit()' ;;
         *Suspend)  ${pkgs.hyprlock}/bin/hyprlock & systemctl suspend ;;
         *Reboot)   systemctl reboot ;;
         *Shutdown) systemctl poweroff ;;
