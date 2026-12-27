@@ -21,11 +21,11 @@ Plan: `~/tmp/werkbank/plan.md`. Facts: `~/tmp/werkbank/home-inventar.md`, `~/tmp
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | New tool `arbeit` (bash, bandit-nix `tools/arbeit`) is the only way to start a work session. The name `werkbank` is taken (Mod+W kitty layout, scripts.nix:343). | one entry point |
+| D1 | New tool `arbeit` (bash, bandit-nix `tools/arbeit`) is the way to start a work session. A Claude started without it is taken in: it gets a claim at its next hook and can be jumped to, read and closed from the picker (2026-12-25). The name `werkbank` is taken (Mod+W kitty layout, scripts.nix:343). | one entry point |
 | D2 | One Claude session = one tmux session named `<projekt>` or `<projekt>/<wt>`; HEAD is tmux session `HEAD`. One kitty window shows them all. | matches "one task, one worktree, one branch, one tmux session" (R2) |
-| D3 | Lock = live interactive session with the same checkout root. Source: `~/.claude/sessions/*.json` (pid, cwd, kind; already used by session-zahl.sh:10-17) plus `arbeit`'s own claim files. | no new daemon |
+| D3 | Lock = live interactive session with the same checkout root. Source: `~/.claude/sessions/*.json` (pid, cwd, kind; already used by session-zahl.sh:10-17) plus `arbeit`'s own claim files. They stay the source for the lock and the times (`procStart`, `statusUpdatedAt`); the official list is the cross-check, see A1 (2026-12-25). | no new daemon |
 | D4 | Enforcement by hook: SessionStart cannot block (R5), so it flags the session and a PreToolUse hook denies Write/Edit while the other session lives. | only PreToolUse can block |
-| D5 | State (arbeitet / fragt / wartet / fertig / zu) comes from official hooks (UserPromptSubmit, Notification, Stop, SessionEnd), not from the internal `.status` field. | documented interface (R5) |
+| D5 | State (arbeitet / fragt / wartet / fertig / zu) comes from official hooks (UserPromptSubmit, Notification, Stop, SessionEnd), not from the internal `.status` field. Precedence since 2026-12-25: the hooks win for the meaning (`fertig`, the question, `dialog`), Claude's own status wins for busy, idle and waiting (`richtig`). "still N min" = busy and nothing written to the conversation for 10 minutes; it is shown and decides nothing, because a long command looks the same. | documented interface (R5) |
 | D6 | Registry = small JSON files in `~/.local/state/arbeit/sitzungen/`. Local, works for no-egress projects. `memory-aktiv.sh` keeps writing `aktiv/…` to bm unchanged. | no network needed to list sessions |
 | D7 | Follow-ups: `arbeit sag <name> "text"` writes the existing bm chat and, only when the target is in state `wartet`, wakes it with one line through `tmux send-keys`. | chat hook shows messages only on the next prompt (memory-chat.sh) |
 | D8 | One tool `aufraeumen` does the first cleanup and the daily sweep. Dry run is the default. Manifest TSV + undo for every run. | one mechanism to trust |
@@ -127,7 +127,8 @@ arbeit head                     open/jump to HEAD
 arbeit sag <name> "text"        follow-up to a session
 arbeit fertig "satz"            (called by a delegated session) mark done, tell HEAD
 arbeit neu <name>               new project ~/src/<name> (git init), then start there
-arbeit zu <name>                close a finished session (asks; refuses while it works)
+arbeit zu <name>                close a session (asks; the owner may also close one that works)
+arbeit einreihen [sid] [name]   take in another Claude, or bring a closed conversation back (claude --resume)
 ```
 
 ### 5.1 Resolve the project
@@ -188,12 +189,13 @@ It cannot move a running session to another folder in a clean way (the registere
   One hook script `arbeit-zustand.sh` for these events and SessionStart; exits at once outside tmux and `arbeit`. It also stores `session_id` as `sid` in the claim file.
 - Follow-up: `arbeit sag <name> "text"` → `bm write chat/<device>-<sid8>/<ts>-<von>.md` (skipped for no-egress folders, lib-egress.sh) and, only in state `wartet`, types `[<von>] <text>` + Enter into the Claude pane. State `arbeitet`/`fragt`: nothing is typed; the chat hook delivers it with the next prompt, and `arbeit liste` shows `✉`.
 - `arbeit fertig`: sets state, writes `chat/<ARBEIT_VON>/…` with the sentence. HEAD sees it before its next prompt (memory-chat.sh).
-- Stale claim (no tmux session): moved to `sitzungen/alt/`, never deleted.
+- Stale claim (no tmux session): moved to `sitzungen/alt/<name>.json`, never deleted; an older one of that name becomes `<name>.<time>.json`. The conversation comes back with `arbeit einreihen` (`e` in `Alt+a`).
 - Authority for HEAD (Vollmacht, 2026-12-25, the owner's yes the same day): `arbeit vollmacht NAME|alle TIME` (at most 12h, asks once, needs a terminal, refuses under any Claude), `arbeit vollmacht` shows it, `weg [NAME]` ends it. File `~/.local/state/arbeit/vollmacht`, bound to pane and claim start, not to the name. While it holds, HEAD may use `antwort`, `plan`, `stopp`, `zu --ja`, and `sag` also after `fertig`. Never for no-egress folders or sessions that touched one, also not with `alle`. All uses and refusals: `arbeit protokoll`. The hook `vollmacht-sperre.sh` (claude-standard) refuses granting and touching the file to every Claude. Rules and checks, no lock: all sessions run as one user.
+- The interface (picker, bar) adds no authority and no guard. A key pressed there is the owner's: the popup runs under the tmux server, which runs under no Claude, and only the process tree says who acts. A Claude can still drive tmux; that limit is the same as before.
 - What is open: Claude writes AskUserQuestion and ExitPlanMode into the conversation file only after the answer. So `arbeit-zustand.sh` notes them in the claim (`dialog`, PreToolUse to PostToolUse). `antwort` and `plan` need that note, Claude's own status `waiting`, and the same question with the same options on the screen before each key. A permission prompt has no note and is never answered. `stopp` works only while the status is `busy`.
 - The state in the list is the claim's, corrected by Claude's own status in `~/.claude/sessions/<pid>.json` (busy, idle, waiting): no hook runs after "Yes" to a permission prompt nor after Esc.
 - The script must run with the bash of the package (`runtimeShell`), which has no `compgen`; `test-arbeit` uses that one.
-- `arbeit lies <name> [lines]` (2026-12-25): last answers from the conversation file, for HEAD and the owner's own shell. The process tree says who asks, not the environment. It is a rule, not a barrier: all sessions run as one user. No-egress folders, and sessions that touched one, are refused. `lies`, `sag`, `zu` go to `~/.local/state/arbeit/protokoll`.
+- `arbeit lies <name> [lines]` (2026-12-25): last answers from the conversation file, for HEAD and the owner's own shell. The process tree says who asks, not the environment. It is a rule, not a barrier: all sessions run as one user. No-egress folders, and sessions that touched one, are refused. `lies`, `sag`, `zu` go to `~/.local/state/arbeit/protokoll`, also the owner's own closes and every close by the timer. Every state change goes to `~/.local/state/arbeit/verlauf.tsv` (time, name, sid, from, to, source; names and states only, written by `arbeit-zustand.sh` and `arbeit`); `arbeit-messen` turns it into the report.
 - `arbeit wache [alle]`: waits until a session that HEAD started asks, waits, is done or closed, prints it and ends. HEAD runs it as a background command (the Monitor tool ends after 30 minutes), its end wakes HEAD. `~/.local/state/arbeit/wache` keeps what was told, so nothing between two runs is lost.
 - "Trust this folder?": no hook runs before the answer, so the list looks at the screen of a session without a `sid` and shows `fragt`. Nothing is ever typed there; the owner answers.
 
@@ -279,7 +281,7 @@ Unverified addition: pentesters keep one folder per engagement with scope, notes
 
 ## 10. Assumptions
 
-- **A1** `~/.claude/sessions/*.json` keeps `pid`, `cwd`, `kind`, `sessionId`, `procStart`. Internal format; `arbeit` self-checks the fields and `pult` warns when they are gone.
+- **A1** `~/.claude/sessions/*.json` keeps `pid`, `cwd`, `kind`, `sessionId`, `procStart`. Internal format; `arbeit` self-checks the fields and `pult` warns when they are gone. Since 2026-12-25 `arbeit liste` compares them with `claude agents --json`, which is also the fallback for the list when the fields vanish. It cannot replace them: in 2.1.358 it has no `procStart` and no `statusUpdatedAt`.
 - **A2** `claude -p` and background jobs have `kind != "interactive"`. Verified in plan task 4, step 1, before the hook is written.
 - **A3** `ARBEIT_NAME` set in the tmux session reaches Claude's hooks (hooks inherit Claude's environment).
 - **A4** `Alt+s`, `Alt+0`, `Alt+z`, `Alt+n` are free in Claude Code and kitty. Checked in plan task 7.
@@ -291,4 +293,4 @@ Unverified addition: pentesters keep one folder per engagement with scope, notes
 
 ## 11. Not built (on purpose)
 
-sesh/tmuxinator/zoxide, tmux-resurrect, per-project pane layouts, desktop notifications, moving referenced folders, changing `ccraw`, removing `cockpit`, sorting `~/Ablage/alt-2026-12` by project, a `liefern` change (scripts in `~/liefern-skripte` stay after delivery; the folder is listed by `aufraeumen --zahl` when it passes 40 files).
+sesh/tmuxinator/zoxide, tmux-resurrect, per-project pane layouts, desktop notifications from `arbeit` (the bar shows those of all programs since 2026-12-25, `arbeit` sends none), moving referenced folders, changing `ccraw`, removing `cockpit`, sorting `~/Ablage/alt-2026-12` by project, a `liefern` change (scripts in `~/liefern-skripte` stay after delivery; the folder is listed by `aufraeumen --zahl` when it passes 40 files).
