@@ -48,6 +48,7 @@ in {
       "${craft}/ollama"
       "${craft}/llamacpp"
       inputs.bandit-cluster.nixosModules.master
+      inputs.bandit-cluster.nixosModules.qwen4-server
       ./power.nix
       ./services/aiia
       ./services/aiia-create
@@ -166,6 +167,10 @@ in {
   bandit-lab.inferenceHosts.slayer-live.address = "192.168.0.218";
   # The same stick on albert: llama-server for the bnet router (services/bnet, /v1); quiet while albert runs Windows.
   bandit-lab.inferenceHosts.albert-live.enable = true;
+
+  # Qwen4 on this card, port 8085, for LiteLLM on the laptop (modules/system/qwen4-proxy.nix). While it is awake, Ollama
+  # models run almost entirely on the CPU; it leaves the card after 5 idle minutes.
+  bandit-lab.qwen4.enable = true;
 
   users.users.${repoConfig.workstation.username}.openssh.authorizedKeys.keys = import ./authorized-keys.nix;
 

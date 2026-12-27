@@ -22,5 +22,6 @@
     ./users.nix
     ./health-check.nix
     ./local-ai.nix # offline freecode tier: Ollama on 127.0.0.1:11435
+    ./qwen4-proxy.nix # LiteLLM for Qwen4 on 127.0.0.1:4100
   ];
 }
