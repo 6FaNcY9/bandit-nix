@@ -20,6 +20,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -112,7 +113,7 @@ def tmux(*a):
 
 # ── colours: the options of tmux.conf, so a palette changes them too ──
 STANDARD = {"akzent": "35", "flaeche": "40", "sitzung": "35", "fenster": "32", "teilen": "36", "achtung": "33", "gut": "32", "leise": "2",
-            "fehler": "31", "blau": "34"}
+            "fehler": "31", "blau": "34", "text": "39", "block": "40"}
 NAMEN = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
 FARBEN = {}
 
@@ -123,7 +124,7 @@ def farben_laden():
         m = re.fullmatch(r'@(\w+) "?(#[0-9a-fA-F]{6}|[a-z]+)"?', z)
         if not m or m[1] not in STANDARD:
             continue
-        basis = 4 if m[1] == "flaeche" else 3
+        basis = 4 if m[1] in ("flaeche", "block") else 3
         if m[2][0] == "#":
             FARBEN[m[1]] = f"{basis}8;2;" + ";".join(str(int(m[2][i:i + 2], 16)) for i in (1, 3, 5))
         elif m[2] in NAMEN:
@@ -167,6 +168,19 @@ def schneide(s, n):
     return aus + "\033[0m"
 
 
+def passend(platz, *teile):
+    """The parts with a dot between them; what does not fit goes as a whole, the last ones first."""
+    teile = [x for x in teile if x]
+    while len(teile) > 1 and len(sichtbar(" · ".join(teile))) > platz:
+        teile.pop()
+    return leise(" · ").join(teile)
+
+
+def waehle(platz, *texte):
+    """The first text that fits, else the last."""
+    return next((x for x in texte if len(sichtbar(x)) <= platz), texte[-1])
+
+
 # ── the frame ──
 def kopfzeile(menue, breit, an):
     da = os.access(ARBEIT, os.X_OK)
@@ -175,13 +189,13 @@ def kopfzeile(menue, breit, an):
         if b in "sa" and not da:
             continue
         if b == BUCHSTABE[menue]:
-            teile.append(f"\033[1;{FARBEN['flaeche']}m\033[{FARBEN['akzent']}m {b.upper()} {name} \033[0m")
+            teile.append(f"\033[1;{FARBEN['block']}m\033[{FARBEN['akzent']}m {b.upper()} {name} \033[0m")
         else:
             teile.append(" " + f("akzent", b.upper(), True) + (" " + leise(name) if breit >= 70 else "") + " ")
     zeile = "".join(teile)
-    rechts = f"\033[1;7;{FARBEN['achtung']}m STREAM\u2800\033[0m" if an else leise("Alt+Buchstabe wechselt das Menü")
+    rechts = f"\033[1;7;{FARBEN['achtung']}m STREAM\u2800\033[0m" if an else leise("Alt+Buchstabe wechselt das Menü") if breit >= 70 else ""
     luft = breit - len(sichtbar(zeile)) - len(sichtbar(rechts))
-    return zeile + (" " * luft + rechts if luft > 1 else "")
+    return zeile + (" " * luft + rechts if rechts and luft > 1 else "")
 
 
 def fuss(tasten, rest="/ suchen · Esc zu", hinweis=""):
@@ -333,7 +347,7 @@ def tafel_git(t):
     oben = wurzel(ordner)
     t.info = sauber(links_kurz(kurzpfad(oben or ordner), t.breit if t.schmal else 60))
     if not t.schmal:
-        t.info += "     ↑ = fertig, aber noch nicht in main · ↓ = main ist weiter"
+        t.info = waehle(t.breit, t.info + "     ↑ = fertig, aber noch nicht in main · ↓ = main ist weiter", t.info + "     ↑ = noch nicht in main", t.info)
     if not oben:
         t.zeile("GIT", "leise", "kein", f"Hier ist kein Git-Ordner: {sauber(kurzpfad(ordner))}")
         zeile_liefern(t)
@@ -373,9 +387,10 @@ def tafel_git(t):
         t.zeile("REPO", "sitzung", "repo", sauber(projekt) + punkt + name, tasten, rest)
         t.zeile("", "sitzung", "repo:2", punkt.join(x for x in (gegen, menge, leise(f"{neu} neu") if neu else "", leise(f"{stash} Stash") if stash else "") if x), tasten, rest)
     else:
-        t.zeile("REPO", "sitzung", "repo", punkt.join(x for x in (
+        t.zeile("REPO", "sitzung", "repo", passend(
+            t.breit - 8,
             sauber(projekt), leise("Zweig ") + name, gegen and gegen + leise(f" gegen {basis}"), menge, leise(f"{neu} neu"),
-            leise(f"{stash} Stash") if stash else "", leise("letzter Commit " + vor(int(log[0][1]))) if log else leise("noch kein Commit")) if x), tasten, rest)
+            leise(f"{stash} Stash") if stash else "", leise("letzter Commit " + vor(int(log[0][1]))) if log else leise("noch kein Commit")), tasten, rest)
 
     # DATEI: what changed last is on top
     def zeit(pfad):
@@ -400,8 +415,8 @@ def tafel_git(t):
         t.zeile("DATEI", "gut", "nichts", leise("nichts geändert"), "", rest)
 
     # ZWEIG
-    b1 = 15 if t.schmal else min(34, max([len(b[2]) for b in baeume] + [12]) + 2)
-    b2 = max(12, min(44, t.breit - 8 - 2 - b1 - 40))
+    b1 = 15 if t.schmal else min(34, max(14, t.breit - 68), max([len(b[2]) for b in baeume] + [12]) + 2)
+    b2 = max(12, min(44, t.breit - 8 - 2 - b1 - 46))
     for (pfad, commit, zweig), geaendert in zip(baeume, geaendert_je):
         voraus, zurueck = weit.get(commit, (0, 0))
         da = pfad == hier[0]
@@ -448,6 +463,13 @@ def neue_datei(ordner, pfad):
     return r.stdout.decode("utf-8", "replace")
 
 
+def stat_deutsch(s):
+    """The sum below --stat: git has no German for it."""
+    def satz(m):
+        return " " + " · ".join(x for x in (f"{m[1]} {'Datei' if m[1] == '1' else 'Dateien'}", m[2] and f"{m[2]} Zeilen neu", m[3] and f"{m[3]} weg") if x)
+    return re.sub(r"^ (\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?$", satz, s, count=1, flags=re.M)
+
+
 def text_git(schluessel, ganz):
     """What preview (short) and Enter (all of it) show."""
     ordner = ordner_hier()
@@ -473,9 +495,9 @@ def text_git(schluessel, ganz):
     if art == "zweige":
         return "\n".join(f"{b[2]:<40} {kurzpfad(b[0])}" for b in zweige(oben) if not (stream() and privat(b[0])))
     if art == "log":
-        return git(oben, "show", "--no-ext-diff", "--color=always", *(["--stat", "--patch"] if ganz else ["--stat", "--format=%an · %s"]), wert, "--") or ""
+        return stat_deutsch(git(oben, "show", "--no-ext-diff", "--color=always", *(["--stat", "--patch"] if ganz else ["--stat", "--format=%an · %s"]), wert, "--") or "")
     if art in ("repo", "alles", "mehr"):
-        return (diff(oben) if ganz else diff(oben, "--stat")) or "Nichts geändert."
+        return (diff(oben) if ganz else stat_deutsch(diff(oben, "--stat"))) or "Nichts geändert."
     return ""
 
 
@@ -677,7 +699,9 @@ def tafel_einsatz(t):
     d = einsatz_daten()
     s, an, zu = d["s"], t.an, (lambda x: VERBORGEN if t.an else sauber(x))
     ziel, name = s.get("target", ""), s.get("engagement", "")
-    t.info = "Einsatz = der Test, an dem du arbeitest" if t.schmal else ("Einsatz = der Test, an dem du gerade arbeitest. Hier wird nichts gestartet und nichts gesendet: nur ansehen und kopieren.")
+    t.info = waehle(t.breit, "Einsatz = der Test, an dem du gerade arbeitest. Hier wird nichts gestartet und nichts gesendet: nur ansehen und kopieren.",
+                    "Einsatz = der Test, an dem du arbeitest. Hier nur ansehen und kopieren.", "Einsatz = der Test, an dem du arbeitest")
+    voll = t.breit - 8
     rest = "/ suchen · Esc zu"
 
     def zeile(wort, farbe, k, text, wert="", tasten="", hinweis=""):
@@ -695,7 +719,7 @@ def tafel_einsatz(t):
             text = " · ".join(x for x in (zu(wer) if wer else "", f("akzent", zu(ziel), True)) if x)
         else:
             gesetzt = "gesetzt " + vor(alter_datei(SITZUNG))
-            text = spalte(zu(kurz(wer, 15)), 16) + spalte(f("akzent", zu(ziel), True), 18) + leise(gesetzt + " · aus ~/src/sec/.pentest-session")
+            text = spalte(zu(kurz(wer, 15)), 16) + spalte(f("akzent", zu(ziel), True), 18) + leise(passend(voll - 34, gesetzt, "aus ~/src/sec/.pentest-session"))
         zeile("ZIEL", "akzent", "ziel", text, ziel)
         zustand, _, _, zellen = scope_suche(ziel, name)
         grund, zeitraum, tests = (zellen + [""] * 5)[2:5]
@@ -712,7 +736,7 @@ def tafel_einsatz(t):
         else:
             text = {
                 "stufe": lambda: f("gut", "✓ automatisch aufgenommen") + leise(f" · Stufe {sauber(zellen[5])}"),
-                "beide": lambda: f("achtung", "▲ steht bei Freigegeben und bei Tabu" + ("" if t.schmal else ": die Zeilen lesen, bevor du etwas sendest")),
+                "beide": lambda: f("achtung", "▲ steht bei Freigegeben und bei Tabu" + ("" if t.schmal else waehle(voll - 37, ": die Zeilen lesen, bevor du etwas sendest", ": erst lesen, dann senden"))),
                 "offen": lambda: f("achtung", "▲ Besitzer offen" + ("" if t.schmal else ", höchstens Stufe A (erkennen, Ports, nur lesen)")),
                 "tabu": lambda: f("fehler", "✗ Tabu: nichts senden", True),
                 "name": lambda: f("fehler", "✗ " + ("diese Adresse fehlt" if t.schmal else "der Name steht in scope.md, diese Adresse nicht: nichts senden"), True),
@@ -739,7 +763,7 @@ def tafel_einsatz(t):
         zeile("VPN", "teilen", "vpn", leise("○ kein VPN"))
     for i, (n, a) in enumerate(d["netz"]):
         was = "die Adresse, an die eine Shell vom Ziel zurückkommt" if tunnel(n) else WAS.get(n[:2], "")
-        text = f"{spalte(schnittstelle(n), 11)} {zu(a)}" if t.schmal else "  " + spalte(schnittstelle(n), 14) + spalte(zu(a), 18) + leise(was)
+        text = f"{spalte(schnittstelle(n), 11)} {zu(a)}" if t.schmal else "  " + spalte(schnittstelle(n), 14) + spalte(zu(a), 18) + leise(waehle(voll - 34, was, "für die Shell vom Ziel" if tunnel(n) else ""))
         zeile("LHOST", "blau", f"lhost:{i}", text, a)
     if an and d["horcht"]:
         n = len(d["horcht"])
@@ -750,7 +774,8 @@ def tafel_einsatz(t):
         for port, p in d["horcht"]:
             seit = dauer(JETZT - p["start"])
             wo = sauber(kurzpfad(p["ordner"]))
-            text = f":{port:<5} {sauber(p['name'])} " + leise(seit) if t.schmal else f"  {spalte(f':{port}', 14)}{spalte(befehl(p, 34), 36)}" + leise(f"seit {seit} · {wo}")
+            b = max(20, min(36, voll - 50))
+            text = f":{port:<5} {sauber(p['name'])} " + leise(seit) if t.schmal else f"  {spalte(f':{port}', 14)}{spalte(befehl(p, b - 2), b)}" + leise(f"seit {seit} · {links_kurz(wo, max(8, voll - 16 - b - 8 - len(seit)))}")
             zeile("HORCHT", "achtung", f"horcht:{port}", text, str(port))
 
     # folder: numbers and names, never what is in a file
@@ -764,7 +789,8 @@ def tafel_einsatz(t):
         teile = [(x, sum(len(namen) for _, _, namen in os.walk(f"{o}/{x}"))) for x in INHALT if os.path.isdir(f"{o}/{x}")]
         stuecke = [leise(x + " ") + str(n) for x, n in teile]
         for i in range(0, len(stuecke), 3 if t.schmal else 7):
-            zeile("INHALT" if not i else "", "sitzung", f"inhalt:{i}", leise(" · ").join(stuecke[i:i + (3 if t.schmal else 7)]) + ("" if t.schmal else leise("     (Zahl der Dateien, kein Inhalt)")))
+            text = leise(" · ").join(stuecke[i:i + (3 if t.schmal else 7)])
+            zeile("INHALT" if not i else "", "sitzung", f"inhalt:{i}", text if t.schmal else waehle(voll, text + leise("     (Zahl der Dateien, kein Inhalt)"), text))
         if d["hosts"]:
             n = len(d["hosts"])
             text = leise(f"{n} Ordner") + (leise("" if t.schmal else ", Namen im Stream verborgen") if an else leise(": ") + sauber(" · ".join(d["hosts"])))
@@ -869,7 +895,11 @@ def tafel_rechner(t):
         a = {"ports": pool.submit(lauscher), "bau": pool.submit(baue), "docker": pool.submit(container, "docker"), "podman": pool.submit(container, "podman"),
              "eigen": pool.submit(kaputt, ["--user"]), "system": pool.submit(kaputt, []), "last": pool.submit(last)}
         d = {k: v.result() for k, v in a.items()}
-    t.info = "Was auf dem Laptop läuft und horcht" if t.schmal else "PORT = ein Programm wartet dort auf Verbindungen · 0.0.0.0 = auf allen Adressen, nicht nur für diesen Laptop"
+    t.info = waehle(t.breit, "PORT = ein Programm wartet dort auf Verbindungen · 0.0.0.0 = auf allen Adressen, nicht nur für diesen Laptop",
+                    "PORT = ein Programm wartet dort · 0.0.0.0 = auf allen Adressen", "Was auf dem Laptop läuft und horcht")
+    voll = t.breit - 8
+    b_adresse, b_name = (22, 28) if voll >= 118 else (17, 24)
+    b_wo = max(10, min(44, voll - 10 - b_adresse - b_name - (16 if voll >= 77 else 0)))
     rest = "/ suchen · Esc zu"
 
     def zeigbar(ordner):
@@ -896,8 +926,8 @@ def tafel_rechner(t):
         if t.schmal:
             text = f":{port:<6}{sauber(name or 'System')} " + (f("achtung", adresse) + " " if offen else "") + leise(links_kurz(wo if name else "", 18))
         else:
-            seit = leise(f"seit {dauer(JETZT - p['start'])}") if p else ""
-            text = f"  {spalte(f':{port}', 8)}{spalte(f('achtung', adresse) if offen else leise(kurz(adresse, 20)), 22)}" + spalte(kurz(sauber(name or "–"), 18) + leise(f" ({p['pid']})" if p else ""), 28) + spalte(leise(links_kurz(wo, 42)), 44) + seit
+            seit = leise(f"seit {dauer(JETZT - p['start'])}") if p and voll >= 77 else ""
+            text = f"  {spalte(f':{port}', 8)}{spalte(f('achtung', adresse) if offen else leise(kurz(adresse, b_adresse - 2)), b_adresse)}" + spalte(kurz(sauber(name or "–"), b_name - 10) + leise(f" ({p['pid']})" if p else ""), b_name) + spalte(leise(links_kurz(wo, b_wo - 2)), b_wo) + seit
         t.zeile("PORT", "blau", f"port:{port}:{p['pid'] if p else 0}", text, ("Enter neues Fenster im Ordner · " if ordner and p else "") + "y Port-Nummer kopieren", rest)
     if versteckt:
         t.zeile("PORT", "blau", "versteckt", f("achtung", f"{versteckt} {'weiterer' if versteckt == 1 else 'weitere'} verborgen") + ("" if t.schmal else leise(" (Ordner unter ~/pentest oder ~/src/sec, oder unbekannt)")), "", rest)
@@ -905,6 +935,7 @@ def tafel_rechner(t):
         t.zeile("PORT", "blau", "keiner", leise("nichts horcht"), "", rest)
 
     versteckt = 0
+    b_bau = max(24, min(60, voll - 34))
     for p, sitzung in d["bau"]:
         if not zeigbar(p["ordner"]):
             versteckt += 1
@@ -912,7 +943,7 @@ def tafel_rechner(t):
         lang = dauer(JETZT - p["start"])
         if t.an:  # its words may name a target wherever it was started
             p, sitzung = {**p, "argv": p["argv"][:1]}, ""
-        text = f("gut", "●") + " " + (kurz(befehl(p, 200), t.breit - 26) + leise(f" {lang}") if t.schmal else spalte(befehl(p, 58), 60) + leise(f"läuft {lang} · pid {p['pid']}" + (f" · gestartet in {sauber(sitzung)}" if sitzung else "")))
+        text = f("gut", "●") + " " + (kurz(befehl(p, 200), t.breit - 26) + leise(f" {lang}") if t.schmal else spalte(befehl(p, b_bau - 2), b_bau) + leise(passend(voll - 2 - b_bau, f"läuft {lang}", f"pid {p['pid']}", f"gestartet in {sauber(sitzung)}" if sitzung else "")))
         t.zeile("BAU", "akzent", f"bau:{p['pid']}", text, ("Enter zur Sitzung springen · " if sitzung else "") + "y Programm-Nummer kopieren", rest)
     if versteckt:
         t.zeile("BAU", "akzent", "versteckt:bau", f("achtung", f"{versteckt} verborgen"), "", rest)
@@ -940,6 +971,7 @@ def tafel_rechner(t):
         elif not liste:
             t.zeile(wort, "teilen", programm, leise("○ keiner läuft" if t.schmal else "○ kein Container läuft"), "", rest)
 
+    b_dienst = max(20, min(42, voll - 38 - (16 if voll >= 76 else 0)))
     for wo, titel in (("eigen", "deine Dienste"), ("system", "System")):
         if d[wo] is None:
             t.zeile("DIENST", "gut", f"dienst:{wo}", leise(f"{titel}: nicht erreichbar"), "", rest)
@@ -947,10 +979,13 @@ def tafel_rechner(t):
             t.zeile("DIENST", "gut", f"dienst:{wo}", f("gut", "✓") + " " + (f"{titel}: 0 kaputt" if t.schmal else spalte(titel, 22) + leise("0 fehlgeschlagen")), "", rest)
         for name, seit in d[wo] or []:
             uhr = " ".join(seit.split()[1:3])[:16]
-            text = f("fehler", "✗") + " " + (sauber(name) + leise(f" {uhr[11:]}") if t.schmal else spalte(kurz(sauber(name), 40), 42) + spalte(leise(titel), 16) + f("fehler", "fehlgeschlagen") + leise(f" seit {uhr}" if uhr else ""))
+            text = f("fehler", "✗") + " " + (sauber(name) + leise(f" {uhr[11:]}") if t.schmal else spalte(kurz(sauber(name), b_dienst - 2), b_dienst) + (spalte(leise(titel), 16) if voll >= 76 else "") + f("fehler", "fehlgeschlagen") + leise(f" seit {uhr}" if uhr else ""))
             t.zeile("DIENST", "fehler", f"dienst:{wo}:{name}", text, "Enter Protokoll lesen · y Namen kopieren", rest)
 
-    cpu, ram = (" · ".join(f"{sauber(n)} {w}" for n, w in x) for x in d["last"])
+    for viele in (3, 2, 1):
+        cpu, ram = (" · ".join(f"{sauber(n)} {w}" for n, w in x[:viele]) for x in d["last"])
+        if len(cpu) + len(ram) + 16 <= voll:
+            break
     if t.schmal:
         cpu, ram = (" · ".join(f"{kurz(sauber(n), 9)} {w}" for n, w in x[:2]) for x in d["last"])
         t.zeile("LAST", "sitzung", "last", cpu, "", rest)
@@ -1036,14 +1071,20 @@ def enter(menue, schluessel):
     return los if art == "port" and prozess(int(wert.split(":")[1]))["ordner"] else ""
 
 
+def blaettern(*mehr, **k):
+    """The pager with its keys in words, as in arbeit."""
+    unten = "q zurück · Leertaste weiter" + ("" if breite() < 60 else " · b zurückblättern · / suchen")
+    subprocess.run(["less", "-R", f"-Ps{unten}", *mehr], env={**os.environ, "LESS": ""}, **k)
+
+
 def lesen(menue, schluessel):
     if menue == "einsatz" and schluessel == "scope" and not stream():
         s = pt_sitzung()
         nr = scope_suche(s.get("target", ""), s.get("engagement", ""))[1] if s.get("target") else 0
-        subprocess.run(["less", "-RS", f"+{nr or 1}", str(SCOPE)])
+        blaettern("-S", f"+{nr or 1}", str(SCOPE))
         return
     text = {"git": text_git, "einsatz": text_einsatz, "rechner": text_rechner}[menue](schluessel, True)
-    subprocess.run(["less", "-R"], input=(text or "Hier steht nichts.").encode(errors="surrogateescape"))
+    blaettern(input=(text or "Hier steht nichts.").encode(errors="surrogateescape"))
 
 
 def los(menue, schluessel):
@@ -1099,22 +1140,23 @@ def nachladen(menue, datei):
     return f"reload-sync(cat {shlex.quote(datei)})+refresh-preview"
 
 
-FUSS = r"sed 's/\x01/\x1b[1m/g; s/\x02/\x1b[0m/g; s/\x1e/\n/g'"
-
-
 def oeffnen(menue):
+    signal.signal(signal.SIGHUP, lambda *_: sys.exit(1))  # the terminal closes: take the list file along
     farben = []
     for teil, option in (("fg+", "akzent"), ("bg+", "flaeche"), ("header", "leise"), ("footer", "leise"), ("pointer", "akzent"), ("prompt", "akzent"), ("hl", "akzent"), ("hl+", "akzent")):
         w = tmux("show-options", "-gqv", f"@{option}")
         if re.fullmatch(r"#[0-9a-fA-F]{6}|[a-z]+", w):
             farben += ["--color", f"{teil}:{w}"]
+    fuss_farbe = r"sed 's/\x01/\x1b[1;" + FARBEN["text"] + r"m/g; s/\x02/\x1b[0m/g; s/\x1e/\n/g'"
     breit = breite()
+    hoch = next((os.get_terminal_size(i).lines for i in (0, 1, 2) if os.isatty(i)), 30)
+    zeilen_unten = 3 if breit < 70 else 4 if hoch < 22 else 7
     griff, handle = tempfile.mkstemp(prefix="tafel.", dir=os.environ.get("XDG_RUNTIME_DIR") or None)[::-1]
     tasten = "/,y" + (",d" if menue == "git" else "")
-    zeige = f"transform-footer:if [ \"$FZF_INPUT_STATE\" = hidden ]; then printf %s \"$FZF_CURRENT_ITEM\" | cut -f3 | {FUSS}; else echo 'Enter öffnen · Esc zurück zur Liste'; fi"
+    zeige = f"transform-footer:if [ \"$FZF_INPUT_STATE\" = hidden ]; then printf %s \"$FZF_CURRENT_ITEM\" | cut -f3 | {fuss_farbe}; else echo 'Enter öffnen · Esc zurück zur Liste'; fi"
     bind = [
         f"enter:transform:{SELBST} _enter {menue} {{1}}", "double-click:trigger(enter)",
-        f"y:transform-footer:{SELBST} _kopieren {menue} {{1}} | {FUSS}",
+        f"y:transform-footer:{SELBST} _kopieren {menue} {{1}} | {fuss_farbe}",
         f"every({TAKT[menue]}):bg-transform({SELBST} _nachladen {menue} {shlex.quote(griff)})",
         f"/:unbind({tasten})+show-input+clear-query",
         f"esc:transform:if [ \"$FZF_INPUT_STATE\" = hidden ]; then echo abort; else echo 'hide-input+clear-query+rebind({tasten})+search:'; fi",
@@ -1131,7 +1173,7 @@ def oeffnen(menue):
         with open(griff, encoding="utf-8") as h:
             r = subprocess.run(["fzf", "--ansi", "--pointer", "▌", "--marker", "", "--gutter", " ", "--no-scrollbar", "--ellipsis", "…", "--with-shell", "sh -c", "--no-input", "--prompt", "Suche> ", "--info", "hidden", "--exact", "--no-sort", "--reverse",
                                 "--delimiter", "\t", "--with-nth", "2", "--header-lines", "2", "--highlight-line", "--track", "--id-nth", "1", "--footer", " ", *farben, *(x for b in bind for x in ("--bind", b)),
-                                "--preview", f"{SELBST} _vorschau {menue} {{1}}", "--preview-window", f"down,{3 if breit < 70 else 7},border-top,noinfo,{'nowrap' if menue == 'git' else 'wrap'}"],
+                                "--preview", f"{SELBST} _vorschau {menue} {{1}}", "--preview-window", f"down,{zeilen_unten},border-top,noinfo,{'nowrap' if menue == 'git' else 'wrap-word'}{'' if hoch >= 16 else ',hidden'}"],
                                stdin=h, stdout=subprocess.PIPE)
     finally:
         for p in (griff, f"{griff}.neu"):

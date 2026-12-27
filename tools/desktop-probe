@@ -22,8 +22,9 @@ Szenen: arbeit arbeit-haupt arbeit-reiter leer alltag zwoelf einsatz stream warn
         menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus
         menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn
         meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen
-        menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen
-        tmux-menue tmux-fenster tmux-zu tmux-wahl tmux-claude tmux-git tmux-einsatz tmux-rechner (auch mit -schmal, -stream, -stream-schmal)
+        menue-kalender menue-sitzungen-zu menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen
+        tmux-fenster, tmux-menue tmux-zu (auch mit -schmal)
+        tmux-wahl tmux-claude tmux-git tmux-einsatz tmux-rechner (auch mit -schmal, -stream, -stream-schmal)
 Andere Leiste zeigen: PROBE_LEISTE=~/src/…/leiste desktop-probe foto alltag
 EOF
 }
@@ -1422,7 +1423,7 @@ innen() {
       [[ $arg != *-stream* ]] || : >"$XDG_RUNTIME_DIR/bar-stream-manual"
       tmux -f /tmux.conf start-server \; set -g exit-empty off
       while read -r a b; do tmux set -g "@$a" "$b"; done < <(jq -r '.farben | "akzent \(.akzent)", "flaeche \(.flaeche)", "leise \(.leise)",
-        "achtung \(.achtung)", "sitzung \(.flaechen[0])", "fenster \(.flaechen[1])", "gut \(.flaechen[1])", "teilen \(.flaechen[2])", "blau #7daea3", "fehler #ea6962"' /konfig.json) # as tools.nix does
+        "achtung \(.achtung)", "sitzung \(.flaechen[0])", "fenster \(.flaechen[1])", "gut \(.flaechen[1])", "teilen \(.flaechen[2])", "text \(.text)", "block #3c3836", "blau #7daea3", "fehler #ea6962"' /konfig.json) # as tools.nix does
       tmux set -g status off # the laptop's own line is not in this file
       echte HEAD wartet && echte laden/kasse arbeitet /tmp/home/src/laden && echte wiki fragt && echte garten fertig && echte rezepte wartet
       lua 'hl.dsp.focus({ workspace = "8" })'

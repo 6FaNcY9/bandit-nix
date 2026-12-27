@@ -802,7 +802,9 @@ schliesst() { # rows of roh on stdin → Z<US>name<US>what the list says about c
   while IFS=$'\x1f' read -r r n z _ zs _; do
     [[ $r != 6 && $z =~ ^(fertig|zu)$ ]] || continue
     if grund=$(bleibt "$(datei "$n")"); then
-      if [[ $grund =~ ^(nicht fertig|Fenster)$ ]]; then grund="bleibt offen"; else grund="bleibt offen: $grund"; fi
+      if [[ $grund =~ ^(nicht fertig|Fenster)$ ]]; then grund="bleibt offen"
+      elif [[ $grund =~ ^(Programm|Befehl)$ ]]; then grund="offen, $grund läuft"
+      else grund="bleibt offen: $grund"; fi
     else
       z=$((s - $(now) + zs))
       if ((z > 0)); then grund="schließt in $(((z + 59) / 60)) min"; else grund="schließt gleich"; fi
@@ -1767,7 +1769,7 @@ auswahl() {
   } | awk -F'\037' -v b="$b" -v menue="$menue" -v jetzt="$(now)" -v grenze="${ARBEIT_STILL:-600}" -v heim="$HOME" \
     -v achtung="$(ansi @achtung 33)" -v gut="$(ansi @gut 32)" -v leise="$(ansi @leise 2)" -v fehler="$(ansi @fehler 31)" \
     -v blau="$(ansi @blau "$(ansi @teilen 36)")" -v akzent="$(ansi @akzent 35)" -v fehlt="$fehlt" -v hier="$hier" -v tafel="$tafel" -v stream="$stream" \
-    -v flaeche="$(ansi @flaeche 30)" -v block="$(grund @flaeche 40)" -v warnblock="$(grund @achtung 43)" '
+    -v flaeche="$(ansi @flaeche 30)" -v block="$(grund @block 40)" -v hell="$(ansi @text 39)" -v warnblock="$(grund @achtung 43)" '
     function in_farbe(f, s) {return s == "" || f == "" ? s : "\033[" f "m" s "\033[0m"}
     function kurz(s, n) {return length(s) <= n ? s : n < 1 ? "" : substr(s, 1, n - 1) "…"}
     function leer(n) {return n > 0 ? sprintf("%" n "s", "") : ""}
@@ -1781,7 +1783,7 @@ auswahl() {
     function ton(w) {return w == "arbeitet" ? gut : w ~ /^(fragt|wartet)$/ ? achtung : leise}
     function fett(s,   t, i, m, k, z) { # "l lesen · s schreiben" with the keys bold, for printf %b
       m = split(s, t, " · ")
-      for (i = 1; i <= m; i++) {k = index(t[i], " "); z = z (i > 1 ? " · " : "") "\\033[1m" substr(t[i], 1, k - 1) "\\033[0m" substr(t[i], k)}
+      for (i = 1; i <= m; i++) {k = index(t[i], " "); z = z (i > 1 ? " · " : "") "\\033[1;" hell "m" substr(t[i], 1, k - 1) "\\033[0m" substr(t[i], k)}
       return z
     }
     function ruht(i) {return z[i] == "arbeitet" && (sid[i] in schrieb) && jetzt - schrieb[sid[i]] > grenze}
@@ -1858,7 +1860,7 @@ auswahl() {
       # the last column in pieces: a (colour c) and info
       a = ""; c = leise; f = ""
       if (wild[i]) {f = leise; info = (ziel[i] != "" ? "von Hand gestartet" : "läuft in einem anderen Fenster") " · " auf[i]}
-      else if (w == "fragt") {f = achtung; info = frage[i] != "" ? "? " frage[i] : "braucht ein Ja von dir"}
+      else if (w == "fragt") {f = achtung; info = frage[i] != "" ? "? " frage[i] : b < 95 ? "braucht dein Ja" : "braucht ein Ja von dir"}
       else if (w == "fertig" && erg[i] != "") {a = "✓"; c = gut; info = erg[i]}
       else if (w == "zu") {f = leise; info = "Claude ist beendet"}
       else if (w == "arbeitet" && (sid[i] in schritt)) {a = "Schritt:"; info = schritt[sid[i]]}
@@ -1868,9 +1870,9 @@ auswahl() {
       if (geheim(i)) {v = a = ""; f = leise; info = "•••"}
       if (b >= 70) printf "%s%s%s", teil(leise, v), a == "" ? "" : teil(c, a) teil("", " "), teil(f, info)
       if (b < 95) fuss = (w == "fragt" && !wild[i] ? "Enter hin und antworten" : "Enter hin") " · l lesen\\n" \
-        (wild[i] || w ~ /^(fertig|zu)$/ ? "" : "s schreiben · ") (!wild[i] && w ~ /^(fragt|arbeitet)$/ ? "a anhalten · " : "") "d Änderungen\\ne einreihen · m Menü · / suchen · Esc zu"
+        (wild[i] || w ~ /^(fertig|zu)$/ ? "" : "s schreiben · ") (!wild[i] && w == "arbeitet" ? "a anhalten · " : "") "d Änderungen\\ne einreihen · m Menü · / suchen · Esc zu"
       else fuss = (w == "fragt" && !wild[i] ? "Enter hin und antworten" : "Enter hin") " · l Gespräch lesen" \
-        (wild[i] || w ~ /^(fertig|zu)$/ ? "" : " · s schreiben") (!wild[i] && w ~ /^(fragt|arbeitet)$/ ? " · a anhalten" : "") " · d Änderungen ansehen\\n" \
+        (wild[i] || w ~ /^(fertig|zu)$/ ? "" : " · s schreiben") (!wild[i] && w == "arbeitet" ? " · a anhalten" : "") " · d Änderungen ansehen\\n" \
         "e einreihen · m Menü in Worten · h Hilfe · / suchen · Esc zu"
       n = split(fuss, stueck, "\\\\n"); fuss = ""
       for (k = 1; k <= n; k++) fuss = fuss (k > 1 ? "\\n" : "") fett(stueck[k])
@@ -1940,7 +1942,7 @@ auswahl() {
     }'
 }
 wahl() { # single letters act, "/" searches: the input line is only there while searching, so no letter gets lost in it
-  local pick breit=100 hoch=30 x f farben=() tasten=() liste griffe leer aus worte
+  local pick breit=100 hoch=30 x f farben=() tasten=() liste griffe leer aus worte zu=""
   menue=${1:-sitzungen}
   export ARBEIT_MENUE=$menue
   unset ARBEIT_NAME # a popup has it from the session below, but here vino acts
@@ -1954,15 +1956,16 @@ wahl() { # single letters act, "/" searches: the input line is only there while 
   liste=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/arbeit-wahl.XXXXXX")
   # shellcheck disable=SC2064 # the name of now
   trap "rm -f -- '$liste' '$liste'.*" EXIT
+  ((hoch >= 16)) || zu=,hidden # a low window: the rows are more important than the preview
   if [[ $menue == claude ]]; then
     griffe="l s a d h" leer='e einreihen · h Hilfe · Esc zu'
     worte='Gespräch) echo "trigger(l)" ;; Änderungen) echo "trigger(d)" ;; Hilfe) echo "trigger(h)" ;; Schließen | neu: | Alt+S) echo "become(echo +s)" ;; und) ;;'
     if ((breit < 70)); then x=3; elif ((hoch < 22)); then x=4; else x=7; fi
-    tasten+=(--preview "$self _vorschau_claude {1} {4}" --preview-window "down,$x,border-top,wrap,noinfo")
+    tasten+=(--preview "$self _vorschau_claude {1} {4}" --preview-window "down,$x,border-top,wrap-word,noinfo$zu")
   else
     worte='schließen) echo "trigger(x)" ;; umbenennen) echo "trigger(r)" ;; neu | mit | Claude) echo "trigger(n)" ;; neues | Terminal) echo "trigger(t)" ;;'
     if ((breit < 70)); then x=2; elif ((hoch < 22)); then x=4; else x=7; fi
-    tasten+=(--preview "$self _vorschau {1} {4}" --preview-window "down,$x,border-top,wrap,noinfo")
+    tasten+=(--preview "$self _vorschau {1} {4}" --preview-window "down,$x,border-top,wrap-word,noinfo$zu")
     griffe="r x" leer='n neu mit Claude · t neues Terminal · Esc zu'
     tasten+=(--bind "n:become(echo +n)" --bind "t:become(echo +t)" --bind "ctrl-x:execute($self _griff ctrl-x {1})+transform($self _nachladen $liste immer)")
     # what has moved to Alt+A: the key says so below the list, a second time on the same row it goes there
@@ -2059,7 +2062,7 @@ karte() {
     z=$(roh | awk -F'\037' -v n="$id" '$1 != 6 && $2 == n {print $3}') # the state of the list, not only what the claim says
     titel="$(nenn "$id") · $z"
     if [[ $z == fragt ]]; then o+=("enter|Öffnen und antworten|die Frage im Fenster der Sitzung beantworten|Enter"); else o+=("enter|Öffnen|zum Fenster dieser Sitzung springen|Enter"); fi
-    [[ $menue != claude || ! $z =~ ^(wartet|arbeitet)$ ]] || o+=("s|Nachricht schreiben|Claude dort etwas sagen, ohne hinzugehen|s")
+    [[ $menue != claude || ! $z =~ ^(wartet|arbeitet|fragt)$ ]] || o+=("s|Nachricht schreiben|Claude dort etwas sagen, ohne hinzugehen|s")
     [[ $menue != claude ]] || o+=("l|Gespräch lesen|was du und Claude dort geschrieben habt|l" "d|Änderungen ansehen|was in den Dateien neu oder anders ist|d")
     [[ $menue != claude || $z != arbeitet ]] || o+=("a|Anhalten|Claude hört auf und wartet auf dich|a")
     [[ $menue == claude || $(feld "$f" art) == head ]] || o+=("r|Umbenennen|der Sitzung einen eigenen Namen geben|r")
@@ -2273,7 +2276,8 @@ neu_aus_liste() { # the key n: project, task, start. Esc goes back to the list
   ! stream_an || aus=$(kandidaten | tr '\t' '\037' | nur_geheime)
   p=$(kandidaten | cut -f1 | sort -u | awk -v aus="${aus//$'\n'/\\n}" 'BEGIN {split(aus, a, "\n"); for (i in a) weg[a[i]]} !($0 in weg)' | fzf --prompt 'Projekt> ' --reverse --info hidden --pointer '▌' --header 'Tippen sucht · Enter wählt · Esc zurück') || exec "$self" wahl
   gezaehlt n ""
-  read -r -e -p "Auftrag für $p (leer = nur öffnen)> " text || exec "$self" wahl
+  printf '\033[H\033[2J' # what stood there before
+  read -r -e -p "Auftrag für $p (leer = nur öffnen, Strg+D = zurück)> " text || exec "$self" wahl
   projekt "$p" "$text"
 }
 neues_terminal() { # the key t: a session without Claude, in the folder of the window below

@@ -63,7 +63,7 @@ hat "$z" '^DATEI +A +neu\.txt +\+1'; hat "$z" '^DATEI +\?\? +b\?\[31mse\?zeile;\
 hat "$z" '^ZWEIG +● main +.*5 geändert'; hat "$z" '^LIEFERN 1 wartet auf dich: +bandit-nix-eins'; hat "$z" '^LOG +[0-9a-f]{7,}  Erster \(Commit\)'
 z=$(zeig git 42); hat "$z" '^DATEI +M +…?.*leer\.txt +\+1'; hat "$z" '^ +G Git +E +R'
 hat "$(v git datei:alt | sed -n 1p)" '^@@ '; hat "$(v git datei:alt)" '^\+ZWEI'; hat "$(v git datei:ein)" '^\+c'; hat "$(v git datei:neu)" '^\+neu'; hat "$(v git datei:b)" '^\+x'
-hat "$(v git log:)" 'alt\.txt'; hat "$(v git zweig:)" '^## '; hat "$(v git repo)" 'alt\.txt'
+hat "$(v git log:)" 'alt\.txt'; hat "$(v git zweig:)" '^## '; z=$(v git repo); hat "$z" 'alt\.txt'; hat "$z" 'Datei(en)? · [0-9]+ (Zeilen neu|weg)'; ohne "$z" 'changed'
 [[ ! -e $r/boese && ! -e boese ]]
 # a new commit is "ahead"; the same one, only signed again for the delivery, no longer is
 echo d >"$r/.worktrees/neben/d"; git -C "$r/.worktrees/neben" add d; git -C "$r/.worktrees/neben" commit -qm Zwei
@@ -199,6 +199,11 @@ z=$(tafel _zeilen rechner 130; tafel _vorschau rechner "port:8081:$p5"; tafel _v
 z=$(tafel _zeilen rechner 130); ohne "$z" '4455|1080|7777|acme|labor|pentest/'; hat "$z" 'STREAM'; hat "$z" ':3000'; hat "$z" ':8888'; hat "$z" '4 weitere verborgen'; hat "$z" 'DOCKER.*1 verborgen'
 ohne "$(tafel _vorschau rechner "port:4455:$p1"; tafel _vorschau rechner docker:labor)" 'sleep|acme|vuln'
 stream aus
+# a window of half the screen: nothing is cut in the middle, what does not fit goes as a whole
+for b in 72 85 95 110 122; do for m in git einsatz rechner; do
+  z=$(zeig $m $b); ohne "$z" '^(Einsatz|PORT =|REPO|ZWEIG|ZIEL|LHOST|HORCHT|INHALT|LAST|BAU|DIENST|~/src/projekt).*…$'
+done; done
+hat "$(zeig git 85)" '^ZWEIG .*hier$'
 stub docker 'exit 1'; hat "$(zeig rechner)" '^DOCKER +nicht erreichbar'
 breit_ok
 
@@ -251,6 +256,12 @@ taste Escape; wartet '! a_ capture-pane -p | grep ZIEL >/dev/null'
 taste M-g; sieht 'REPO +projekt'; taste /; taste -l .worktrees/neben; sieht 'Suche> .worktrees/neben'; sleep 0.5; taste Enter
 wartet '[[ $(i_ list-windows -t eins -F "#{pane_current_path}" | paste -sd" ") == *"$r/.worktrees/neben"* ]]'
 taste M-r; sieht 'DIENST +✗ kaputt'; taste /; taste -l kaputt; sieht 'Suche> kaputt'; sleep 0.5; taste Enter; sieht 'protokoll: --user -u kaputt\.service -n 60'; taste q; taste Escape; taste Escape
+# a low window shows rows, not a preview
+for m in "git REPO" "einsatz ZIEL" "rechner PORT"; do
+  tmux -L zweiter -f "$t/conf" new-session -d -s niedrig -x 90 -y 11 "$HOME/.local/bin/tafel ${m% *}"
+  wartet 'tmux -L zweiter capture-pane -p -t niedrig | grep "${m#* }" >/dev/null'; wartet 'tmux -L zweiter capture-pane -p -t niedrig | grep "Esc zu" >/dev/null'
+  tmux -L zweiter kill-server
+done
 # nothing left behind
 wartet '! ls "$XDG_RUNTIME_DIR"/tafel.* >/dev/null 2>&1'
 [[ $(tafel --hilfe) == 'tafel – '*Beispiel:* ]]

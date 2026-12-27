@@ -25,7 +25,7 @@ grep -E 'M-s +if-shell -F .*client_width.*display-popup -E -h "100%" -w "100%" .
 for m in "s arbeit wahl" "a arbeit wahl --claude" "g tafel git" "e tafel einsatz" "r tafel rechner"; do
   grep -E "M-${m%% *} +if-shell -F .*client_width.*display-popup -E -h \"100%\" -w \"100%\" .*/${m#* }\".*display-popup -E -h \"80%\" -w \"90%\" .*/${m#* }\"" <<<"$with" >/dev/null || { echo "FAIL: M-${m%% *}: $(grep "M-${m%% *} " <<<"$with")"; exit 1; }
   # the same in both forms of the menu
-  [[ $(grep 'M-m ' <<<"$with" | grep -oE "client_width.{1,30}100%,90%.{1,60}100%,80%\} '~/.local/bin/${m#* }'" | wc -l) == 2 ]] || { echo "FAIL: the menu opens ${m#* } in another size"; exit 1; }
+  [[ $(grep 'M-m ' <<<"$with" | grep -oE "client_width.{1,30}100%,90%.{1,60}client_height.{1,12}100%,80%\} '~/.local/bin/${m#* }'" | wc -l) == 2 ]] || { echo "FAIL: the menu opens ${m#* } in another size"; exit 1; }
 done
 grep -qE 'M-z +switch-client -l' <<<"$with"
 # the older keys stay

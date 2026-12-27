@@ -50,6 +50,8 @@ in {
           set -g @blau "${config.look.text.base0D}"
           set -g @fehler "${config.look.text.base08}"
           set -g @leise "${config.look.text.base04}"
+          set -g @text "${farbe.base05}"
+          set -g @block "${farbe.base02}"
           # Left: session name, then the branch of the pane's folder. Right: what the arbeit sessions do, key hints
           # (a terminal has no hover tips), time. tmux cuts off the START of the right side when a line is full, which
           # is where the counters are (owner 2026-12-25, 84 columns). So a narrow terminal gets less: long names are

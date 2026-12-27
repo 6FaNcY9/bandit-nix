@@ -488,7 +488,7 @@ TMUX=x PICK='' a wahl --claude >/dev/null || true
 for x in l s a d e m h / esc right-click click-footer 'every(2)' focus,result; do grep -qF -- "$x:" "$LOG.fzf-args" || die "Alt+A: no key $x"; done
 grep -qE '^(n|x|ctrl-x):' "$LOG.fzf-args" && die "Alt+A opens or closes: $(cat "$LOG.fzf-args")"
 grep -q '4 Claude · 1 fragt · 2 warten · 1 arbeitet' "$LOG.fzf" || die "Alt+A, counts: $(head -n 2 "$LOG.fzf")"
-[[ $(fuss plain) == 'Enter hin und antworten · l Gespräch lesen · s schreiben · a anhalten · d Änderungen ansehen\ne einreihen · m Menü in Worten · h Hilfe · / suchen · Esc zu     Schließen und neu: Alt+S' ]] || die "Alt+A, keys, asks: $(fuss plain)"
+[[ $(fuss plain) == 'Enter hin und antworten · l Gespräch lesen · s schreiben · d Änderungen ansehen\ne einreihen · m Menü in Worten · h Hilfe · / suchen · Esc zu     Schließen und neu: Alt+S' ]] || die "Alt+A, keys, asks: $(fuss plain)"
 [[ $(fuss beta-repo) == 'Enter hin · l Gespräch lesen · s schreiben · d Änderungen'* && $(fuss alpha) == *'a anhalten'* ]] || die "Alt+A, keys: $(fuss beta-repo) $(fuss alpha)"
 [[ $(a_info plain) == *"braucht ein Ja von dir" && $(a_info beta-repo) == *"wartet auf dich" ]] || die "Alt+A, info: $(a_info plain)"
 setz plain zustand fertig ergebnis "Kernel baut"; [[ $(a_info plain) == *"○ fertig"*"✓ Kernel baut" ]] || die "Alt+A, result: $(a_info plain)"; setz plain zustand fragt
