@@ -25,7 +25,10 @@ fi
 { IFS= read -r vpn || true; IFS= read -r ziel || true; } < <(timeout 2 waybar-target get 2>/dev/null)
 netz=false
 for v in -4 -6; do
-  if timeout 2 ip "$v" -j route show default 2>/dev/null | jq -e 'length > 0' >/dev/null 2>&1; then netz=true; fi
+  if wege=$(timeout 2 ip "$v" -j route show default 2>/dev/null); then
+    if jq -e 'length > 0' >/dev/null 2>&1 <<<"$wege"; then netz=true; fi
+  elif [[ $v == -4 ]]; then netz=unbekannt; fi
 done
+[[ $netz != unbekannt ]] || exit 1 # no line: the bar keeps what it had instead of saying "Netz weg"
 jq -cn --arg vpn "${vpn:-}" --arg ziel "${ziel:-}" --argjson netz "$netz" --arg lan "$(lan)" --arg tailscale "$(adresse tailscale0)" \
   '{vpn: $vpn, ziel: $ziel, netz: $netz, lan: $lan, tailscale: $tailscale}'

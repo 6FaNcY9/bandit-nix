@@ -6,7 +6,7 @@ trap 'echo "FAIL at line $LINENO" >&2' ERR
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 
-# Steered per call by env vars: V4/V6=1|0 (default route), VPN, ZIEL, SYS/USR (failed units, "kaputt" = systemctl fails),
+# Steered per call by env vars: V4/V6=1|0|kaputt (default route, ip fails), VPN, ZIEL, SYS/USR (failed units, "kaputt" = systemctl fails),
 # PLATTE, DNS=ok|off|none|kaputt.
 mkdir "$t/stub"
 stub() { cat >"$t/stub/$1"; chmod +x "$t/stub/$1"; } # stub <name>: stdin is the script
@@ -19,6 +19,7 @@ case "$1 $3 ${6:-}" in
 *" addr "*) echo '[]'; exit ;;
 esac
 case $1 in -4) on=${V4:-1} ;; -6) on=${V6:-0} ;; esac
+[[ $on != kaputt ]] || exit 1
 wege='[{"dst":"default","dev":"wlan0"}]'
 if [[ $on == 1 ]]; then echo "${WEGE:-$wege}"; else echo '[]'; fi
 EOF
@@ -67,6 +68,11 @@ ist "$(VPN=198.51.100.7 ZIEL=192.0.2.42 netz)" '{"vpn":"198.51.100.7","ziel":"19
 ist "$(ZIEL=192.0.2.42 TS=198.51.100.23 netz)" '{"vpn":"","ziel":"192.0.2.42","netz":true,"lan":"192.0.2.17","tailscale":"198.51.100.23"}'
 ist "$(V4=0 V6=1 netz)" '{"vpn":"","ziel":"","netz":true,"lan":"","tailscale":""}'
 ist "$(V4=0 netz)" '{"vpn":"","ziel":"","netz":false,"lan":"","tailscale":""}'
+# ip fails: unknown is not offline, no line and the bar keeps what it had; no IPv6 at all says nothing about IPv4
+ist "$(V4=kaputt V6=kaputt netz || echo "rc $?")" "rc 1"
+ist "$(V4=kaputt V6=1 netz | jq -r .netz)" true
+ist "$(V6=kaputt netz | jq -r .netz)" true
+ist "$(V4=0 V6=kaputt netz | jq -r .netz)" false
 # the LAN IP never comes from a tunnel, and from the route that wins
 tunnel='{"dst":"default","dev":"tun0"}'
 ist "$(WEGE="[$tunnel]" netz | jq -r .lan)" ""
