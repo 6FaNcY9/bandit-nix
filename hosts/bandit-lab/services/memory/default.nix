@@ -127,7 +127,7 @@ in {
     });
 
   # Devices drop raw session transcripts into inbox/ through the MCP endpoint;
-  # this turns them into session notes with the lab's Ollama (no extra port).
+  # this turns them into session notes on slayerpc or with the lab's Ollama (no extra port).
   # vino's store only: the others have no inbox.
   systemd.services =
     {
@@ -141,6 +141,25 @@ in {
           User = username;
           LoadCredential = "bnet-token:/etc/bnet/token"; # router token, readable only by this unit
           ExecStart = pkgs.writeShellScript "memory-summarise" (builtins.readFile ./summarise.sh);
+        };
+      };
+      # Tags for the session notes and a check of the open tasks, only as proposals in /var/lib/memory-vorschlaege
+      # (vorschlaege.py, vino 2026-12-28). slayerpc does the work; while it is away, the rest waits.
+      memory-vorschlaege = {
+        description = "Proposals for session notes and open tasks from the small model on slayerpc";
+        after = ["bnet-router.service"];
+        unitConfig = unlessPaused;
+        serviceConfig = {
+          Type = "oneshot";
+          User = username;
+          LoadCredential = "bnet-token:/etc/bnet/token";
+          StateDirectory = "memory-vorschlaege";
+          StateDirectoryMode = "0700";
+          ExecStart = map (kind: "${pkgs.python3}/bin/python3 ${./vorschlaege.py} ${kind}") ["notizen" "aufgaben"];
+          TimeoutStartSec = "2h";
+          ProtectSystem = "strict"; # the store stays read-only for it
+          NoNewPrivileges = true;
+          PrivateTmp = true;
         };
       };
       # One-way copy vino -> firma (mirror.sh); the source is read-only to this unit.
@@ -242,6 +261,13 @@ in {
     timerConfig = {
       OnBootSec = "5min";
       OnUnitActiveSec = "2min";
+    };
+  };
+  systemd.timers.memory-vorschlaege = {
+    wantedBy = ["timers.target"];
+    timerConfig = {
+      OnBootSec = "15min";
+      OnUnitInactiveSec = "1h";
     };
   };
   systemd.timers.memory-index = {

@@ -41,6 +41,11 @@ WORK_PATHS = ("/api/generate", "/api/chat", "/api/embed", "/api/embeddings",
               "/v1/chat/completions", "/v1/completions", "/v1/embeddings")
 
 
+def may_work(d):
+    """Requests carry private notes, searches and music taste: no work for a PC with "private": false (albert)."""
+    return d.get("private", True)
+
+
 class ClientGone(Exception):
     """The client hung up while its request waited for the lab."""
 
@@ -177,7 +182,8 @@ class Router:
                     "host": d["host"], "kind": d["kind"], "online": self._is_online(d),
                     "state": s.get("state"), "job": s.get("job"), "job_allowed": s.get("job_allowed"),
                     "models": d.get("models") if d.get("llama") else s.get("models"),
-                    "ready": d["host"] in self.llama_up or bool(fresh and s.get("job_allowed")),  # gets work right now
+                    # gets work right now
+                    "ready": may_work(d) and (d["host"] in self.llama_up or bool(fresh and s.get("job_allowed"))),
                     "last_seen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seen)) if seen else None,
                 })
             return out
@@ -229,14 +235,14 @@ class Router:
         """Response from the first worker that takes the request, else from the lab Ollama. A batch request waits
         for its slot there and raises ClientGone when client (its socket) has hung up by then."""
         deadline = time.monotonic() + RELAY_TIMEOUT
-        order = [d["host"] for d in self.devices if d.get("agent")] if path in WORK_PATHS else []
+        order = [d["host"] for d in self.devices if d.get("agent") and may_work(d)] if path in WORK_PATHS else []
         by_host = {d["host"]: d for d in self.devices}
         try:
             model = json.loads(body or b"{}").get("model")
         except (ValueError, AttributeError):
             model = None
         if path.startswith("/v1/"):
-            sticks = [d for d in self.devices if d.get("llama") and
+            sticks = [d for d in self.devices if d.get("llama") and may_work(d) and
                       (not model or _model_key(model) in {_model_key(m) for m in d.get("models") or []})]
             while True:
                 with self.lock:

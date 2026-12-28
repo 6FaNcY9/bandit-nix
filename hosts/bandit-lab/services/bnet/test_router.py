@@ -1,6 +1,7 @@
 """Tests for the bnet router: worker choice, Ollama forwarding with retry, auth, fixed device list."""
 import http.server
 import json
+import os
 import socket
 import threading
 import time
@@ -292,6 +293,18 @@ def test_openai_request_goes_to_reachable_llama_server_else_lab(lab):
     srv.server_close()
     r.poll_once()  # stick gone (albert back on Windows): no error, the lab answers
     assert call(base + "/v1/chat/completions", "POST", body={"model": "g:12b"})[1]["served_by"] == "bandit-lab"
+
+
+def test_private_work_never_reaches_albert(lab):
+    real = {d["host"]: d for d in json.load(open(os.path.join(os.path.dirname(router.__file__), "devices.json")))}
+    assert [h for h, d in real.items() if not router.may_work(d)] == ["albert", "albert-live"]
+    ((_, agent_url), _), (_, url) = fake_agent("albert"), fake_llama()
+    devs = [{**real["albert"], "agent": agent_url}, {**real["albert-live"], "llama": url, "models": ["m"]}]
+    r, base = make_router(devs, lab)
+    r.poll_once()
+    for path in ("/v1/chat/completions", "/api/chat"):
+        assert call(base + path, "POST", body={"model": "m"})[1]["served_by"] == "bandit-lab"
+    assert [(d["online"], d["ready"]) for d in call(base + "/devices")[1]] == [(True, False)] * 2
 
 
 def test_llama_server_still_loading_is_skipped(lab):

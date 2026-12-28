@@ -560,6 +560,7 @@
         test-aiia-deploy-root
         test-memory-mirror
         test-memory-index
+        test-memory-summarise
         test-memory-ui
         test-bandit-hack
         test-hack-browser
