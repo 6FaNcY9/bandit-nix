@@ -124,7 +124,8 @@ in {
     };
     users.groups.firma = {};
     # The owner drops files into eingang/ordner with scp; Paperless takes them away.
-    users.users.${besitzer}.extraGroups = ["paperless"];
+    # Not extraGroups: services/webhost forces that list for the owner, so an entry here would be dropped.
+    users.groups.paperless.members = [besitzer];
 
     systemd = {
       tmpfiles.settings = {
