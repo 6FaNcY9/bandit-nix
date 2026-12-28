@@ -45,6 +45,7 @@ in {
       ./services/werbung-watch
       ./services/angie-watch
       ./services/mail-archiv
+      ./services/firma
       "${craft}/ollama"
       "${craft}/llamacpp"
       inputs.bandit-cluster.nixosModules.master

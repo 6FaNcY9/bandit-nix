@@ -394,6 +394,9 @@
         specialArgs = sharedArgs;
       };
 
+      # Paperless and services/firma with invented receipts: intake, proposals, login, warnings, restore.
+      lab-firma = import ./ci/lab-firma.nix {inherit pkgs sops-nix repoConfig;};
+
       lab-surface = import ./ci/lab-surface.nix {
         inherit pkgs repoConfig;
         inherit (nixpkgs) lib;
@@ -523,6 +526,7 @@
         })
         test-ship-claude
         test-memory-save
+        test-firma
         test-bm
         test-gedaechtnis
         test-uebergangsplatte

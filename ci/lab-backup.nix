@@ -17,7 +17,7 @@
   mc = labOn.bandit-lab.minecraft.enable; # hosts/bandit-lab/default.nix switch
   secretNames = lib.filter (n: lib.hasPrefix "restic-" n && !lib.hasPrefix "restic-peer-" n) (lib.attrNames labOn.sops.secrets);
   expectedSecrets = ["restic-password" "restic-repository" "restic-s3-access-key-id" "restic-s3-region" "restic-s3-secret-access-key"];
-  mustBackUp = ["/var/backup/postgresql" "/srv/containers/aiia/content-data" "/srv/containers/mrija-archive/maildir" "/srv/containers/memory/data" "/srv/containers/memory-albert/data" "/srv/containers/memory-firma/data"];
+  mustBackUp = ["/var/backup/postgresql" "/srv/containers/aiia/content-data" "/srv/containers/mrija-archive/maildir" "/srv/containers/memory/data" "/srv/containers/memory-albert/data" "/srv/containers/memory-firma/data" "/var/backup/firma/export"];
 in
   assert lib.assertMsg (lib.sort lib.lessThan secretNames == expectedSecrets) "backup secrets must be exactly ${toString expectedSecrets}, found ${toString secretNames}";
   assert lib.assertMsg ((b.repository or null) == null && !(b ? password)) "repository and password must come from sops files, never from inline Nix strings (they would land in the world-readable store)";
@@ -31,6 +31,7 @@ in
   assert lib.assertMsg (!mc || lib.hasInfix "MC_UNIT=minecraft-server-paper MC_DATA=/srv/minecraft/paper /nix/store/" prepare) "the restic job must snapshot the nix-minecraft server (MC_UNIT/MC_DATA)";
   assert lib.assertMsg (lib.elem "minecraft-server-paper.service" labOn.systemd.services.restic-backups-lab.after == mc && !(lib.elem "docker-minecraft.service" labOn.systemd.services.restic-backups-lab.after)) "the restic job runs after the nix-minecraft server (only while the stack is on), not the stopped Docker one";
   assert lib.assertMsg (lib.hasInfix "aiia-create-redis redis-cli --rdb -" prepare && lib.elem "aiia-create-redis.service" labOn.systemd.services.restic-backups-lab.after) "the generator Redis (accounts, designs) must be dumped from the running server";
+  assert lib.assertMsg (lib.hasInfix "/var/lib/firma/firma.sqlite \".backup" prepare) "the bookings must be in the backup as an online snapshot";
   assert lib.assertMsg (!(lib.hasInfix " -p" prepare)) "no inline database password on a command line";
   assert lib.assertMsg (labOn.systemd.timers ? restic-check && lib.hasInfix "--read-data-subset" labOn.systemd.services.restic-check.script) "the weekly integrity check must exist";
     pkgs.runCommand "lab-backup" {nativeBuildInputs = [pkgs.gnugrep];} ''

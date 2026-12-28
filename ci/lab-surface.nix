@@ -42,8 +42,8 @@ in
         && lib.hasInfix "iptables -A nixos-fw -s 10.250.77.0/29 -p tcp --dport 2586 -j nixos-fw-accept" fw.extraCommands
         && lib.length (lib.splitString "--dport 2586" fw.extraCommands) == 2))
   ) "ntfy must listen on loopback, or on all addresses with the firewall admitting port 2586 only from the mcbots subnet, and keep deny-all access";
-  # mrija-watch, handy-finden and werkbank-app reuse the same two users on their own topics (services/ntfy); no new users.
-  assert lib.assertMsg (lab.services.ntfy-sh.settings.auth-access == ["mcbots:mcbots:wo" "phone:mcbots:ro" "mcbots:mrija:wo" "phone:mrija:ro" "mcbots:handy:wo" "phone:handy:ro" "mcbots:werkbank:wo" "phone:werkbank:ro"]) "ntfy must grant only topic-scoped publisher and reader access";
+  # mrija-watch, handy-finden, werkbank-app and firma reuse the same two users on their own topics (services/ntfy); no new users.
+  assert lib.assertMsg (lab.services.ntfy-sh.settings.auth-access == ["mcbots:mcbots:wo" "phone:mcbots:ro" "mcbots:mrija:wo" "phone:mrija:ro" "mcbots:handy:wo" "phone:handy:ro" "mcbots:werkbank:wo" "phone:werkbank:ro" "mcbots:firma:wo" "phone:firma:ro"]) "ntfy must grant only topic-scoped publisher and reader access";
   assert lib.assertMsg (!lab.services.openssh.openFirewall) "sshd must not open the firewall globally; port 22 is allowed on tailscale0 only";
   # NixOS hands out automatic subuid ranges from 100000 without seeing pinned ones: only vino may
   # have one, so it cannot run into aiia-deploy's pinned range.

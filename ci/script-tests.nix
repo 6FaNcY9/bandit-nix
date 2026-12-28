@@ -45,6 +45,7 @@ in {
   '' [pkgs.gnutar];
   # Only the stubs; the root test on image files (uebergangsplatte.pc-test.sh) is run by hand on the PC.
   test-uebergangsplatte = scriptTest "uebergangsplatte" ../tools "bash uebergangsplatte.test.sh" [];
+  test-firma = scriptTest "firma" (services + "/firma") "python3 -B tests/test_firma.py" [pkgs.typst];
   test-dns-guard = scriptTest "dns-guard" ../tools "bash dns-guard.test.sh" [];
   # The build log may be a terminal; lage colours a terminal, and the test expects plain stdout.
   test-lage = scriptTest "lage" ../tools "bash lage.test.sh >../lage.out; cat ../lage.out" [pkgs.tmux];

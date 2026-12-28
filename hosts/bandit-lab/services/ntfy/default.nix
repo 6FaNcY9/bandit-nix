@@ -29,7 +29,8 @@ in {
       # names out of mcbots). No new users, no re-seed.
       # Same reuse for `handy-finden` on the laptop: it rings the phone on topic handy. And for the werkbank-app there:
       # a Claude session asks or is done, on topic werkbank (names and states only).
-      auth-access = ["mcbots:mcbots:wo" "phone:mcbots:ro" "mcbots:mrija:wo" "phone:mrija:ro" "mcbots:handy:wo" "phone:handy:ro" "mcbots:werkbank:wo" "phone:werkbank:ro"];
+      # And services/firma: texts without amounts or names, on topic firma.
+      auth-access = ["mcbots:mcbots:wo" "phone:mcbots:ro" "mcbots:mrija:wo" "phone:mrija:ro" "mcbots:handy:wo" "phone:handy:ro" "mcbots:werkbank:wo" "phone:werkbank:ro" "mcbots:firma:wo" "phone:firma:ro"];
       # iOS uses the upstream only for wake-up requests, never message bodies.
       upstream-base-url = "https://ntfy.sh";
     };

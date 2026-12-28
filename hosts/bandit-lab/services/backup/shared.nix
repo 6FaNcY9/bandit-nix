@@ -9,6 +9,7 @@
   podman = "${pkgs.podman}/bin/podman";
   sqlite = "${pkgs.sqlite}/bin/sqlite3";
   rsync = "${pkgs.rsync}/bin/rsync";
+  firma = import ../firma/backup.nix {inherit rsync sqlite;};
   minecraftSnapshot = "${(import "${inputs.bandit-craft}/hosts/bandit-lab/services/minecraft/scripts.nix" {inherit pkgs;}).snapshot}/bin/minecraft-snapshot";
   # The live Minecraft stack the snapshot reads (nix-minecraft since the phase 5.5 cutover).
   minecraft = {
@@ -36,6 +37,8 @@ in {
     "/srv/containers/memory/data"
     "/srv/containers/memory-albert/data"
     "/srv/containers/memory-firma/data"
+    # Firmenzentrale: nightly Paperless export; bookings and invoices go through staging.
+    firma.path
     # New sounds dropped on the Eingang share (roh and sortiert can be copied again).
     "/srv/sounds/eingang"
   ];
@@ -84,6 +87,8 @@ in {
       ${sqlite} "$f" ".backup '$out/$(basename "$f")'"
     done
 
+    # Firmenzentrale: bookings, invoices, firma.toml.
+    ${firma.prepare staging}
     # Minecraft: saves flushed and frozen while rsync copies the data
     # directory, then re-enabled (a plain copy of a live world is torn).
     # Runs last so a flush timeout cannot cancel the other dumps; it still fails the run instead of uploading an inconsistent world.

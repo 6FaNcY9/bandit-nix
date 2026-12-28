@@ -1,0 +1,87 @@
+# Austrian limits and deadlines per year for the Firmenzentrale (public law, no personal data).
+# Every value names its source in [quellen]; all sources were read on the date in `gelesen`.
+# status: "ok" or "noch prüfen" (shown on the overview page and in every warning of that year).
+# Amounts are strings in euro with a dot, so they stay exact decimals.
+
+gelesen = "2026-12-28"
+
+[quellen]
+svs_ausnahme = "https://www.svs.at/cdscontent/?contentid=10007.846813&portal=svsportal"
+svs_faellig = "https://www.svs.at/cdscontent/?contentid=10007.816647&portal=svsportal"
+svs_beitrag = "https://www.wko.at/sozialversicherung/sozialversicherung-kleinunternehmer"
+svs_meldung = "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10008422&Paragraf=18"
+werte_2027 = "https://www.wko.at/epu/neuerungen"
+ust = "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=6"
+ust_faellig = "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=21"
+reverse_charge = "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004873&Paragraf=19"
+uva_befreiung = "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10005119&Paragraf=1"
+erwerbsschwelle = "https://www.wko.at/steuern/gruenderinnen-uid-nummern"
+pauschale = "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=17"
+freibetrag = "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=10"
+gwg = "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=13"
+zufluss = "https://www.ris.bka.gv.at/NormDokument.wxe?Abfrage=Bundesnormen&Gesetzesnummer=10004570&Paragraf=19"
+e1a = "https://formulare.bmf.gv.at/service/formulare/inter-Steuern/pdfs/2026/E1a.pdf?open=download"
+e1a_k = "https://formulare.bmf.gv.at/service/formulare/inter-Steuern/pdfs/2026/E1a-K.pdf?open=download"
+
+[jahr.2026]
+status = "ok"
+svs_gewinn_warnung = "5000.00"
+svs_gewinn_grenze = "6613.20"
+umsatz_warnung = "45000.00"
+umsatz_grenze = "55000.00"
+ust_toleranz_grenze = "60500.00"
+erwerbsschwelle = "11000.00"
+svs_unfall_quartal = "38.85"
+gwg_grenze = "1000.00"
+pauschale_satz = "20"          # percent, service business (IT)
+pauschale_max = "11000.00"
+grundfreibetrag_satz = "15"    # percent of the profit
+grundfreibetrag_max = "4950.00"
+
+[jahr.2027]
+status = "noch prüfen"
+svs_gewinn_warnung = "5000.00"
+svs_gewinn_grenze = "6613.20"
+umsatz_warnung = "45000.00"
+umsatz_grenze = "55000.00"
+ust_toleranz_grenze = "60500.00"
+erwerbsschwelle = "11000.00"
+svs_unfall_quartal = "40.65"   # WKO calls the 2027 value "voraussichtlich"
+gwg_grenze = "1000.00"
+pauschale_satz = "20"
+pauschale_max = "11000.00"
+grundfreibetrag_satz = "15"
+grundfreibetrag_max = "4950.00"
+
+# Deadlines, valid for every year. `jahr_plus = 1`: the date lies in the year after the business year.
+# nur_wenn = "reverse_charge": only when the quarter/year has a receipt with foreign VAT duty.
+[[frist]]
+name = "SVS-Unfallversicherung"
+tage = ["02-28", "05-31", "08-31", "11-30"]
+quelle = "svs_faellig"
+
+[[frist]]
+name = "Umsatzsteuer für Auslandsrechnungen (Kennzahl 057) zahlen"
+tage = ["05-15", "08-15", "11-15"]
+nur_wenn = "reverse_charge"
+quelle = "ust_faellig"
+
+[[frist]]
+name = "Umsatzsteuer für Auslandsrechnungen (Kennzahl 057), 4. Quartal zahlen"
+tage = ["02-15"]
+jahr_plus = 1
+nur_wenn = "reverse_charge"
+quelle = "ust_faellig"
+
+[[frist]]
+name = "Einkommensteuererklärung elektronisch (E 1 mit Beilage)"
+tage = ["06-30"]
+jahr_plus = 1
+quelle = "e1a"
+
+[[frist]]
+name = "Umsatzsteuer-Jahreserklärung U 1 (wegen Auslandsrechnungen)"
+tage = ["06-30"]
+jahr_plus = 1
+nur_wenn = "reverse_charge"
+quelle = "ust_faellig"

@@ -35,6 +35,11 @@ if command == 'restic-peer':
             if mode!='no-minecraft':
                 w=stage/'minecraft'; (w/'world/region').mkdir(parents=True); (w/'plugins').mkdir()
                 for p in [w/'server.properties',w/'paper-fixture.jar',w/'world/region/r.0.0.mca']: p.write_text('fixture')
+            if mode.startswith('firma'):
+                (stage/'firma').mkdir(); db=sqlite3.connect(stage/'firma/firma.sqlite'); db.execute('create table buchung(x)'); db.close()
+                e=root/'var/backup/firma/export'; e.mkdir(parents=True)
+                (e/'manifest.json').write_text(json.dumps([{'model':'documents.document','__exported_file_name__':'a.pdf'}]))
+                if mode=='firma': (e/'a.pdf').write_text('fixture')
             if mode=='symlink': (stage/'escape').symlink_to('/srv/live')
             if mode in ['mrija-links','mrija-escape']:
                 box=stage/'mrija/mailboxes/admin'; box.mkdir(parents=True)
@@ -93,6 +98,7 @@ with tempfile.TemporaryDirectory(prefix='drill-fixture-') as temp:
         ('lab','import-failure',False), ('lab','empty-db',False), ('lab','pg-empty',True),
         ('lab','mc-timeout',False), ('lab','mc-error',False), ('lab','cleanup-failure',False),
         ('lab','mc-exit',False), ('lab','signal',False), ('lab','no-memory',False), ('lab','no-minecraft',True),
+        ('lab','firma',True), ('lab','firma-incomplete',False),
     ]:
         root = base / f'{role}-{mode}'
         root.mkdir()
@@ -107,6 +113,8 @@ with tempfile.TemporaryDirectory(prefix='drill-fixture-') as temp:
         assert (result.returncode == 0) == ok, (role,mode,result.stdout,result.stderr)
         if mode == 'no-minecraft':
             assert 'SKIP Minecraft' in result.stdout and 'minecraft' not in (state/'calls.jsonl').read_text(), result.stdout
+        if role == 'lab' and ok:
+            assert ('PASS Firmenzentrale documents=1' if mode == 'firma' else 'SKIP Firmenzentrale') in result.stdout, result.stdout
         if mode == 'pg-empty':
             assert 'PASS PostgreSQL import application databases=0' in result.stdout, result.stdout
         if mode == 'cleanup-failure':
@@ -116,6 +124,6 @@ with tempfile.TemporaryDirectory(prefix='drill-fixture-') as temp:
             assert not list(state.glob('restore-drill-*')), (role,mode,'container leaked')
         if mode == 'mrija-parent-escape':
             assert (state/'live-mrija/mailboxes/admin/maildir').is_symlink(), 'drill deleted through a symlinked parent'
-        if role == 'laptop' or mode in ['wrong-host','restore-failure','symlink','mrija-escape','mrija-parent-escape','no-memory']:
+        if role == 'laptop' or mode in ['wrong-host','restore-failure','symlink','mrija-escape','mrija-parent-escape','no-memory','firma-incomplete']:
             assert not (state/'calls.jsonl').exists(), 'Docker used before input checks'
-print('ok: 18 fixture cases; scratch/container cleanup, isolation, SIGTERM and failure propagation')
+print('ok: 20 fixture cases; scratch/container cleanup, isolation, SIGTERM and failure propagation')

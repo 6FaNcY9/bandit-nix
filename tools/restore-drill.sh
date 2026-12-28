@@ -5,7 +5,7 @@ umask 077
 role=${1:?usage: restore-drill.sh lab|laptop [snapshot-id]}
 snapshot=${2:-latest}
 case "$role" in
-  lab) source_host=bandit-lab; includes=(/var/backup/restic-staging-peer /var/backup/postgresql /srv/containers/aiia/content-data /srv/containers/memory/data) ;;
+  lab) source_host=bandit-lab; includes=(/var/backup/restic-staging-peer /var/backup/postgresql /srv/containers/aiia/content-data /srv/containers/memory/data /var/backup/firma/export) ;;
   laptop) source_host=bandit; includes=(/home/vino/Documents) ;;
   *) echo 'role must be lab or laptop' >&2; exit 2 ;;
 esac
@@ -82,6 +82,21 @@ for filename in sys.argv[1:]:
             print(f'PASS Vaultwarden users={users}')
 print('PASS Vaultwarden and Mrija SQLite integrity/schema')
 PY
+# Firmenzentrale: snapshots from before its first deploy do not have it.
+if [[ -e "$stage/firma/firma.sqlite" ]]; then
+  python3 - "$stage/firma/firma.sqlite" "$work/restored/var/backup/firma/export" <<'PY' || fail 'Firmenzentrale snapshot is not usable'
+import json, pathlib, sqlite3, sys
+with sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True) as db:
+    assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)], 'SQLite integrity failure'
+    db.execute('SELECT count(*) FROM buchung')
+export = pathlib.Path(sys.argv[2])
+docs = [d for d in json.loads((export / 'manifest.json').read_text()) if d['model'] == 'documents.document']
+assert all((export / d['__exported_file_name__']).is_file() for d in docs), 'a document of the export is missing'
+print(f'PASS Firmenzentrale documents={len(docs)}, bookings readable')
+PY
+else
+  echo 'SKIP Firmenzentrale (not in this snapshot)'
+fi
 
 mysql_image=mysql:8.4@sha256:b3b90af2a6552ae30c266fdb7d5dd55f3afb72404bb78d37fe8a23eb857fd3fb
 pg_image=${PG_IMAGE:?set PG_IMAGE to a locally loaded postgres:16 image pinned by digest}
@@ -128,7 +143,7 @@ done
 gzip -dc "$pgdump" | docker exec -i "$pg" psql -U "$pg_admin" -d postgres -v ON_ERROR_STOP=1 >"$work/pg-import.log" 2>&1 || fail 'PostgreSQL dump import failed'
 databases=$(docker exec "$pg" psql -U "$pg_admin" -d postgres -Atc "SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres','restore_drill_bootstrap');")
 [[ "$databases" =~ ^[0-9]+$ ]] || fail 'invalid PostgreSQL database count'
-# The lab instance holds no application database today (verified 2026-10-21); the clean import is the check.
+# Paperless (Firmenzentrale) is the only application database; older snapshots have none, so the clean import is the check.
 echo "PASS PostgreSQL import application databases=$databases"
 
 if [[ ! -d "$world" ]]; then

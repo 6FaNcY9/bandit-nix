@@ -51,6 +51,7 @@ still succeeds; restart it after the console is ready.
 | https://memory-albert.tail7facc9.ts.net (page), `/mcp` | Albert's memory store | 127.0.0.1:8768 | `lab-services` |
 | https://memory-firma.tail7facc9.ts.net (page), `/mcp` | Shared company memory store | 127.0.0.1:8770 | `lab-services` |
 | https://samples.tail7facc9.ts.net | Albert's sample library search (Datasette, read-only) | 127.0.0.1:8001 | `lab-services` |
+| https://firma.tail7facc9.ts.net (Paperless), `/zentrale/` | Firmenzentrale, owner only (own tag `tag:lab-firma`, docs/runbooks/firma-zentrale.md) | 127.0.0.1:28981, 28990 | `lab-services` |
 | https://bandit-lab.tail7facc9.ts.net:8443 | Minecraft map | 127.0.0.1:8100 | `minecraft-panel-https` (bandit-craft), per-port serve, not a Service |
 | https://bandit-lab.tail7facc9.ts.net:8445 | mcbots dashboard | mcbots | `mcbots-https` (bandit-craft), per-port serve, not a Service |
 | https://bandit-lab.tail7facc9.ts.net:8446 | mcbots worker API | mcbots | `mcbots-https` (bandit-craft), per-port serve, not a Service |
