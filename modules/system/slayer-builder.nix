@@ -1,26 +1,31 @@
-# slayer (gaming PC) as Nix remote builder while it runs the Swiss USB live stick (github.com/6FaNcY9/ram-live).
-# Opt-in only: slayer mostly runs Windows, so a default builder made every build fail SSH first.
-# Use it with `nix-slayer build .#x` (sudo: `builders` is a restricted setting and only root is trusted),
-# or `sudo nixos-rebuild switch --flake . --option builders @/etc/nix/machines-slayer`.
+# slayerpc as Nix remote builder while it runs the Swiss USB live stick (github.com/6FaNcY9/ram-live): the laptop hands
+# its builds over by itself, and builds here only when slayerpc does not answer (Windows, off, not at home; 3 s per build).
+# Every build goes this way. What must not leave the laptop, like the stick ISO with its private key:
+# `sudo nix build --builders "" .#x` (only root may set it). Without sudo and never on the laptop: `bau` (tools/bau).
 # The stick is RAM-only, so its SSH host key is fixed in the ISO; the public half is pinned here.
-{pkgs, ...}: let
-  host = "192.168.0.100"; # DHCP address of slayer's onboard LAN
+let
+  host = "192.168.0.218"; # DHCP address of slayer's onboard LAN, as in hosts/bandit-lab/default.nix
 in {
-  nix.settings.builders-use-substitutes = true; # slayer fetches from caches itself
-  # Not nix.buildMachines: that is /etc/nix/machines, which every build reads.
-  # Format: uri system sshKey maxJobs speedFactor features mandatoryFeatures hostKey (- = known_hosts below).
-  environment.etc."nix/machines-slayer".text = ''
-    ssh-ng://root@${host} x86_64-linux /home/vino/.ssh/homelabKey 8 4 nixos-test,benchmark,big-parallel,kvm - -
-  '';
-  environment.systemPackages = [
-    (pkgs.writeShellApplication {
-      name = "nix-slayer";
-      text = ''exec sudo nix "$@" --builders @/etc/nix/machines-slayer'';
-    })
-  ];
+  nix = {
+    settings.builders-use-substitutes = true; # slayer fetches from caches itself
+    distributedBuilds = true;
+    buildMachines = [
+      {
+        hostName = host;
+        protocol = "ssh-ng";
+        sshUser = "root";
+        sshKey = "/home/vino/.ssh/homelabKey";
+        system = "x86_64-linux";
+        maxJobs = 4;
+        speedFactor = 4;
+        # No big-parallel (kernel, llvm): its store and the builds share 31 GB RAM with gemma4.
+        supportedFeatures = ["nixos-test" "benchmark" "kvm"];
+      }
+    ];
+  };
 
   programs.ssh.knownHosts.slayer = {
-    hostNames = ["slayer" host];
+    hostNames = ["slayer" host]; # tools/bau checks the key under the name "slayer"
     publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK2483X/UdyXELp1xTVpr3p+zIyTLc6G1v9uT/8ZW4Hk";
   };
   programs.ssh.extraConfig = ''

@@ -13,6 +13,7 @@ farbe | wechselt die Farben vom ganzen Desktop | farbe farben palette thema dunk
 einstellungen | ändert Fenster, Maus, Tasten, Aussehen und Sperrzeiten, sofort | einstellungen settings fenster lücke rahmen ecken maus touchpad tastatur schrift sperren | einstellungen setze fenster.luecke 8 | hm | ok
 hintergrund | wechselt das Hintergrundbild in deinen Farben | hintergrund wallpaper bild muster labyrinth platine höhenlinien | hintergrund regel110 | hm | ok
 aufraeumen | räumt lose Dateien aus ~ nach ~/Eingang, mit Rückweg | aufräumen home ordner dateien ordnung eingang zurück | aufraeumen | hm | ok
+bau | Nix-Bauten und Tests auf slayerpc oder am Lab statt am Laptop | bauen test nix build slayerpc lab heiß | bau .#checks.x86_64-linux.test-arbeit | hm | ok
 wt | Branch-Ordner (Worktrees) anlegen, zeigen, aufräumen | git branch worktree ordner aufräumen sweep | wt new mein-thema | hm | ok
 mc | Minecraft auf dem Lab an- und ausschalten | minecraft spiel server welt backup an aus | mc status | hm | ok
 pult | dein Steuerpult: was wartet, welche Projekte laufen | übersicht steuerpult aufgaben projekte stand todo | pult projekt bandit-nix | hm | ok

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# bau: run Nix builds and tests on slayerpc or bandit-lab, never on this laptop, which only reads the flake.
+set -euo pipefail
+
+slayer=root@${BAU_SLAYER:-192.168.0.218}
+lab=${BAU_LAB:-bandit-lab}
+min_gb=4 # slayerpc's store lies in its RAM
+# "slayer" is the name of the stick's host key in modules/system/slayer-builder.nix.
+slayer_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o HostKeyAlias=slayer)
+lab_opts=(-o BatchMode=yes -o ConnectTimeout=5)
+
+hilfe() {
+  cat <<'H'
+bau – Nix-Bauten und Tests auf slayerpc oder am Lab, nie am Laptop.
+  bau .#x                                 slayerpc, wenn er im Live-Linux läuft, sonst bandit-lab
+  bau --slayer .#x                        nur slayerpc
+  bau --lab .#x                           nur bandit-lab
+Das Ergebnis bleibt auf dem Rechner, der gebaut hat. Ist keiner da, bricht bau mit Fehler ab.
+Nicht für das Stick-ISO: Es enthält einen privaten Schlüssel.
+Beispiel: bau .#checks.x86_64-linux.test-arbeit
+H
+}
+die() { echo "bau: $*" >&2; exit 1; }
+
+slayer_ok() {
+  local gb
+  gb=$(ssh "${slayer_opts[@]}" "$slayer" '[ "$(hostname)" = ram-live ] && df --output=avail -BG / | tail -1 | tr -dc 0-9' 2>/dev/null) || return 1
+  [[ -n $gb ]] || return 1
+  ((gb >= min_gb)) || { echo "bau: slayerpc hat nur noch $gb GB frei" >&2; return 1; }
+}
+lab_ok() { ssh "${lab_opts[@]}" "$lab" true 2>/dev/null; }
+
+wo=auto
+case ${1:-} in
+  --lab) wo=lab; shift ;;
+  --slayer) wo=slayer; shift ;;
+  -h | --help | --hilfe) hilfe; exit 0 ;;
+esac
+(($#)) || die "was soll gebaut werden? Beispiel: bau .#checks.x86_64-linux.test-arbeit"
+
+if [[ $wo != lab ]] && slayer_ok; then
+  echo "bau: slayerpc baut" >&2
+  export NIX_SSHOPTS="${slayer_opts[*]}"
+  store=ssh-ng://$slayer
+elif [[ $wo != slayer ]] && lab_ok; then
+  echo "bau: bandit-lab baut" >&2
+  export NIX_SSHOPTS="${lab_opts[*]}"
+  store=ssh-ng://$lab
+else
+  die "kein Bau-Rechner erreichbar ($wo). Am Laptop wird nicht gebaut."
+fi
+exec nix build --no-link --print-out-paths -L --eval-store auto --store "$store" "$@"

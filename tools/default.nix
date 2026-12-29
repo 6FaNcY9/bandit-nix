@@ -45,6 +45,12 @@ in {
     runtimeInputs = [pkgs.git pkgs.coreutils pkgs.gnugrep];
     text = builtins.readFile ./wt;
   };
+  # Nix builds and tests on slayerpc or the lab, never on the laptop (tools/bau). nix comes from the system.
+  bau = pkgs.writeShellApplication {
+    name = "bau";
+    runtimeInputs = [pkgs.coreutils pkgs.gnused pkgs.openssh];
+    text = builtins.readFile ./bau;
+  };
   # Switches the desktop palette (tools/farbe; the palettes are built in hosts/bandit/farben.nix).
   farbe = pkgs.writeShellApplication {
     name = "farbe";

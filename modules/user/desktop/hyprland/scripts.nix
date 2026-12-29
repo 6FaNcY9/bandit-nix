@@ -15,6 +15,7 @@
     los
     tafel
     liefern
+    bau
     wt
     farbe
     aufraeumen
@@ -133,6 +134,8 @@ in {
       };
       # Branch worktrees under <repo>/.worktrees and the sweep of shipped branches (tools/wt), for every repo.
       ".local/bin/wt".source = "${wt}/bin/wt";
+      # Nix builds and tests on slayerpc or the lab instead of here (tools/bau).
+      ".local/bin/bau".source = "${bau}/bin/bau";
       # One of the palettes for the whole desktop, no sudo and no rebuild (tools/farbe).
       ".local/bin/farbe".source = "${farbe}/bin/farbe";
       # Loose files out of ~ into ~/Eingang/<date>, dry run by default (tools/aufraeumen).
