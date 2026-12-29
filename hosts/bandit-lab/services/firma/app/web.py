@@ -1,6 +1,8 @@
 """The page of the Firmenzentrale at /zentrale/. Login is the Paperless session: only the owner's account gets in."""
 import html
 import json
+import mimetypes
+import re
 import tempfile
 import tomllib
 import urllib.error
@@ -24,7 +26,8 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px 6px;text-align:left;
 label{display:block;margin:8px 0}input,select,textarea,button{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--li);padding:8px;width:100%}
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--ok)}
 button{width:auto;min-height:44px;cursor:pointer}button.ja{background:var(--ok);color:#111}.unsicher input,.unsicher select{border-color:var(--gelb)}
-small{color:var(--sw);display:block}.unsicher small,.gelb{color:var(--gelb)}.rot{color:var(--rot)}.gruen{color:var(--ok)}
+small{color:var(--sw);display:block;overflow-wrap:anywhere}.unsicher small,.gelb{color:var(--gelb)}.rot{color:var(--rot)}.gruen{color:var(--ok)}
+details{margin:4px 0}summary{cursor:pointer;padding:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;border-left:2px solid var(--li);padding-left:12px}
 .reihe{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 12px}.breit{overflow-x:auto}form.klein{display:inline}
 """
 RC = {"nein": "nein (Inland, oder österr. USt steht drauf)", "dienst": "ja, Dienst aus dem Ausland (Reverse Charge)", "ware_eu": "Ware aus der EU"}
@@ -152,6 +155,29 @@ def zahl(titel, wert, stufe=None):
     return f'<tr><td>{titel}</td><td class="z {dict(warnung="gelb", grenze="rot").get(stufe, "")}">{kern.euro(wert)}</td></tr>'
 
 
+def post_karte(p, knopf_html):
+    anhang = "".join(f'<a href="/zentrale/anhang?post={e(p["schluessel"])}&nr={i}" target="_blank">{e(name)}</a> ' for i, (name, _) in enumerate(json.loads(p["anhaenge"])))
+    return (f'<section><small>{kern.deutsch(p["datum"])}, {e(p["amt"])}, Postfach {e(p["konto"])}</small><b>{e(p["betreff"])}</b><p>{e(p["tun"])}</p>'
+            f'<details><summary>Mail lesen</summary><small>Von: {e(p["absender"])}</small><pre>{e(p["text"]) or "(kein Text)"}</pre></details>'
+            f'{f"<p>Dokumente: {anhang}</p>" if anhang else ""}{knopf_html}</section>')
+
+
+def post_liste(con):
+    """Mails from authorities: what needs him is open, the rest is folded away and can be ticked off in one go."""
+    offen, fertig = kern.post(con), kern.post(con, fertig=True)
+    gruppe = {art: [p for p in offen if p["art"] == art] for art in ("tun", "ruhig", "alt")}
+    out = [f"<h2>Post von Ämtern ({len(gruppe['tun'])})</h2>"]
+    out += [post_karte(p, knopf("post-fertig", "Erledigt", "ja", schluessel=p["schluessel"])) for p in gruppe["tun"]] or ["<p>Nichts offen.</p>"]
+    for art, titel in (("ruhig", "Nichts zu tun"), ("alt", "Ältere Mails")):
+        if g := gruppe[art]:
+            out.append(f'<details><summary>{titel} ({len(g)})</summary>{knopf("post-fertig", f"Alle {len(g)} erledigt", schluessel=" ".join(p["schluessel"] for p in g))}'
+                       + "".join(post_karte(p, knopf("post-fertig", "Erledigt", schluessel=p["schluessel"])) for p in g) + "</details>")
+    if fertig:
+        out.append(f"<details><summary>Erledigte Mails ({len(fertig)})</summary>"
+                   + "".join(post_karte(p, knopf("post-doch", "Doch offen", schluessel=p["schluessel"])) for p in fertig) + "</details>")
+    return "".join(out)
+
+
 # ---------- pages ----------
 def ueberblick(z, con, q):
     heute = date.today()
@@ -183,6 +209,7 @@ def ueberblick(z, con, q):
     out.append(f"<h2>Offene Rechnungen ({len(rs)})</h2>" + "".join(
         f'<section>{e(r["nummer"])} {e(r["kunde"].splitlines()[0])}: {kern.euro(r["summe_cent"])}, '
         f'<span class="{"rot" if r["faellig_am"] < heute.isoformat() else ""}">fällig {kern.deutsch(r["faellig_am"])}</span></section>' for r in rs))
+    out.append(post_liste(con))
     fr = kern.fristen(con, z.regeln, heute, z.seit)
     out.append("<h2>Nächste Fristen</h2><table>" + "".join(
         f'<tr><td class="{"rot" if f["faellig_am"] < heute.isoformat() else ""}">{kern.deutsch(f["faellig_am"])}</td><td>{e(f["name"])}'
@@ -325,6 +352,12 @@ def handle(z, con, aktion, f):
     if aktion == "frist":
         con.execute("INSERT OR IGNORE INTO erledigt VALUES (?, ?)", (f.get("schluessel", ""), kern.jetzt()))
         return ""
+    if aktion == "post-fertig":
+        con.executemany("INSERT OR IGNORE INTO erledigt VALUES (?, ?)", [(s, kern.jetzt()) for s in f.get("schluessel", "").split()])
+        return ""
+    if aktion == "post-doch":
+        con.execute("DELETE FROM erledigt WHERE schluessel IN (SELECT schluessel FROM post WHERE schluessel = ?)", (f.get("schluessel", ""),))
+        return ""
     if aktion == "rechnung-neu":
         kern.rechnung_entwurf(con, f.get("kunde", ""), f.get("leistung", ""), kern.parse_posten(f.get("posten", "")))
         return "rechnungen"
@@ -408,6 +441,13 @@ def macher(z):
                         if r is None:
                             return self.antwort(404, b"Nicht gefunden")
                         return self.antwort(200, (z.ordner / "rechnungen" / f"{r[0]}.pdf").read_bytes(), "application/pdf")
+                    if pfad == "anhang":
+                        r = con.execute("SELECT anhaenge FROM post WHERE schluessel = ?", (q.get("post", ""),)).fetchone()
+                        nr, liste = q.get("nr", ""), json.loads(r[0]) if r else []
+                        if not re.fullmatch(r"[0-9]{1,3}", nr) or int(nr) >= len(liste):
+                            return self.antwort(404, b"Nicht gefunden")
+                        datei = z.ordner / "post" / liste[int(nr)][1]
+                        return self.antwort(200, datei.read_bytes(), mimetypes.guess_type(datei.name)[0] or "application/octet-stream")
                     if pfad == "export":
                         jahr = wahl(q, z)
                         with tempfile.TemporaryFile() as t:

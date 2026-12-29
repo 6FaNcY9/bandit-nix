@@ -1,5 +1,6 @@
 """Unit tests with invented receipts only. Run: python3 -B tests/test_firma.py (typst in PATH for the PDF test)."""
 import base64
+import hashlib
 import http.server
 import io
 import json
@@ -13,7 +14,7 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -352,13 +353,18 @@ class Vorschlaege(Basis):
 
 
 class Post(Basis):
-    def mail(self, ordner, name, von="a@example.org", an="x@example.org", anhang=None, text="Hallo", mid=None):
+    def mail(self, ordner, name, von="a@example.org", an="x@example.org", anhang=None, text="Hallo", mid=None, betreff="Test", tage=0, **kopf):
         m = EmailMessage()
-        m["From"], m["To"], m["Subject"], m["Message-ID"] = von, an, "Test", mid or f"<{name}@example.org>"
+        m["From"], m["To"], m["Subject"] = von, an, betreff
+        m["Date"] = datetime.now(timezone.utc) - timedelta(days=tage)
+        if mid != "":
+            m["Message-ID"] = mid or f"<{name}@example.org>"
+        for k, v in kopf.items():
+            m[k.replace("_", "-")] = v
         m.set_content(text)
         if anhang:
             m.add_attachment(anhang[1], maintype="application", subtype="octet-stream", filename=anhang[0])
-        p = self.t / "Maildir/konto" / ordner / "cur"
+        p = self.t / "Maildir" / (ordner if "/" in ordner else "konto/" + ordner) / "cur"
         p.mkdir(parents=True, exist_ok=True)
         (p / f"{name}:2,S").write_bytes(m.as_bytes())
 
@@ -387,6 +393,82 @@ class Post(Basis):
         self.mail("INBOX", "4", von="x@notbmf.gv.at")
         self.assertEqual(self.lauf(), (["rechnung.pdf"], 1))
         self.assertEqual(self.lauf()[1], 1)
+
+    def rein(self):
+        """Mail job, then the intake of the page: {subject: row}."""
+        self.lauf()
+        kern.post_rein(self.con, self.t / "hinweise", self.t / "post")
+        self.assertEqual(list((self.t / "hinweise").iterdir()), [])
+        return {r["betreff"]: dict(r) for r in self.con.execute("SELECT * FROM post")}
+
+    def test_eine_mail_ein_eintrag(self):
+        amt = "Amt Muster <post@amt.wien.gv.at>"
+        for ordner in ("INBOX", "zweites/INBOX"):
+            self.mail(ordner, "1", von=amt, mid="<gleich@wien.gv.at>", betreff="Bescheid", tage=3)
+            self.mail(ordner, "2", von=amt, mid="", betreff="Ohne Kennung", tage=3)
+        # the two copies without an id left the sender in the same second
+        kopie = next((self.t / "Maildir/konto/INBOX/cur").glob("2:*"))
+        (self.t / "Maildir/zweites/INBOX/cur" / kopie.name).write_bytes(kopie.read_bytes())
+        for _ in range(2):
+            p = self.rein()
+            self.assertEqual(self.con.execute("SELECT count(*) FROM post").fetchone()[0], 2)
+        self.assertEqual(sorted(p), ["Bescheid", "Ohne Kennung"])
+        self.assertEqual((p["Bescheid"]["datum"], p["Bescheid"]["konto"], p["Bescheid"]["art"]),
+                         ((date.today() - timedelta(days=3)).isoformat(), "konto", "tun"))
+
+    def test_einordnen(self):
+        postkorb = "Verständigung\n\n   Absender\n\n     Amt Muster\n\n   Ende der Abholfrist\n\n   01.03.2027 um 24.00 Uhr\n"
+        self.mail("INBOX", "1", von="noreply_meinpostkorb@brz.gv.at", betreff="Postkorb", text=postkorb, anhang=("Formular.pdf", b"%PDF-F"))
+        self.mail("INBOX", "2", von="a@amt.wien.gv.at", betreff="AW: Antrag", Auto_Submitted="auto-generated", X_Auto_Response_Suppress="All")
+        self.mail("INBOX", "3", von="a@amt.wien.gv.at", betreff="Automatische Antwort: Antrag")
+        self.mail("INBOX", "4", von="Stadt Wien Formularserver <noreply@wien.gv.at>", betreff="Antrag Muster")
+        self.mail("INBOX", "5", von="Mein Wien <noreply@wien.gv.at>", betreff="Neue Nachricht für Sie")
+        self.mail("INBOX", "6", von="FinanzOnline@bmf.gv.at", betreff="Sicherheitsbenachrichtigung FinanzOnline")
+        self.mail("INBOX", "7", von="FinanzOnline@bmf.gv.at", betreff="Zustellung", Auto_Submitted="auto-generated")
+        p = self.rein()
+        self.assertEqual({k: v["art"] for k, v in p.items()}, {
+            "Postkorb": "tun", "AW: Antrag": "ruhig", "Automatische Antwort: Antrag": "ruhig", "Antrag Muster": "ruhig",
+            "Neue Nachricht für Sie": "tun", "Sicherheitsbenachrichtigung FinanzOnline": "tun", "Zustellung": "tun"})
+        self.assertIn("Dokument von Amt Muster, abholbar bis 01.03.2027", p["Postkorb"]["tun"])
+        self.assertIn("DataBox", p["Zustellung"]["tun"])
+        (name, datei), = json.loads(p["Postkorb"]["anhaenge"])
+        self.assertEqual((name, (self.t / "post" / datei).read_bytes()), ("Formular.pdf", b"%PDF-F"))
+
+    def test_alte_mail(self):
+        """The archive gives every file the day of the sync, so only the date inside the mail counts."""
+        (self.t / "mail.toml").write_text('empfaenger = ["office@example.at"]')
+        self.mail("INBOX", "1", von="a@svs.at", betreff="Uralt", tage=300, an="office@example.at", anhang=("alt.pdf", b"%PDF-1"))
+        self.assertEqual(self.lauf(), ([], 0))
+
+    def test_alte_eintraege_bekommen_inhalt(self):
+        """Notes of the first version held no subject: they get it once, keep their key and stay open."""
+        self.mail("INBOX", "1", von="a@svs.at", betreff="Alt mit Kennung", tage=300)
+        self.mail("INBOX", "2", von="a@svs.at", betreff="Alt ohne Kennung", tage=300, mid="")
+        k = [hashlib.sha256(x.encode()).hexdigest() for x in ("<1@example.org>", "konto/INBOX/2")]
+        (self.t / "stand").write_text("".join(f"amtid:{x}\n" for x in k) + "konto/INBOX/1\nkonto/INBOX/2\n")
+        for x in k:
+            kern.neue_frist(self.con, "amt-" + x[:16], "Neue Mail von SVS: Bescheid prüfen", HEUTE)
+        kern.neue_frist(self.con, "amt-ohne-mail", "Neue Mail von SVS: Bescheid prüfen", HEUTE)
+        p = self.rein()
+        self.assertEqual({r["schluessel"]: r["art"] for r in p.values()}, {"amt-" + x[:16]: "alt" for x in k})
+        offen = [f["schluessel"] for f in kern.fristen(self.con, REGELN, HEUTE, SEIT) if f["schluessel"].startswith("amt-")]
+        self.assertEqual(offen, ["amt-ohne-mail"])  # nothing disappears without a row that replaces it
+        self.assertEqual(self.con.execute("SELECT count(*) FROM erledigt").fetchone()[0], 0)
+
+    def test_kaputter_zeichensatz(self):
+        self.mail("INBOX", "1", von="a@svs.at", betreff="Kaputt", text="Grüße")
+        d = next((self.t / "Maildir/konto/INBOX/cur").iterdir())
+        d.write_bytes(d.read_bytes().replace(b'charset="utf-8"', b'charset="gibtsnicht"'))
+        self.assertIn("Kaputt", self.rein())
+
+    def test_push_nur_wenn_was_zu_tun_ist(self):
+        self.mail("INBOX", "1", von="Geheimer Name <a@svs.at>", betreff="Geheimer Betreff")
+        self.mail("INBOX", "2", von="a@svs.at", betreff="Automatische Antwort: x")
+        self.rein()
+        for _ in range(2):
+            kern.melde_neue(self.con, kern.post_meldungen(self.con), self.sende)
+        self.assertEqual([t for t, _ in self.gesendet], ["Neue Mail von SVS"])
+        self.assertNotIn("Geheim", str(self.gesendet))
 
 
 class Soap(http.server.BaseHTTPRequestHandler):
@@ -553,6 +635,28 @@ class Seite(Basis):
         self.assertEqual(self.hole("/zentrale/bestaetigen", daten=w)[2], "/zentrale/")
         self.assertEqual(self.hole("/zentrale/bestaetigen", daten=w)[2].partition("?")[0], "/zentrale/")  # double click
         self.assertEqual([tuple(r) for r in self.con.execute("SELECT brutto_cent, anteil_pct, paperless_id FROM buchung")], [(990, 50, 1)])
+
+    def test_post(self):
+        (self.t / "post").mkdir()
+        (self.t / "post/a.pdf").write_bytes(b"%PDF-a")
+        for k, art, betreff in (("amt-1", "tun", "Bitte <b>antworten</b>"), ("amt-2", "ruhig", "Auto 1"), ("amt-3", "ruhig", "Auto 2"), ("amt-4", "alt", "Von früher")):
+            self.con.execute("INSERT INTO post VALUES (?, 'SVS', 'Amt', 'konto', ?, '2026-12-21', ?, 'Mail lesen.', 'Text der <i>Mail</i>', ?)",
+                             (k, betreff, art, json.dumps([["Brief.pdf", "a.pdf"]] if k == "amt-1" else [])))
+        html = self.hole("/zentrale/")[1]
+        for x in ("Post von Ämtern (1)", "Bitte &lt;b&gt;antworten&lt;/b&gt;", "21.12.2026", "konto", "Mail lesen.", "Text der &lt;i&gt;Mail&lt;/i&gt;",
+                  "Nichts zu tun (2)", "Ältere Mails (1)", "Brief.pdf"):
+            self.assertIn(x, html)
+        self.assertEqual(self.hole("/zentrale/anhang?post=amt-1&nr=0")[1], "%PDF-a")
+        for q in ("post=amt-1&nr=1", "post=amt-1&nr=-1", "post=amt-9&nr=0", "post=amt-1&nr=x", ""):
+            self.assertEqual(self.hole("/zentrale/anhang?" + q)[0], 404, q)
+        self.assertEqual(self.hole("/zentrale/anhang?post=amt-1&nr=0", "sessionid=fremd")[0], 302)
+        self.hole("/zentrale/post-fertig", daten={"schluessel": "amt-2 amt-3"})  # both of the group, with one click
+        html = self.hole("/zentrale/")[1]
+        self.assertIn("Post von Ämtern (1)", html)
+        self.assertNotIn("Nichts zu tun (", html)
+        self.assertIn("Erledigte Mails (2)", html)
+        self.hole("/zentrale/post-doch", daten={"schluessel": "amt-2"})
+        self.assertIn("Nichts zu tun (1)", self.hole("/zentrale/")[1])
 
     def test_weggelegt_kommt_zurueck(self):
         self.hole("/zentrale/ablegen", daten={"id": 1})

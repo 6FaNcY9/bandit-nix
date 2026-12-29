@@ -61,6 +61,18 @@ CREATE TABLE IF NOT EXISTS frist (       -- single deadlines; the yearly ones co
   faellig_am TEXT NOT NULL,
   quelle TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS post (        -- mails from authorities, done ones are in erledigt
+  schluessel TEXT PRIMARY KEY,
+  amt TEXT NOT NULL,
+  absender TEXT NOT NULL,
+  konto TEXT NOT NULL,
+  betreff TEXT NOT NULL,
+  datum TEXT NOT NULL,                  -- of the mail itself
+  art TEXT NOT NULL CHECK (art IN ('tun', 'ruhig', 'alt')),
+  tun TEXT NOT NULL,                    -- one sentence for the owner
+  text TEXT NOT NULL,
+  anhaenge TEXT NOT NULL                -- JSON: [[name, file in post/], ...]
+);
 CREATE TABLE IF NOT EXISTS erledigt (schluessel TEXT PRIMARY KEY, am TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meldung (schluessel TEXT PRIMARY KEY, gesendet_am TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS databox (

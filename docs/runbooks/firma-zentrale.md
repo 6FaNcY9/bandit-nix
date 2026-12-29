@@ -50,6 +50,20 @@ seine Fundstelle im Beleg steht. Gelbe Felder brauchen einen Blick, leere eine E
 dem Klick. Eine Buchung ändert man nie: stornieren, dann neu bestätigen.
 „Nur ablegen“ lässt sich unter Buchungen mit „Doch buchen“ zurückholen.
 
+## Post von Ämtern
+
+`app/post.py` sieht alle 5 Minuten in jeden Posteingang des Mail-Archivs. Eine Mail mit Absender aus `BEHOERDEN`, die
+höchstens 45 Tage alt ist, kommt mit Text und Dokumenten auf den Überblick. Es zählt das Datum in der Mail: das
+Datei-Datum im Archiv ist der Tag des Abgleichs. Dieselbe Mail in zwei Postfächern ergibt einen Eintrag (Message-ID,
+sonst Absender, Datum und Betreff).
+
+- Offen: Es ist etwas zu tun, der Satz unter dem Betreff sagt was. ntfy meldet es um 8:00 einmal, ohne Namen und Betreff.
+- „Nichts zu tun“: automatische Antworten und Bestätigungen eigener Eingaben, feste Regeln in `einordnen()`.
+- „Ältere Mails“: Einträge der ersten Fassung, die es nach dem Datum nicht gegeben hätte.
+
+„Erledigt“ löscht nichts, „Doch offen“ holt die Mail zurück. Die Texte liegen in `firma.sqlite`, die Dokumente in
+`/var/lib/firma/post`, beides ist im Backup.
+
 ## Grenzen und Fristen
 
 `app/regeln.toml`, ein Abschnitt pro Jahr, jede Zahl mit Quelle. Fehlt ein Jahr, warnt ntfy. Neues Jahr:
@@ -59,7 +73,7 @@ Abschnitt kopieren, Werte an den Quellen prüfen, `status = "ok"` setzen.
 
 Der Webservice des BMF verlangt einen Webservice-Benutzer und als `herstellerid` die UID des Softwareherstellers.
 Ob es ohne UID geht, steht in keiner BMF-Unterlage. Bis das geklärt ist, meldet das Mail-Archiv jede Mail von
-`bmf.gv.at`, `svs.at`, `oesterreich.gv.at` und `wien.gv.at`; dafür muss in FinanzOnline die E-Mail-Verständigung an sein.
+`bmf.gv.at`, `svs.at`, `oesterreich.gv.at`, `brz.gv.at` („Mein Postkorb“) und `wien.gv.at`; dafür muss in FinanzOnline die E-Mail-Verständigung an sein.
 
 Einschalten: sops-Schlüssel `firma-databox-tid`, `-benid`, `-pin`, `-herstellerid` in `secrets/lab.yaml`, dann
 `bandit-lab.firma.databox.enable = true;`. Einmal am Tag wird nur die Liste gelesen. „Abholen“ holt ein Dokument und

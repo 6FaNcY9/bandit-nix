@@ -231,7 +231,7 @@ in {
           preStop = "timeout 30 tailscale serve clear svc:firma || true\n";
         };
 
-        # Reads the mail archive as its owner; the page and Paperless never see a mailbox.
+        # Reads the mail archive as its owner; the page and Paperless never see a mailbox, only what this job hands on.
         firma-post = {
           description = "Receipts from the mail archive to the Paperless inbox";
           after = ["mail-archiv.service"];

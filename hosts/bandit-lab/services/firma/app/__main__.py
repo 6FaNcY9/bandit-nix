@@ -41,13 +41,7 @@ def zentrale():
 
 
 def wacht(z, con):
-    # notes of the mail job: one deadline per mail from an authority
-    for h in sorted((EINGANG / "hinweise").glob("*.json")):
-        n = json.loads(h.read_text())
-        kern.neue_frist(con, "amt-" + n["schluessel"], f"Neue Mail von {n['amt']}: Bescheid prüfen", date.today())
-        kern.melde_neue(con, [("amt-" + n["schluessel"], f"Neue Mail von {n['amt']}", "Bitte im Postfach nachsehen, ob ein Bescheid da ist.")], sende)
-        h.unlink()
-    kern.melde_neue(con, z.warnungen(con), sende)
+    kern.melde_neue(con, kern.post_meldungen(con) + z.warnungen(con), sende)
     web.lade_hoch(z, con)
 
 
@@ -76,6 +70,7 @@ def main(befehl):
 
 def arbeite(befehl, z, con):
     if befehl == "vorschlag":
+        kern.post_rein(con, EINGANG / "hinweise", ORDNER / "post")
         print(ki.lauf(con, z.papier, os.environ["OLLAMA_URL"], sende), "Vorschläge")
     elif befehl == "wacht":
         wacht(z, con)

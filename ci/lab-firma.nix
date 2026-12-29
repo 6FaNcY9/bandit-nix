@@ -213,6 +213,13 @@ in
           assert {k: (w["zahlungsdatum"], w["brutto"], w["rc"]) for k, w in v.items()} == soll, v
           assert "PAPIERLADEN MUSTER" in lab.succeed(f"curl -fsS -b {ich} {F}")
 
+      with subtest("a mail from an authority shows its text and its document"):
+          html = lab.succeed(f"curl -fsS -b {ich} {F}")
+          assert "Post von Ämtern (1)" in html and "Siehe Anhang" in html, html
+          key = lab.succeed(f"{SQL} 'select schluessel from post'").strip()
+          lab.succeed(f"curl -fsS -b {ich} -o /tmp/anhang.pdf '{F}anhang?post={key}&nr=0' && cmp /tmp/anhang.pdf ${belege}/privat.pdf")
+          assert status(f"{F}anhang?post={key}&nr=0", f"-b {gast}").startswith("302")
+
 
       def buche(betrag):
           return lab.succeed(

@@ -1,4 +1,5 @@
 """Money, bookings, invoices, limits, deadlines and the year-end figures. No network in here."""
+import base64
 import calendar
 import json
 import re
@@ -389,12 +390,39 @@ def fristen(con, regeln, heute, seit):
                     steuer = f"/{sum(s for q, (_, s) in rc.items() if quartal in (None, q))}"
                 out.append({"schluessel": f"{r['name']}/{jahr}/{t}{steuer}", "name": f"{r['name']} ({jahr})", "faellig_am": faellig.isoformat(),
                             "quelle": regeln["quellen"][r["quelle"]]})
-    out += [dict(r) for r in con.execute("SELECT * FROM frist")]
+    # the first version kept mails from authorities here; with their content they are in post
+    out += [dict(r) for r in con.execute("SELECT * FROM frist WHERE schluessel NOT IN (SELECT schluessel FROM post)")]
     return sorted((f for f in out if f["schluessel"] not in fertig), key=lambda f: f["faellig_am"])
 
 
 def neue_frist(con, schluessel, name, faellig, quelle=""):
     con.execute("INSERT OR IGNORE INTO frist VALUES (?, ?, ?, ?)", (schluessel, name, faellig.isoformat(), quelle))
+
+
+# ---------- mails from authorities ----------
+def post_rein(con, hinweise, ablage):
+    """Takes over what the mail job left behind."""
+    for h in sorted(hinweise.glob("*.json")):
+        n = json.loads(h.read_text())
+        if "betreff" in n:  # else a note of the first version, the mail job brings it again with its content
+            ablage.mkdir(mode=0o700, exist_ok=True)
+            n["schluessel"] = "amt-" + n["schluessel"]
+            dateien = []
+            for i, (name, inhalt) in enumerate(n["anhaenge"]):
+                dateien.append([name, f"{n['schluessel']}-{i}{Path(name).suffix}"])
+                (ablage / dateien[-1][1]).write_bytes(base64.b64decode(inhalt))
+            n["anhaenge"] = json.dumps(dateien, ensure_ascii=False)
+            con.execute("INSERT OR IGNORE INTO post VALUES (:schluessel, :amt, :absender, :konto, :betreff, :datum, :art, :tun, :text, :anhaenge)", n)
+        h.unlink()
+
+
+def post(con, fertig=False):
+    """Mails from authorities, newest first: the open ones, or the done ones."""
+    return con.execute(f"SELECT * FROM post WHERE schluessel {'' if fertig else 'NOT'} IN (SELECT schluessel FROM erledigt) ORDER BY datum DESC, schluessel").fetchall()
+
+
+def post_meldungen(con):
+    return [(p["schluessel"], f"Neue Mail von {p['amt']}", "In der Firmenzentrale steht, was zu tun ist.") for p in post(con) if p["art"] == "tun"]
 
 
 # ---------- warnings ----------
