@@ -24,13 +24,14 @@
       lib.sort lib.lessThan (map (s: s.key)
         (lib.filter (s: baseNameOf (toString s.sopsFile) == file) secrets)));
 
-  perHost = lib.mapAttrs (host: allowed: let
-    declared = declaredByFile host;
-    foreign = lib.subtractLists allowed (lib.attrNames declared);
-  in
-    assert lib.assertMsg (foreign == [])
-    "${host} reads sops files it must not decrypt: ${toString foreign}"; declared)
-  allowedFiles;
+  perHost =
+    lib.mapAttrs (host: allowed: let
+      declared = declaredByFile host;
+      foreign = lib.subtractLists allowed (lib.attrNames declared);
+    in
+      assert lib.assertMsg (foreign == [])
+      "${host} reads sops files it must not decrypt: ${toString foreign}"; declared)
+    allowedFiles;
 
   # file -> declared key names, merged across hosts (user-password and
   # thehost-sshkey legitimately exist in more than one file).

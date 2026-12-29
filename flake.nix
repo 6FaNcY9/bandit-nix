@@ -499,14 +499,10 @@
         };
 
       # Arrangements, settings and wallpapers of the laptop's desktop (kacheln.lua, tools/schreibtisch).
-      inherit
-        (import ./ci/schreibtisch-tests.nix {
-          inherit pkgs;
-          hm = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username};
-        })
-        test-kacheln
-        test-schreibtisch
-        ;
+      inherit (import ./ci/schreibtisch-tests.nix {
+        inherit pkgs;
+        hm = self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username};
+      }) test-kacheln test-schreibtisch;
 
       dotdir-tools = import ./ci/dotdir-tools.nix {
         inherit pkgs;

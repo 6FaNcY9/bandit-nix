@@ -63,16 +63,17 @@ in {
             position = "0, 140";
           })
       ];
-      shape = lib.imap0 (i: color:
-        centered
-        // {
-          size = "320, 10";
-          color = "rgb(${color})";
-          rounding = 0;
-          border_size = 0;
-          position = "0, ${toString (80 - 10 * i)}";
-        })
-      stripes;
+      shape =
+        lib.imap0 (i: color:
+          centered
+          // {
+            size = "320, 10";
+            color = "rgb(${color})";
+            rounding = 0;
+            border_size = 0;
+            position = "0, ${toString (80 - 10 * i)}";
+          })
+        stripes;
       input-field =
         centered
         // {

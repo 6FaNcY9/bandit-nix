@@ -96,13 +96,14 @@ in {
       }
     ]);
 
-  systemd.timers = lib.mapAttrs' (name: _:
-    lib.nameValuePair "${name}-report" {
-      wantedBy = ["timers.target"];
-      timerConfig = {
-        OnCalendar = "hourly";
-        Persistent = true;
-      };
-    })
-  guests;
+  systemd.timers =
+    lib.mapAttrs' (name: _:
+      lib.nameValuePair "${name}-report" {
+        wantedBy = ["timers.target"];
+        timerConfig = {
+          OnCalendar = "hourly";
+          Persistent = true;
+        };
+      })
+    guests;
 }

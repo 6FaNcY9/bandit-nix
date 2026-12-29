@@ -74,21 +74,22 @@
               })
               surroundIndexed);
           }) ["L" "R"];
-        links = builtins.concatMap ({
-          i,
-          c,
-        }:
-          builtins.concatMap (ear: [
-            {
-              output = "copy${ch c 0}:Out";
-              input = "conv${ch c 0}_${ear}:In";
-            }
-            {
-              output = "conv${ch c 0}_${ear}:Out";
-              input = "mix${ear}:In ${toString i}";
-            }
-          ]) ["L" "R"])
-        surroundIndexed;
+        links =
+          builtins.concatMap ({
+            i,
+            c,
+          }:
+            builtins.concatMap (ear: [
+              {
+                output = "copy${ch c 0}:Out";
+                input = "conv${ch c 0}_${ear}:In";
+              }
+              {
+                output = "conv${ch c 0}_${ear}:Out";
+                input = "mix${ear}:In ${toString i}";
+              }
+            ]) ["L" "R"])
+          surroundIndexed;
         inputs = map ({c, ...}: "copy${ch c 0}:In") surroundIndexed;
         outputs = ["mixL:Out" "mixR:Out"];
       };

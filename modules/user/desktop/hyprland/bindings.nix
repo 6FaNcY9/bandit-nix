@@ -219,17 +219,19 @@
   ];
 
   # ─── Workspaces (explicit, no helper) ─────────────────
-  workspaceSwitch = builtins.genList (i: let
-    n = i + 1;
-  in
-    bind "${mod} + ${toString (lib.mod n 10)}" "hl.dsp.focus({ workspace = ${toString n} })" "switch to workspace ${toString n}")
-  10;
+  workspaceSwitch =
+    builtins.genList (i: let
+      n = i + 1;
+    in
+      bind "${mod} + ${toString (lib.mod n 10)}" "hl.dsp.focus({ workspace = ${toString n} })" "switch to workspace ${toString n}")
+    10;
 
-  workspaceMove = builtins.genList (i: let
-    n = i + 1;
-  in
-    bind "${mod} + SHIFT + ${toString (lib.mod n 10)}" "hl.dsp.window.move({ workspace = ${toString n} })" "move window to workspace ${toString n}")
-  10;
+  workspaceMove =
+    builtins.genList (i: let
+      n = i + 1;
+    in
+      bind "${mod} + SHIFT + ${toString (lib.mod n 10)}" "hl.dsp.window.move({ workspace = ${toString n} })" "move window to workspace ${toString n}")
+    10;
 
   resizeBindings = [
     (bindWithOptions "j" "hl.dsp.window.resize({ x = -10, y = 0, relative = true })" {repeating = true;} "resize window left")

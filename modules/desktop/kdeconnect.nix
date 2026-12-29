@@ -11,9 +11,10 @@
   inherit (config.bandit.workstation) phoneTailscaleIp;
   # slayerpc came back as slayerpc-1 (.99) on 2026-12-11; .98 is the old node.
   sources = [phoneTailscaleIp "100.76.40.98" "100.76.40.99"];
-  rules = lib.concatMap (ip:
-    map (proto: "-i tailscale0 -s ${ip}/32 -p ${proto} --dport 1714:1764 -j nixos-fw-accept") ["tcp" "udp"])
-  sources;
+  rules =
+    lib.concatMap (ip:
+      map (proto: "-i tailscale0 -s ${ip}/32 -p ${proto} --dport 1714:1764 -j nixos-fw-accept") ["tcp" "udp"])
+    sources;
 in {
   networking.firewall = {
     extraCommands = lib.concatMapStringsSep "\n" (rule: "iptables -w -A nixos-fw ${rule}") rules;
