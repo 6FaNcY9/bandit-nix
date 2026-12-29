@@ -475,7 +475,7 @@ for x in l s a x ctrl-x n e m / esc right-click click-footer 'every(2)' focus,re
 # the header counts, each row brings the keys that do something for it
 [[ $(sed -n 2p "$LOG.fzf") == *"1 fragt · 2 warten · 1 arbeitet"* ]] || die "header: $(sed -n 2p "$LOG.fzf")"
 fuss() { grep "^$1"$'\t' "$LOG.fzf" | cut -f3 | sed 's/\\033\[[0-9;]*m//g'; }
-for x in r t; do grep -qF -- "$x:" "$LOG.fzf-args" || die "picker: no key $x"; done
+for x in r t u; do grep -qF -- "$x:" "$LOG.fzf-args" || die "picker: no key $x"; done
 [[ $(fuss plain) == 'Enter hin · r umbenennen · x schließen\nn neu mit Claude · t neues Terminal · m Menü in Worten · / suchen · Esc zu' ]] || die "keys: $(fuss plain)"
 [[ $(sed -n 2p "$LOG.fzf") == *"4 Sitzungen · "* ]] || die "header: $(sed -n 2p "$LOG.fzf")"
 # wahl_most_useful_line: in Alt+A the question, a missing yes, the result, else the task; Alt+S only counts and points there
@@ -524,7 +524,21 @@ touch "$S/beta-repo/eins" "$S/beta-repo/zwei"
 [[ $(a_info beta-repo) == *"4 % "*"Opus 5.6  ±2 "* && $(a_info alpha) == *" –  "*" ±0 "* && $(a_info plain) != *±* ]] || die "model and files: $(a_info beta-repo) $(a_info alpha) $(a_info plain)"
 echo '{"kontext":null,"modell":"Sonnet 5.5"}' >"$t/kontext/s-balken.json"; [[ $(a_info beta-repo) == *" –  "*"Sonnet  "* ]] || die "model without context: $(a_info beta-repo)"
 [[ $(a_info beta-repo 45) == "beta-repo        ▲ wartet   –     "* ]] || die "Alt+A narrow: $(a_info beta-repo 45)"
-rm "$S/beta-repo/eins" "$S/beta-repo/zwei"; setz beta-repo sid ""
+rm "$S/beta-repo/eins" "$S/beta-repo/zwei"
+# Alt+S has the same number in the same colours, "–" without one, and nothing else gives way for it
+s_info() { FZF_COLUMNS=${2:-150} a _auswahl | sed 's/\x1b\[[0-9;]*m//g' | grep "^$1"$'\t' | cut -f2; }
+setz beta-repo start "$(date +%s)" # fresh, or its sid without a Claude says "zu"
+for x in "59 32" "60 33" "79 33" "80 31" "100 31"; do
+  read -r p f <<<"$x"; echo "{\"kontext\":$p}" >"$t/kontext/s-balken.json"
+  a _auswahl 43 | grep "^beta-repo"$'\t' | cut -f2 | tr '\033' '~' | gq -E "~\[${f}m *$p %~\[0m" || die "Alt+S, $p %: $(s_info beta-repo)"
+done
+for b in 43 70 84 85 110 150; do
+  [[ $(s_info beta-repo $b) == *" 100 % "* && $(s_info alpha $b) == *" –  "* ]] || die "Alt+S, context at $b: $(s_info beta-repo $b) / $(s_info alpha $b)"
+done
+[[ $(s_info beta-repo 43) =~ ^"beta-repo        ▲ wartet   100 % "(jetzt|[0-9]+ min)$ ]] || die "Alt+S narrow: $(s_info beta-repo 43)"
+setz beta-repo zustand fertig zustand_seit "$(($(date +%s) - 65))"
+for b in 70 84 85 109 110; do [[ $(s_info beta-repo $b) == *" 1 min "*"100 %"*[a-z]* ]] || die "Alt+S at $b: $(s_info beta-repo $b)"; done
+setz beta-repo zustand wartet sid ""
 # the preview: wide with task and screen, narrow the question first
 setz plain auftrag "Prüfe den Kernel"
 out=$(FZF_PREVIEW_COLUMNS=130 FZF_PREVIEW_LINES=7 a _vorschau_claude plain "? Blau oder rot?" | sed 's/\x1b\[[0-9;]*m//g; s/^ //')
@@ -544,7 +558,7 @@ a head >/dev/null
 for p in alpha plain; do setz "$p" von HEAD; done
 setz my.proj von alpha
 TMUX=x PICK='' a wahl >/dev/null || true
-[[ $(sed 1,2d "$LOG.fzf" | cut -f2 | awk '{match($0, /^ */); print RLENGTH $1}' | paste -sd' ') == "0HEAD 2plain 2beta-repo 2alpha 4my.proj" ]] || die "rank: $(cat "$LOG.fzf")"
+[[ $(sed 1,2d "$LOG.fzf" | cut -f2 | awk '{match($0, /^ */); print RLENGTH $1}' | paste -sd' ') == "0HEAD 2plain 2alpha 4my.proj 0beta-repo" ]] || die "rank: $(cat "$LOG.fzf")"
 # the colours of the bar, from the options of tmux: attention, work, quiet
 printf '#!%s\ncase "$*" in "show-options -g") echo "@achtung \\"#010203\\""; echo "@gut green"; echo "@leise \\"#0a0b0c\\"" ;; *) exec bash "%s" "$@" ;; esac\n' "$BASH" "$t/bin/tmux-attrappe" >"$t/x"
 mv "$t/bin/tmux" "$t/bin/tmux-attrappe"; mv "$t/x" "$t/bin/tmux"; chmod +x "$t/bin/tmux"
@@ -646,6 +660,9 @@ mkdir -p "$ARBEIT_PROJECTS/p/sid-alpha/subagents"
 echo '{}' >"$ARBEIT_PROJECTS/p/sid-alpha.jsonl"; touch -d "@$((n - 1200))" "$ARBEIT_PROJECTS/p/sid-alpha.jsonl"
 [[ $(schrift) == "[$((n - 1200)),true]" ]] || die "still: $(schrift)"
 a _auswahl 150 | gq 'tut seit 20 min nichts' || die "Alt+S, still: $(a _auswahl 150)"
+for x in 43:'● still    – +20 min' 70:'● arbeitet  20 min  – +tut seit 20 mi' 80:'20 min  – +tut seit 20 min nichts' 85:'still 20 min – +tut seit 20 min nichts'; do
+  a _auswahl "${x%%:*}" | sed 's/\x1b\[[0-9;]*m//g' | gq -E "${x#*:}" || die "Alt+S, still at ${x%%:*}: $(a _auswahl "${x%%:*}")"
+done
 a _auswahl --claude 150 | gq 'still 20 min' || die "picker, still: $(a _auswahl 150)"
 echo '{}' >"$ARBEIT_PROJECTS/p/sid-alpha/subagents/agent-1.jsonl"; touch -d "@$((n - 30))" "$ARBEIT_PROJECTS/p/sid-alpha/subagents/agent-1.jsonl"
 [[ $(schrift) == "[$((n - 30)),false]" ]] || die "a helper writes: $(schrift)"
@@ -779,23 +796,40 @@ HYPR_RC=1 taste sitzungen 'quickshell:sitzungen -> Menü'; kitty_zeigt HEAD
 rc=0; taste menue-zu none 2>/dev/null || rc=$?
 [[ $rc == 2 ]] || die "_taste with another name: $rc"
 
-# the menus sort themselves: below HEAD whoever started it, the sessions of a project together where
-# the first of them needs him, its own one on top and below it only the topics
+# the menus sort themselves: below HEAD only what it started or was given, the others beside it; the sessions of a project
+# together where the first of them needs him, its own one on top and below it only the topics
 reset
 a head >/dev/null; for x in alpha beta-repo plain my.proj; do a "$x" >/dev/null; done; a alpha "Erste Aufgabe" >/dev/null; a alpha "Zweite Aufgabe" >/dev/null
 setz plain zustand fragt; setz alpha/zweite-aufgabe zustand fertig; setz my.proj zustand arbeitet von beta-repo
 reihe() { a _auswahl "$@" | sed 's/\x1b\[[0-9;]*m//g' | tail -n +3 | cut -f2 | sed -E 's/^( *[^ ]+) .*/\1/'; }
 soll='HEAD
-  plain
-  alpha
-    erste-aufgabe
-    zweite-aufgabe
-  beta-repo
-    my.proj'
+plain
+alpha
+  erste-aufgabe
+  zweite-aufgabe
+beta-repo
+  my.proj'
 for x in "" --claude; do [[ $(reihe $x 150) == "$soll" ]] || die "order $x: $(reihe $x 150)"; done
 setz plain projekt beta-repo # by its project, not by its name
-[[ $(reihe 150) == $'HEAD\n  beta-repo\n    my.proj\n    plain\n  alpha\n    erste-aufgabe\n    zweite-aufgabe' ]] || die "order, project: $(reihe 150)"
+[[ $(reihe 150) == $'HEAD\nbeta-repo\n  my.proj\n  plain\nalpha\n  erste-aufgabe\n  zweite-aufgabe' ]] || die "order, project: $(reihe 150)"
 [[ $(claim alpha von) == vino ]] || die "the menu changed a claim"
+# started by HEAD, by one that HEAD started, and by one of those that has closed since: all below HEAD. The same project does not pull the rest along
+setz alpha von HEAD; setz alpha/erste-aufgabe von HEAD; setz beta-repo von HEAD; setz plain projekt plain von zwischen
+mkdir -p "$t/state/sitzungen/alt"; echo '{"name":"zwischen","von":"davor"}' >"$t/state/sitzungen/alt/zwischen.json"; echo '{"name":"davor","von":"HEAD"}' >"$t/state/sitzungen/alt/davor.json"
+for x in "" --claude; do
+  [[ $(reihe $x 150) == $'HEAD\n  plain\n  alpha\n    erste-aufgabe\n  beta-repo\n    my.proj\nalpha/zweite-aufgabe' ]] || die "order, whose $x: $(reihe $x 150)"
+done
+echo '{"name":"davor","von":"zwischen"}' >"$t/state/sitzungen/alt/davor.json"; [[ $(timeout 20 bash "$tool" _auswahl 150 | grep -c '^plain') == 1 ]] || die "two closed ones that started each other"
+rm "$t/state/sitzungen/alt/"{zwischen,davor}.json; [[ $(reihe 150) == *$'\nplain'* ]] || die "nobody knows whose: $(reihe 150)"
+# the key u says what it does: out of HEAD, or below it; nothing for HEAD itself. Narrow it stands where there is room
+fuss_s() { a _auswahl "${2:-150}" | grep "^$1"$'\t' | cut -f3 | sed 's/\\033\[[0-9;]*m//g'; }
+for x in alpha my.proj; do [[ $(fuss_s $x) == 'Enter hin · r umbenennen · u aus HEAD holen · x schließen\n'* ]] || die "key u, $x: $(fuss_s $x)"; done
+[[ $(fuss_s plain) == *' · u an HEAD geben · '* && $(fuss_s HEAD) != *'u a'* ]] || die "key u: $(fuss_s plain) / $(fuss_s HEAD)"
+[[ $(fuss_s alpha 43) == *'\nu aus HEAD · m Menü · / suchen · Esc zu' && $(fuss_s plain 43) == *'\nu an HEAD · m Menü · / suchen · Esc zu' ]] || die "key u, narrow: $(fuss_s alpha 43)"
+for x in 43 70 84 85 150; do for y in HEAD plain alpha; do
+  (($(printf '%b\n' "$(fuss_s $y $x)" | LC_ALL=C.UTF-8 wc -L) <= x - 2)) || die "keys wider than $x: $(fuss_s $y $x)"
+done; done
+for x in alpha alpha/erste-aufgabe beta-repo; do setz "$x" von vino; done; setz plain von vino projekt beta-repo
 # with vino's authority Alt+A asks lib-egress.sh about each session, all at once, and Alt+S, which does not show it, never: it took a second
 printf 'ja\talle\t0\t%s\n' "$(($(date +%s) + 600))" >"$t/state/vollmacht"
 printf '#!%s\necho x >>"%s"\nsleep 1\nexec bash "%s" "$@"\n' "$BASH" "$t/gefragt" "$ARBEIT_EGRESS" >"$t/bin/egress-langsam"
@@ -998,6 +1032,7 @@ nein 2 "HEAD" dort a einreihen "$v"; lebt_noch "$v" || die "HEAD ended"; setz HE
 
 # below HEAD: by name, then all; only who gets the news changes
 printf 'ja\talle\t0\t%s\n' "$(($(date +%s) + 600))" >"$t/state/vollmacht"; vor=$(cat "$t/state/vollmacht")
+[[ $(zeile_von alpha 150) == $'alpha\talpha '* ]] || die "vino started it, but it stands below HEAD: $(zeile_von alpha 150)"
 im_tmux h-eins "$S/my.proj" hier >/dev/null; warte 'lebt_noch h-eins'; a einreihen h-eins </dev/null >/dev/null
 nein 2 "keine Sitzung" a unter HEAD gibt-es-nicht; nein 2 "HEAD" a unter HEAD HEAD; nein 2 "Aufruf" a unter alpha hier; nein 2 "Aufruf" a unter HEAD
 a unter HEAD hier >/dev/null; [[ $(claim hier von) == HEAD && $(claim alpha von) == vino ]] || die "von: $(claim hier von), $(claim alpha von)"
@@ -1006,12 +1041,35 @@ im_tmux w-wild "$S/plain" >/dev/null; warte 'lebt_noch w-wild'
 out=$(a unter HEAD alle); [[ $out == *"ohne Eintrag: 1"* ]] || die "alle: $out"
 for x in alpha "$suche" hier; do [[ $(claim "$x" von) == HEAD && $(zeile_von "$x" 150) == "$x"$'\t  '"$x"* ]] || die "alle, $x: $(zeile_von "$x" 150)"; done
 [[ $(claim HEAD von) == vino && $(cat "$t/state/vollmacht") == "$vor" ]] || die "HEAD or the authority changed"
+# and out again: by name, also one that stands there through another one, by the key, then all. The other one keeps its own; nothing closes
+nein 2 "keine Sitzung" a aus HEAD gibt-es-nicht; nein 2 "HEAD" a aus HEAD HEAD; nein 2 "Aufruf" a aus alpha hier; nein 2 "Aufruf" a aus HEAD
+setz hier von alpha; [[ $(zeile_von hier 150) == $'hier\t    hier'* ]] || die "below alpha: $(zeile_von hier 150)"
+x=$(tmux list-sessions -F '#S'); out=$(CLAUDECODE=1 a aus HEAD hier </dev/null); [[ $out == "Aus HEAD geholt: hier" && $(claim hier von) == vino && $(claim alpha von) == HEAD && $(zeile_von hier 150) == $'hier\thier '* ]] || die "out: $out $(zeile_von hier 150)"
+nein 2 "nicht unter HEAD" a aus HEAD hier
+out=$(a _griff u hier </dev/null); [[ $out == "Unter HEAD: hier" && $(claim hier von) == HEAD ]] || die "key u, in: $out"
+out=$(a _griff u hier </dev/null); [[ $out == "Aus HEAD geholt: hier" && $(claim hier von) == vino ]] || die "key u, out: $out"
+setz hier von alpha; a _griff u hier </dev/null >/dev/null; [[ $(claim hier von) == vino ]] || die "key u, through another one: $(claim hier von)"
+nein 2 "HEAD" a _griff u HEAD; nein 2 "einreihen" a _griff u w-wild
+[[ $(tmux list-sessions -F '#S') == "$x" && $(cat "$t/state/vollmacht") == "$vor" ]] || die "it closed something, or changed the authority"
+mkdir -p "$t/state/sitzungen/alt"; echo '{"name":"zwischen","von":"HEAD"}' >"$t/state/sitzungen/alt/zwischen.json"; setz alpha von zwischen; setz hier von alpha
+a aus HEAD alle >/dev/null; rm "$t/state/sitzungen/alt/zwischen.json"; [[ $(claim alpha von) == vino && $(claim "$suche" von) == vino && $(claim hier von) == alpha && $(claim HEAD von) == vino ]] || die "out, alle: $(cat "$t"/state/sitzungen/*.json)"
+[[ $(zeile_von alpha 150) == $'alpha\talpha '* && $(zeile_von hier 150) == $'hier\t  hier'* ]] || die "out, alle: $(a _auswahl 150)"
+gq -P '\taus HEAD hier$' <"$t/state/protokoll" || die "not in the log: $(cat "$t/state/protokoll")"
+a unter HEAD alle >/dev/null
 # wache tells about them, and knows the same pane number here and there apart
 export ARBEIT_TAKT=0.2
 tmux kill-session -t =alpha; im_tmux h-zwei "$S/plain" platz >/dev/null; warte 'lebt_noch h-zwei'; a einreihen h-zwei </dev/null >/dev/null; a unter HEAD platz >/dev/null
 setz platz pane "$(claim alpha pane)"; for x in alpha "$suche" hier platz; do setz "$x" zustand_seit "$(($(date +%s) - 60))"; done
 out=$(TMUX_PANE=$k a wache </dev/null | sort | paste -sd' '); [[ $out == "alpha: wartet $suche: wartet hier: wartet platz: wartet" ]] || die "wache: $out"
 mv "$t/state/sitzungen/platz.json" "$t/platz"; setz alpha zustand_seit 5; setz hier zustand arbeitet; out=$(TMUX_PANE=$k timeout 20 bash "$tool" wache </dev/null) || true; [[ $out == "alpha: wartet" ]] || die "wache, same number, and closed is no news: $out"
+# taken out while it works: HEAD hears nothing more of it, not even that it closes; given back it is told at once
+sagt h-eins busy; TMUX_PANE=$k timeout 2 bash "$tool" wache </dev/null >/dev/null || true
+grep -q "arbeitet .*hier$\|arbeitet .*hier"$'\t' "$t/state/wache-HEAD" || die "the test shows nothing: $(cat "$t/state/wache-HEAD")"
+a aus HEAD hier >/dev/null; sagt h-eins idle; setz hier zustand wartet zustand_seit 7
+rc=0; out=$(TMUX_PANE=$k timeout 2 bash "$tool" wache </dev/null) || rc=$?; [[ $rc == 124 && -z $out ]] || die "wache, taken out: $out"
+mv "$t/state/sitzungen/hier.json" "$t/hier"
+rc=0; out=$(TMUX_PANE=$k timeout 2 bash "$tool" wache </dev/null) || rc=$?; [[ $rc == 124 && -z $out ]] || die "wache, taken out and closed: $out"
+cp "$t/hier" "$t/state/sitzungen/hier.json"; a unter HEAD hier >/dev/null; out=$(TMUX_PANE=$k timeout 20 bash "$tool" wache </dev/null) || true; [[ $out == "hier: wartet" ]] || die "wache, given back: $out"
 # its Claude there ends: HEAD hears of it
 kill "$(jq .pid "$(akte o-eins)")"; warte '! lebt_noch o-eins'
 rc=0; out=$(TMUX_PANE=$k timeout 2 bash "$tool" wache </dev/null) || rc=$?; [[ $rc == 124 && -z $out ]] || die "wache: gone, but its claim does not say so: $out"
@@ -1280,7 +1338,7 @@ nein 2 "nichts geändert" a _griff d beta-repo/suche-bauen
 # ── Alt+S: every tmux session, also one without Claude ──
 tmux new-session -d -s werkzeug -n sleep -x 100 -y 30 -c "$S/plain" "sleep 900"; tid=$(tmux display -p -t =werkzeug: '#{session_id}')
 s_zeile() { a _auswahl "${2:-150}" | sed 's/\x1b\[[0-9;]*m//g' | awk -F'\t' -v n="$1" '$2 ~ "^ *" n " "'; }
-[[ $(s_zeile werkzeug) == "$tid"$'\t'*"▪ Terminal  läuft        1 F sleep      ~/src/plain"*$'\t'Terminal$'\t' ]] || die "a terminal: $(a _auswahl 150)"
+[[ $(s_zeile werkzeug) == "$tid"$'\t'*"▪ Terminal  läuft              1 F sleep      ~/src/plain"*$'\t'Terminal$'\t' ]] || die "a terminal: $(a _auswahl 150)"
 [[ $(s_zeile werkzeug 45) == *"werkzeug         ▪ Terminal läuft"* ]] || die "a terminal, narrow: $(s_zeile werkzeug 45)"
 a _auswahl 150 | sed -n 2p | gq '1 Terminal ohne Claude' || die "counts: $(a _auswahl 150 | sed -n 2p)"
 a _auswahl 150 | cut -f1 | gq d-leer && die "one outside tmux stands in Alt+S"
@@ -1312,7 +1370,7 @@ tmux kill-session -t =Neue-Ecke; tmux kill-session -t =unten; schirm kill-sessio
 for b in 150 45; do
   m=s$b; schirm new-session -d -s "$m" -x "$b" -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl"
   warte "bild $m | gq 'Esc zu'"; klick "$m" Mein-Name 2; warte "bild $m | gq 'Zurück zur Liste'"
-  for x in Öffnen Umbenennen Schließen "Neue Sitzung starten" "Neues Terminal" Suchen Hilfe; do bild "$m" | gq -F "$x" || die "menu at $b without $x: $(bild "$m")"; done
+  for x in Öffnen Umbenennen "An HEAD geben" Schließen "Neue Sitzung starten" "Neues Terminal" Suchen Hilfe; do bild "$m" | gq -F "$x" || die "menu at $b without $x: $(bild "$m")"; done
   bild "$m" | gq -e 'Gespräch' -e schreiben && die "the menu of Alt+S has things of Alt+A"
   schirm send-keys -t "$m" Escape; warte "bild $m | gq 'Esc zu'"; sleep 0.3
   klick "$m" schließen; warte "bild $m | gq -E '^Sitzung |Trotzdem'"; schirm send-keys -t "$m" n; warte "bild $m | gq 'Esc zu'"; sleep 0.3
@@ -1322,6 +1380,15 @@ for b in 150 45; do
   sleep 0.3; schirm send-keys -t "$m" s; warte "bild $m | gq 'Claude ·'" || die "the same key again: $(bild "$m")"
   sleep 0.3; taste "$m" Escape "! schirm has-session -t =$m"
 done
+# u and its words below the list: below HEAD and out again, the cursor goes along
+a head >/dev/null
+for b in 100 45; do
+  schirm new-session -d -s u -x "$b" -y 34 "env -u TMUX -u TMUX_PANE SHELL=$BASH $BASH $tool wahl"
+  warte "bild u | gq 'Esc zu'"; klick u Mein-Name; warte "bild u | gq '▌Mein-Name'"; klick u "$( ((b < 85)) && echo an HEAD || echo HEAD geben)"
+  warte '[[ $(claim Mein-Name von) == HEAD ]]'; warte "bild u | gq '▌  Mein-Name'"; warte "bild u | gq 'u aus HEAD'"; sleep 0.3
+  taste u u '[[ $(claim Mein-Name von) == vino ]]'; warte "bild u | gq '▌Mein-Name'"; warte "bild u | gq 'u an HEAD'"; schirm kill-session -t =u
+done
+a zu HEAD <<<j >/dev/null
 # Alt and a letter: the other menu, and those of tafel; the cursor starts on the session of the window, else on the first that asks
 mkdir -p "$HOME/.local/bin"; printf '#!%s\necho "tafel: $*"; sleep 60\n' "$BASH" >"$HOME/.local/bin/tafel"; chmod +x "$HOME/.local/bin/tafel"
 for x in g:git e:einsatz r:rechner; do for y in "" --claude; do
@@ -1996,11 +2063,11 @@ sleep 0.5; aussen eins send-keys Escape; warte 'aussen eins capture-pane -p | gq
 aussen eins capture-pane -p | gq "plain " && die "the picker still shows it"
 [[ $(zeigt eins) == drei ]] || die "the picker jumped"
 aussen eins send-keys Escape
-# a phone, 45 columns: name, state and time of a long name fit
+# a phone, 45 columns: name, state, context and time of a long name fit
 aussen handy kill-server; tmux new-session -d -s "sehr-lang" "sleep 300"
 a my.proj "Noch ein sehr langer Auftrag für das Telefon" >/dev/null; a my.proj "Und ein zweiter ziemlich langer Auftrag" >/dev/null
 aussen handy new-session -d -x 45 -y 30 "env -u TMUX -u TMUX_PANE SHELL=$BASH ARBEIT_STATE=$ARBEIT_STATE bash -c '$BASH $tool wahl'"
-warte 'aussen handy capture-pane -p | gq -E "  [a-z-]+… (▲ wartet|● arbeitet) +jetzt"' || die "picker at 45 columns"
+warte 'aussen handy capture-pane -p | gq -E "  [a-z-]+… (▲ wartet|● arbeitet) +– +jetzt"' || die "picker at 45 columns"
 warte 'aussen handy capture-pane -p | gq -F "m Menü · / suchen · Esc zu"' || die "keys at 45 columns: $(aussen handy capture-pane -p)"
 # a Claude gets nothing by it: its stdin is no terminal
 id=$(tmux display -p -t "=drei:" '#{session_id}')

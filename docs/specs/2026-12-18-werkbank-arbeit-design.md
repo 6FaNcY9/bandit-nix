@@ -130,6 +130,7 @@ arbeit neu <name>               new project ~/src/<name> (git init), then start 
 arbeit zu <name>                close a session (asks; the owner may also close one that works)
 arbeit einreihen [sid] [name]   take in another Claude, or bring a closed conversation back (claude --resume)
 arbeit unter HEAD NAME|alle     HEAD gets the news of this session
+arbeit aus HEAD NAME|alle       HEAD gets them no more; it stands beside HEAD
 ```
 
 ### 5.1 Resolve the project
@@ -199,7 +200,7 @@ It cannot move a running session to another folder in a clean way (the registere
 - The script must run with the bash of the package (`runtimeShell`), which has no `compgen`; `test-arbeit` uses that one.
 - `arbeit lies <name> [lines]` (2026-12-25): last answers from the conversation file, for HEAD and the owner's own shell. The process tree says who asks, not the environment. It is a rule, not a barrier: all sessions run as one user. No-egress folders, and sessions that touched one, are refused. `lies`, `sag`, `zu` go to `~/.local/state/arbeit/protokoll`, also the owner's own closes and every close by the timer. Every state change goes to `~/.local/state/arbeit/verlauf.tsv` (time, name, sid, from, to, source; names and states only, written by `arbeit-zustand.sh` and `arbeit`); `arbeit-messen` turns it into the report.
 - `arbeit wache [alle]`: waits until a session that HEAD started asks, waits, is done or closed, prints it and ends. HEAD runs it as a background command (the Monitor tool ends after 30 minutes), its end wakes HEAD. `~/.local/state/arbeit/wache` keeps what was told, so nothing between two runs is lost. Since 2026-12-27 it does not wake for a session that was closed while it waited, only summed up its conversation, or ended its turn with a message to HEAD; `wartet` is held for a minute so that several come as one, `fragt` and `fertig` come at once. HEAD itself starts with `--autocompact 200k` (its conversation is summed up at about 167k tokens) and from 120k after an hour of quiet; the hook `head-uebergabe.sh` in claude-standard keeps the note `notizen/head-uebergabe`.
-- `arbeit unter HEAD NAME|alle` sets `von` to HEAD: `wache` tells HEAD about the session, and it stands directly below HEAD also when another session started it. It gives no authority (`arbeit vollmacht` stays the owner's word).
+- `arbeit unter HEAD NAME|alle` sets `von` to HEAD: `wache` tells HEAD about the session, and it stands directly below HEAD also when another session started it. It gives no authority (`arbeit vollmacht` stays the owner's word). `arbeit aus HEAD NAME|alle` (2026-12-29) sets `von` to vino: HEAD hears nothing more of it, what it started goes along, nothing closes and an authority that runs stays.
 - "Trust this folder?": no hook runs before the answer, so the list looks at the screen of a session without a `sid` and shows `fragt`. Nothing is ever typed there; the owner answers.
 
 ### Names (2026-12-25)
@@ -213,8 +214,8 @@ It cannot move a running session to another folder in a clean way (the registere
 
 ## 7. tmux interface
 
-- Two menus in `display-popup` (2026-12-27), 90 % x 80 %, the whole window under 70 columns. HEAD first, everything else indented below it, whoever started it; what a session started stands below that one. The sessions of a project stand together where the first of them would, in the order `fragt`, `wartet`, `arbeitet`, `fertig`, `zu`: its own session on top, the others indented below it with only their topic. The list is read again every 2 s.
-  - `Alt+s`, `arbeit wahl`: every tmux session, also those without Claude (`▪ Terminal`, always last). State, time, windows, program, folder, and on the right when it closes by itself or why it stays. Enter go there, `n` new with Claude, `t` new terminal, `r` rename, `x` close (one question). `l s a e` say that they are in `Alt+a` now, the same key again goes there.
+- Two menus in `display-popup` (2026-12-27), 90 % x 80 %, the whole window under 70 columns. HEAD first, indented below it only what it started or was given, also through another session that may have closed since; every other session stands beside HEAD (2026-12-29). The sessions of a project stand together where the first of them would, in the order `fragt`, `wartet`, `arbeitet`, `fertig`, `zu`: its own session on top, the others indented below it with only their topic. The list is read again every 2 s.
+  - `Alt+s`, `arbeit wahl`: every tmux session, also those without Claude (`▪ Terminal`, always last). State, time, context in percent (`–` without a number), windows, program, folder, and on the right when it closes by itself or why it stays. Enter go there, `n` new with Claude, `t` new terminal, `r` rename, `u` out of HEAD or below it, `x` close (one question). `l s a e` say that they are in `Alt+a` now, the same key again goes there.
   - `Alt+a`, `arbeit wahl --claude`: every Claude, also one that `arbeit` did not start. Question, step, result, context as a bar (yellow from 60 %, red from 80 %), model, changed files. `l` read, `s` write, `a` stop, `d` changes, `e` take in, `h` help. Opens and closes nothing.
   - Both: `m` or the right button shows the keys of the row in words, `/` searches. The first line names all menus; Alt and the letter goes there. Git, Einsatz and Rechner belong to `~/.local/bin/tafel` and are only shown when it is installed.
   - Claims that cannot be read: `Alt+s` still lists every tmux session and says `Claude-Daten fehlen`.
