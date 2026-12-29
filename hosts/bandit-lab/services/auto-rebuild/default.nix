@@ -138,7 +138,8 @@
           [[ -f "$q" ]] || continue
           printf '#### %s\n' "$q"
           cat "$q" || return 1
-        done < <(grep -oE "$store_dir/[0-9a-z]{32}-[^/[:space:]:;\"']+" <<<"$body" | sort -u)
+          # In the order of the script: sorted by hash, any rebuilt package could swap two files and count as a change.
+        done < <(grep -oE "$store_dir/[0-9a-z]{32}-[^/[:space:]:;\"']+" <<<"$body" | ${pkgs.gawk}/bin/awk '!seen[$0]++')
       done <<<"$paths"
     }
     # Says why a system cannot be read; always fails.

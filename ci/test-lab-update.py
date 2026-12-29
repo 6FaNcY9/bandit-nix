@@ -95,12 +95,15 @@ def vault_files(root, system, change=""):
         name = {"packages": "i", "scriptcontent": "j", "noscript": "k", "nested": "r"}.get(change, "l") * 32 + "-unit-script-backup-start"
         (units / "backup.service").write_text(
             f"[Unit]\nAfter=vaultwarden.service\n[Service]\nExecStart={root}/store/{name}/bin/backup-start\n")
-        # The script only calls a second file, as restic's backupPrepareCommand does.
+        # The script only calls other files, as restic's backupPrepareCommand does. A package update turns the order of
+        # their hashes around.
         nested = root / "store" / ({"packages": "n", "nested": "o"}.get(change, "p") * 32 + "-prepare")
         executable(nested, "copy the vault" + (" without its database\n" if change == "nested" else "\n"))
+        paths = root / "store" / ("f" * 32 + "-paths" if change == "packages" else "s" * 32 + "-paths")
+        executable(paths, "/srv\n")
         if change != "noscript":
             executable(root / "store" / name / "bin/backup-start",
-                       f"{nested}\n{root}/store/{letter * 32}-restic-{version}/bin/restic backup"
+                       f"{nested}\n{paths}\n{root}/store/{letter * 32}-restic-{version}/bin/restic backup"
                        + (" --option\n" if change == "scriptcontent" else "\n"))
     if change in ("script", "nestedscript"):  # only the script names the vault, or only a file it calls
         name = "m" * 32 + "-unit-script-cleanup-start"
