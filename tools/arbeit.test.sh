@@ -220,11 +220,12 @@ bad=$'\'; touch PWNED; $(id) "\nzweite Zeile'
 ! grep -q PWNED "$LOG" || die "auftrag in tmux argv"
 grep -qx _lauf "$LOG" && grep -qx -- "$tool" "$LOG"
 ARBEIT_VON=vino CLAUDECODE=1 ANTHROPIC_BASE_URL=x ANTHROPIC_API_KEY=k CLAUDE_CONFIG_DIR=c a _lauf alpha
-[[ $(<"$LOG.claude-argc") == 7 ]] || die "argc $(<"$LOG.claude-argc")"
+[[ $(<"$LOG.claude-argc") == 9 ]] || die "argc $(<"$LOG.claude-argc")"
 mapfile -d '' args <"$LOG.claude-args"
 [[ ${args[-1]} == "$bad"$'\n\nWenn du fertig bist: `arbeit fertig "<ein Satz Ergebnis>"`.' ]] || die "last arg: ${args[-1]}"
 # no skip-permissions, auto mode, name; env scrubbed; ARBEIT_NAME set
-[[ " ${args[*]:0:6} " == *" --name alpha --permission-mode auto --model opus "* ]]
+[[ " ${args[*]:0:8} " == *" --name alpha --permission-mode auto --model opus --autocompact 250k "* ]]
+grep -qx CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=120000 "$LOG.claude-env"
 ARBEIT_CLAUDE_ARGS="--dangerously-skip-permissions --effort high" a _lauf alpha 2>/dev/null
 grep -q -- --dangerously-skip-permissions "$LOG.claude-args" && die "skip-permissions passed"
 grep -q -- --effort "$LOG.claude-args"
@@ -1080,7 +1081,7 @@ out=$(a einreihen d-eins <<<j) || die "outside: $out"
 ! kill -0 "$alt" 2>/dev/null || die "the old one lives"
 lebt_noch d-zwei || die "the wrong one ended"
 p=$(claim beta-repo/suche-bauen pane); warte 'lebt_noch d-eins'; passt "$p" beta-repo/suche-bauen
-[[ $(claim beta-repo/suche-bauen sid) == d-eins && $(<"$LOG.claude") == "$S/beta-repo: --resume d-eins --name beta-repo/suche-bauen --permission-mode auto" ]] || die "resumed: $(<"$LOG.claude")"
+[[ $(claim beta-repo/suche-bauen sid) == d-eins && $(<"$LOG.claude") == "$S/beta-repo: --resume d-eins --name beta-repo/suche-bauen --permission-mode auto --autocompact 250k" ]] || die "resumed: $(<"$LOG.claude")"
 # what cannot come back is not ended: no conversation file, the folder is gone
 ausserhalb d-leer "$S/plain"; nein 1 "noch kein Gespräch" a einreihen d-leer; lebt_noch d-leer || die "ended without a file"
 mkdir "$S/weg"; gespraech d-weg "$S/weg" "x"; ausserhalb d-weg "$S/weg"; rmdir "$S/weg"
@@ -1669,6 +1670,32 @@ h 'sag beta-repo "Noch etwas"'; [[ $out == "Getippt in beta-repo." ]] || die "sa
 vino "bash $tool vollmacht weg"; [[ $(a vollmacht) == "Keine Sitzung"* ]] || die "weg: $(a vollmacht)"
 h 'sag beta-repo "Noch etwas"'; [[ $out == *"nichts getippt"* ]] || die "sag after fertig without authority: $out"
 nein 'zu beta-repo --ja'
+# frisch: /clear first, the task only into the new conversation. The fake Claude takes a new sid at /clear, as the hook writes it
+cat >"$t/bin/klar" <<'FAKE'
+#!/usr/bin/env bash
+# klar CLAIM [stumm|halb]: a waiting Claude with a dim suggestion that logs each line it gets; at /clear it starts a new
+# conversation, "stumm" does not; "halb": the owner has typed something
+ps=$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$$/stat"); c=$ARBEIT_STATE/sitzungen/$1.json; d=$FEED/${TMUX_PANE#%}
+mkdir -p "$d"; rm -f "$d"/*
+melde() { jq -n --argjson pid $$ --arg ps "$ps" --arg cwd "$PWD" --arg sid "$1" '{pid: $pid, procStart: $ps, sessionId: $sid, cwd: $cwd, kind: "interactive", entrypoint: "cli", status: "idle"}' >"$ARBEIT_SESSIONS/$$.json"; }
+v=$'\e[2mein Vorschlag\e[0m'; [[ ${2:-} != halb ]] || v="halb getippt"
+melde alt-sid; printf '❯\302\240%s\n' "$v"; touch "$d/da" "$d/bild"
+while IFS= read -r z; do
+  printf '%s\n' "$z" >>"$d/zeilen"
+  [[ $z != /clear || ${2:-} == stumm ]] || { melde neu-sid; jq '.sid = "neu-sid"' "$c" >"$c.x" && mv "$c.x" "$c"; }
+done
+FAKE
+chmod +x "$t/bin/klar"
+klar() { neustart "$w" -- klar farbe "${1:-}"; warte "[[ -f $FEED/${w#%}/bild ]]"; setz farbe sid alt-sid zustand "${2:-wartet}"; }
+klar; nein 'frisch farbe "Neues Thema"'; [[ ! -e $FEED/${w#%}/zeilen ]] || die "frisch without authority typed"
+vino "bash $tool vollmacht farbe 1h" j
+klar "" fertig; h 'frisch farbe "Neues Thema"'; warte "[[ \$(wc -l <$FEED/${w#%}/zeilen) == 2 ]]"
+[[ $rc == 0 && $out == *"claude --resume alt-sid"* && $(head -n1 "$FEED/${w#%}/zeilen") == /clear ]] || die "frisch: $out"
+[[ $(tail -n1 "$FEED/${w#%}/zeilen") == "[HEAD] Neues Thema Wenn du fertig bist: "* && $(claim farbe auftrag) == "Neues Thema" ]] || die "frisch, the task: $(cat "$FEED/${w#%}/zeilen")"
+klar halb; nein 'frisch farbe "Neues Thema"'; [[ $out == *"schon Text"* && ! -e $FEED/${w#%}/zeilen ]] || die "typed behind the owner's text: $out"
+klar stumm; nein 'frisch farbe "Neues Thema"'; [[ $(cat "$FEED/${w#%}/zeilen") == /clear ]] || die "the task went into the old conversation"
+zeige "$w" farbe arbeit; nein 'frisch farbe x'; unberuehrt "$w"
+vino "bash $tool vollmacht weg farbe"
 vino "bash $tool vollmacht beta-repo 5m" j; h 'zu beta-repo --ja'; [[ $rc == 0 && ! -e $t/state/sitzungen/beta-repo.json ]] || die "zu --ja: $out"
 gq -P '^\d+\tbeta-repo\tsid-beta\t(fertig|wartet)\tweg\tzu-head$' <"$t/state/verlauf.tsv" || die "HEAD's close is not in the log: $(cat "$t/state/verlauf.tsv")"
 [[ $(a protokoll 3) == *"zu beta-repo"* && $(a protokoll) == *$'\tvino\tvollmacht beta-repo 5m'* ]] || die "protokoll: $(a protokoll)"

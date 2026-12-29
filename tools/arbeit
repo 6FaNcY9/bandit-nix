@@ -4,7 +4,7 @@
 #   arbeit <projekt> ["auftrag"]   jump to the project's session or start one (busy folder + auftrag: new worktree)
 #   arbeit wache [alle]            waits for the next session that asks, waits or is done with something new (HEAD, in the background)
 #   arbeit vollmacht [NAME|alle TIME | weg [NAME]]   only the owner: HEAD may act there for that long
-#   arbeit antwort NAME ANSWER… | plan NAME ja|CHANGE | stopp NAME | zu NAME --ja   HEAD with that authority
+#   arbeit antwort NAME ANSWER… | plan NAME ja|CHANGE | stopp NAME | frisch NAME AUFTRAG | zu NAME --ja   HEAD with that authority
 #   arbeit unter HEAD NAME|alle    HEAD gets the news of this session (wache) and the lists show it below HEAD; no authority comes with it
 #   arbeit _haken                  (from the hook arbeit-zustand.sh, hook JSON on stdin) keeps the session's name right
 #   arbeit zeilen --json           every session as one JSON array, for the bar and the menu (steps come from lage)
@@ -28,7 +28,7 @@ arbeit – startet eine Claude-Sitzung pro Projekt, jede mit Namen in tmux.
   arbeit PROJEKT "Auftrag"   startet eine Sitzung mit Auftrag (Ordner belegt: neuer Worktree)
   arbeit liste               alle Sitzungen mit Zustand
   arbeit head                HEAD öffnen (du redest, HEAD verteilt); unter HEAD NAME|alle: ihm unterstellen
-  arbeit sag NAME "Text"     Nachricht an eine Sitzung
+  arbeit sag NAME "Text"     Nachricht an eine Sitzung; neues Thema: frisch NAME "Auftrag" (leert sie vorher)
   arbeit lies NAME [ZEILEN]  letzte Antworten einer Sitzung (nur HEAD und du)
   arbeit zu NAME             Sitzung schließen (fragt vorher)
   arbeit einreihen           ein anderes Claude oder ein altes Gespräch in die Liste holen
@@ -430,11 +430,13 @@ lauf() {
     }
     args+=("$a")
   done
-  if [[ $art == head ]]; then
-    # HEAD lives all day and every message sends its whole conversation again: Claude sums it up at about 167k tokens (its own
-    # default: 367k), and from 120k when nothing happened for an hour. For this start only; a later flag in args wins
+  # Every message sends the whole conversation again, so Claude sums it up earlier than its own default (at about 367k tokens),
+  # and from 120k when nothing happened for an hour. For this start only; a later flag in args wins.
+  # A work session: at about 217k. Replayed with the sessions of 2026-12-24 to 29, less costs more as soon as Claude has to read
+  # things again after it (~/Ablage/claude-standard/2026-12-29-token-sparen.md)
+  export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=${CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS:-120000}
+  if [[ $art == head ]]; then # lives all day: at about 167k
     set -- --agent head --name "$name" --permission-mode auto --autocompact 200k "${args[@]}"
-    export CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=${CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS:-120000}
     # Only HEAD works in ~, so the newest conversation there is HEAD's: go on with it. None yet: start fresh.
     # no compgen in this script: the bash of the package is built without it
     for a in "$HOME/.claude/projects/${HOME//[^A-Za-z0-9]/-}"/*.jsonl; do
@@ -442,9 +444,9 @@ lauf() {
       break
     done
   elif sid=$(feld "$f" sid) && [[ -n $sid ]]; then # einreihen: the conversation keeps its id, and the model is the owner's setting
-    set -- --resume "$sid" --name "$name" --permission-mode auto "${args[@]}"
+    set -- --resume "$sid" --name "$name" --permission-mode auto --autocompact 250k "${args[@]}"
   else
-    set -- --name "$name" --permission-mode auto --model opus "${args[@]}"
+    set -- --name "$name" --permission-mode auto --model opus --autocompact 250k "${args[@]}"
   fi
   [[ -f $f.auftrag ]] && set -- "$@" "$(<"$f.auftrag")"
   export ARBEIT_NAME=$name ARBEIT_VON=${ARBEIT_VON:-vino}
@@ -1257,9 +1259,9 @@ plan() { # plan NAME ja|CHANGE: release a finished plan (Claude still asks befor
   weg_vom_dialog "$f" "$seit" || abbruch "$was" "getippt, aber die Sitzung wartet noch. Bitte nachsehen: arbeit lies $name"
   if [[ $2 =~ ^[jJ]a$ ]]; then echo "Plan freigegeben: $name (Claude fragt weiter vor Änderungen)"; else echo "Plan zurückgegeben: $name"; fi
 }
-eingabe() { # PANE → what stands in its input line
+eingabe() { # PANE → what stands in its input line. Dim text there is only Claude's suggestion for the next prompt
   local z
-  z=$(tmux -u capture-pane -p -t "$1" 2>/dev/null | grep '^❯' | tail -n1) || z=""
+  z=$(tmux -u capture-pane -e -p -t "$1" 2>/dev/null | sed -E 's/\x1b\[(0;)?2m[^\x1b]*//g; s/\x1b\[[0-9;:]*m//g' | grep '^❯' | tail -n1) || z=""
   z=${z#❯} z=${z//$'\xc2\xa0'/ } # Claude puts a no-break space behind the sign
   [[ $z != *[![:space:]]* ]] || printf '%s' "$z"
 }
@@ -1293,6 +1295,41 @@ stopp() { # stopp NAME: Esc while Claude works. Never into a dialog: there it wo
     aendern "$f" --argjson t "$(now)" '.zustand = "wartet" | .zustand_seit = $t | del(.dialog)' # no hook runs after Esc
   ) 9>"$state/lock"
   echo "Angehalten: $name"
+}
+# shellcheck disable=SC2016 # jq program
+frisch() { # frisch NAME AUFTRAG: a new topic in a session that waits or is done: /clear, then the task. claude --resume still has the old conversation
+  local name=$1 f was pane alt neu text i
+  was="frisch $name"
+  text=$(eine_zeile "$2")
+  [[ $text == *[![:space:]]* ]] || die "leerer Auftrag"
+  f=$(eingriff "$name" "$was")
+  pane=$(feld "$f" pane) alt=$(feld "$f" sid)
+  # `arbeit fertig` comes from inside its last turn: that one may end first
+  for ((i = 0; i < 50; i++)); do
+    [[ $(feld "$f" zustand) == fertig && $(claude_status "$pane") == busy ]] || break
+    sleep 0.2
+  done
+  # shell: a command of it still runs in the background
+  [[ $(stand "$f") =~ ^(wartet|fertig)$ && $(claude_status "$pane") == idle ]] || abbruch "$was" "$name ist noch beschäftigt, nichts getippt"
+  [[ -z $(eingabe "$pane") ]] || abbruch "$was" "in $name steht schon Text in der Eingabe, nichts getippt"
+  protokoll "$was" immer
+  tmux send-keys -t "$pane" -l "/clear"
+  tmux send-keys -t "$pane" Enter
+  # the hook writes the new conversation into the claim, which may get another name with it: ask by pane
+  for ((i = 0; i < 50; i++)); do
+    f=$(eintrag_von_pane "$pane") && neu=$(feld "$f" sid 2>/dev/null) || neu=""
+    [[ -z $neu || $neu == "$alt" || $(claude_status "$pane") != idle ]] || break
+    sleep 0.2
+  done
+  ((i < 50)) || abbruch "$was" "/clear ist getippt, aber es kam kein neues Gespräch. Der Auftrag ist nicht getippt. Bitte nachsehen: arbeit lies $name"
+  (
+    flock -w 5 9 || exit 0
+    f=$(eintrag_von_pane "$pane") # the hook may have renamed it since
+    aendern "$f" --arg a "${text:0:200}" '.auftrag = $a | .ergebnis = ""'
+  ) 9>"$state/lock" || true # only for the lists, the task goes in anyway
+  tmux send-keys -t "$pane" -l "[$(von)] $text Wenn du fertig bist: \`arbeit fertig \"<ein Satz Ergebnis>\"\`."
+  tmux send-keys -t "$pane" Enter
+  echo "Neues Gespräch in $name, Auftrag getippt. Das alte: claude --resume $alt"
 }
 vollmacht() { # vollmacht [NAME|alle TIME | weg [NAME]]
   local f="" z="" s ans wen c r da="" neu
@@ -2856,6 +2893,10 @@ plan)
 stopp)
   [[ $# == 2 ]] || die "Aufruf: arbeit stopp NAME"
   stopp "$2"
+  ;;
+frisch)
+  [[ $# == 3 ]] || die 'Aufruf: arbeit frisch NAME "neuer Auftrag"'
+  frisch "$2" "$3"
   ;;
 protokoll)
   [[ $# == 1 || ($# == 2 && $2 =~ ^[1-9][0-9]{0,4}$) ]] || die "Aufruf: arbeit protokoll [ZEILEN]"
