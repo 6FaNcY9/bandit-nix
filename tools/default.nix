@@ -98,4 +98,9 @@ in {
   };
   # Shared memory bridge (Basic Memory on bandit-lab): plain HTTPS MCP, so agents without an MCP client can read and write the notes.
   bm = pkgs.writers.writePython3Bin "bm" {flakeIgnore = ["E501"];} (builtins.readFile ./bm.py);
+  # Mails in the running Thunderbird: the command and the host that Thunderbird starts for its extension.
+  # Both files are copies from ~/src/thunderbird-bruecke (extension, tests and design are there); change them there.
+  # E265: their own shebang, which ends up in line 2.
+  post = pkgs.writers.writePython3Bin "post" {flakeIgnore = ["E203" "E265" "E501" "W503"];} (builtins.readFile ./post/post);
+  post-host = pkgs.writers.writePython3Bin "post-host" {flakeIgnore = ["E203" "E265" "E501" "W503"];} (builtins.readFile ./post/host.py);
 }

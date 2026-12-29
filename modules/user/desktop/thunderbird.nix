@@ -1,8 +1,10 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }: let
+  inherit (import ../../../tools {inherit pkgs;}) post post-host;
   colors = config.lib.stylix.colors.withHashtag;
   themedChrome =
     lib.replaceStrings
@@ -92,6 +94,18 @@ in {
         "mail.spam.manualMark.biffAtStartup" = false;
       };
       userChrome = themedChrome;
+    };
+  };
+
+  # `post` (tools/post): sessions work with the running Thunderbird through its extension, which vino installs by hand.
+  home.file = {
+    ".local/bin/post".source = "${post}/bin/post";
+    ".mozilla/native-messaging-hosts/thunderbird_bruecke.json".text = builtins.toJSON {
+      name = "thunderbird_bruecke";
+      description = "Relay between the post command and Thunderbird";
+      path = "${post-host}/bin/post-host";
+      type = "stdio";
+      allowed_extensions = ["thunderbird-bruecke@bandit"];
     };
   };
 

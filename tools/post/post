@@ -1,0 +1,442 @@
+#!/usr/bin/env python3
+"""post: work with the mails in the running Thunderbird. Never sends, never deletes."""
+
+import argparse
+import base64
+import json
+import mimetypes
+import os
+import re
+import secrets
+import socket
+import sys
+from contextlib import suppress
+from datetime import datetime
+from email import policy
+from email.parser import BytesParser
+from html.parser import HTMLParser
+from itertools import takewhile
+
+CHUNK = 512 * 1024  # Thunderbird takes at most 1 MB per message from the host
+TIMEOUT = 600  # seconds; a text search through a big mailbox takes a while
+CHANGING = ("verschiebe", "kopiere", "ordner-neu")
+NAME_MAX = 255  # bytes in a file name
+URL_RE = re.compile(r"https?://[^\s<>\"'()\[\]]+")
+
+# command: (usage, what it does, example)
+HELP = {
+    "status": ("post status", "Ist Thunderbird erreichbar?", "post status"),
+    "konten": ("post konten", "Zeigt deine Konten und Absender-Adressen.", "post konten"),
+    "ordner": ("post ordner [KONTO]", "Zeigt die Ordner, einer pro Zeile.", "post ordner gmail"),
+    "suche": (
+        "post suche [--konto K] [--ordner K:/P] [--von S] [--an S] [--betreff S] [--text S] [--tage N] [--max 20]",
+        "Sucht Mails, die neueste zuerst. Groß und klein ist egal.",
+        "post suche --konto gmail --von bahn --tage 30",
+    ),
+    "lies": (
+        "post lies ID [--aus K:/P] [--links] [--max-zeichen 4000]",
+        "Zeigt eine Mail, oder nur ihre Links.",
+        "post lies 1a2b3c4d-17",
+    ),
+    "anhang": (
+        "post anhang ID [--aus K:/P] --nach DIR [--nur NAME]",
+        "Speichert die Anhänge in einen Ordner auf der Platte. Der Ordner muss da sein.",
+        "post anhang 1a2b3c4d-17 --nach ~/Downloads",
+    ),
+    "ordner-neu": (
+        "post ordner-neu K:/P",
+        "Legt einen Mail-Ordner an. Der Ordner darüber muss da sein.",
+        'post ordner-neu "gmail:/Rechnungen"',
+    ),
+    "verschiebe": (
+        "post verschiebe ID... [--aus K:/P] --nach K:/P",
+        "Verschiebt Mails in einen Ordner.",
+        'post verschiebe 1a2b3c4d-17 1a2b3c4d-18 --nach "gmail:/Rechnungen"',
+    ),
+    "kopiere": (
+        "post kopiere ID... [--aus K:/P] --nach K:/P",
+        "Kopiert Mails in einen Ordner.",
+        'post kopiere 1a2b3c4d-17 --nach "gmail:/Rechnungen"',
+    ),
+    "entwurf": (
+        "post entwurf --an A [--von A] [--cc A] [--bcc A] [--betreff S] [--text-datei F] [--anhang F]...",
+        "Öffnet ein Schreibfenster. Senden musst du selbst.",
+        'post entwurf --an oma@example.org --betreff "Hallo" --text-datei brief.txt --anhang foto.jpg',
+    ),
+}
+
+
+class PostError(Exception):
+    """Its text is one German sentence for the user."""
+
+
+# ── Bridge ──────────────────────────────────────────────────────────────────
+class Bridge:
+    def __init__(self):
+        path = os.environ.get("TB_BRUECKE_SOCKET") or os.path.join(
+            os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "thunderbird-bruecke.sock"
+        )
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(TIMEOUT)
+        try:
+            self.sock.connect(path)
+        except OSError:
+            raise PostError("Thunderbird läuft nicht oder die Brücke ist nicht eingerichtet.") from None
+        self.lines = self.sock.makefile("rb")
+
+    def call(self, cmd, **args):
+        try:
+            self.sock.sendall(json.dumps({"id": 1, "cmd": cmd, "args": args}).encode() + b"\n")
+            line = self.lines.readline()
+        except TimeoutError:
+            raise PostError(self.lost(cmd, "Thunderbird hat zu lange nicht geantwortet.")) from None
+        except OSError:
+            line = b""
+        if not line.endswith(b"\n"):
+            raise PostError(self.lost(cmd, "Die Verbindung zu Thunderbird ist abgebrochen."))
+        answer = json.loads(line)
+        if not answer["ok"]:
+            raise PostError(answer["error"])
+        return answer["result"]
+
+    @staticmethod
+    def lost(cmd, what):
+        return f"Ausgang unbekannt, erst prüfen: {what}" if cmd in CHANGING else what
+
+
+# ── Messages (body_text, links and the HTML parser come from tbmail.py) ─────
+def clean(value):
+    """One printable line; header values come from strangers."""
+    return " ".join("".join(c if c.isprintable() else " " for c in str(value or "")).split())
+
+
+def printable(text):
+    """Text for the terminal, without control characters that a mail could smuggle in."""
+    return "".join(c if c.isprintable() or c in "\n\t" else " " for c in text.replace("\r\n", "\n"))
+
+
+BLOCKS = set(
+    "address article blockquote br dd div dt figure footer h1 h2 h3 h4 h5 h6 header hr li ol p pre section table tr ul".split()
+)
+
+
+class _Html(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.text, self.hrefs, self._skip, self._pre = [], [], 0, 0
+
+    def _separate(self, tag):
+        if tag in BLOCKS:
+            self.text.append("\n")
+        elif tag in ("td", "th"):
+            self.text.append(" ")
+
+    def handle_starttag(self, tag, attrs):
+        self._separate(tag)
+        self._pre += tag == "pre"
+        self._skip += tag in ("script", "style")
+        self.hrefs += [v for k, v in attrs if k == "href" and v and URL_RE.match(v)]
+
+    def handle_endtag(self, tag):
+        self._separate(tag)
+        self._pre -= tag == "pre" and self._pre > 0
+        self._skip -= tag in ("script", "style") and self._skip > 0
+
+    def handle_data(self, data):
+        if not self._skip:
+            self.text.append(data if self._pre else re.sub(r"\s+", " ", data))
+
+
+def _parse_html(s):
+    p = _Html()
+    p.feed(s)
+    return p
+
+
+def part_text(part):
+    try:
+        return part.get_content()
+    except Exception:  # a charset that Python does not know
+        data = part.get_payload(decode=True) or b""
+        with suppress(UnicodeDecodeError):
+            return data.decode()
+        return data.decode("cp1252", "replace")
+
+
+def body_text(msg):
+    for kind in ("plain", "html"):
+        part = msg.get_body(preferencelist=(kind,))
+        s = part_text(part) if part else ""
+        if kind == "html":
+            s = re.sub(r"\n\s*\n+", "\n\n", re.sub(r" ?\n ?", "\n", "".join(_parse_html(s).text)))
+        if s.strip():
+            return s.strip()
+    return ""
+
+
+def links(msg):
+    urls = []
+    for part in msg.walk():
+        if part.get_content_type() not in ("text/plain", "text/html"):
+            continue
+        s = part_text(part)
+        if part.get_content_subtype() == "html":
+            h = _parse_html(s)
+            urls += h.hrefs
+            s = "".join(h.text)  # unescaped text, so &amp; does not leak into URLs
+        urls += URL_RE.findall(s)
+    # An href can hold anything, also line breaks that would look like another link.
+    urls = ["".join(takewhile(lambda c: c.isprintable() and c != " ", u)) for u in urls]
+    return list(dict.fromkeys(urls))
+
+
+def safe_name(name):
+    """The last path component of a name that came from a mail."""
+    name = clean(name.replace("\\", "/").split("/")[-1])
+    return "anhang" if name in ("", ".", "..") else name
+
+
+def leaves(part):
+    """All parts that are not multipart; an attached mail is one part."""
+    if part.get_content_maintype() != "multipart":
+        yield part
+    elif part.is_multipart():
+        for p in part.get_payload():
+            yield from leaves(p)
+
+
+def attachments(msg):
+    """[(safe name, bytes)], the same parts as in Thunderbird: everything but unnamed inline text."""
+    out = []
+    for part in leaves(msg):
+        name = part.get_filename()
+        if name is None and part.get_content_disposition() != "attachment" and part.get_content_maintype() == "text":
+            continue
+        if part.is_multipart():  # message/rfc822 and the like hold parsed mails
+            keep = policy.default.clone(refold_source="none")
+            data = b"\n".join(p.as_bytes(policy=keep) for p in part.get_payload())
+        else:
+            data = part.get_payload(decode=True)
+        if not name:
+            name = "anhang" + (mimetypes.guess_extension(part.get_content_type()) or "")
+        out.append((safe_name(name), data))
+    return out
+
+
+def save(directory, name, data):
+    """Write to a new file, never over an existing one; return its path."""
+    stem, ext = os.path.splitext(name)
+    if len(ext.encode()) > 20:  # not a real extension
+        stem, ext = name, ""
+    n = 1
+    while True:
+        tail = ext if n == 1 else f" ({n}){ext}"
+        short = stem.encode()[: NAME_MAX - len(tail.encode())].decode(errors="ignore")
+        path = os.path.join(directory, short + tail)
+        try:
+            with open(path, "xb") as f:
+                f.write(data)
+            return path
+        except FileExistsError:
+            n += 1
+
+
+def fetch(bridge, a):
+    return BytesParser(policy=policy.default).parsebytes(base64.b64decode(bridge.call("roh", id=a.id, aus=a.aus)))
+
+
+# ── Commands: each returns (raw result, text for the terminal) ──────────────
+def cmd_status(bridge, a):
+    r = bridge.call("status")
+    return r, f"Thunderbird {r['thunderbird']} ist erreichbar (Erweiterung {r['erweiterung']})."
+
+
+def cmd_konten(bridge, a):
+    r = bridge.call("konten")
+    return r, "\n".join(f"{k['name']}: {', '.join(k['adressen']) or '(keine Adresse)'}" for k in r)
+
+
+def cmd_ordner(bridge, a):
+    r = bridge.call("ordner", konto=a.konto)
+    return r, "\n".join(r)
+
+
+def cmd_suche(bridge, a):
+    r = bridge.call(
+        "suche", konto=a.konto, ordner=a.ordner, von=a.von, an=a.an,
+        betreff=a.betreff, text=a.text, tage=a.tage, max=a.max,
+    )
+    rows = []
+    for m in r["mails"]:
+        date = datetime.fromisoformat(m["datum"]).astimezone().strftime("%Y-%m-%d %H:%M")
+        rows.append("\t".join([m["id"], date, clean(m["von"]), clean(m["betreff"]), m["ordner"]]))
+    if r["unlesbar"]:
+        print(f"{r['unlesbar']} Mails konnte Thunderbird nicht durchsuchen.", file=sys.stderr)
+    if r["gekuerzt"]:
+        print(f"Nach {a.max} Treffern aufgehört, es kann mehr geben. Mehr zeigt --max.", file=sys.stderr)
+    return r, "\n".join(rows) or "Nichts gefunden. Ordner, die Thunderbird noch nie geladen hat, fehlen hier."
+
+
+def cmd_lies(bridge, a):
+    msg = fetch(bridge, a)
+    if a.links:
+        r = links(msg)
+        return r, "\n".join(r) or "Keine Links."
+    text = body_text(msg)
+    r = {
+        "von": clean(msg["From"]), "an": clean(msg["To"]), "datum": clean(msg["Date"]),
+        "betreff": clean(msg["Subject"]), "anhaenge": [n for n, _ in attachments(msg)],
+        "text": text[: a.max_zeichen],
+    }
+    out = f"Von: {r['von']}\nAn: {r['an']}\nDatum: {r['datum']}\nBetreff: {r['betreff']}\n"
+    if r["anhaenge"]:
+        out += f"Anhänge: {', '.join(r['anhaenge'])}\n"
+    out += "\n" + r["text"]
+    if len(text) > a.max_zeichen:
+        out += f"\n[gekürzt, der ganze Text hat {len(text)} Zeichen]"
+    return r, out
+
+
+def cmd_anhang(bridge, a):
+    if not os.path.isdir(a.nach):
+        raise PostError(f"Den Ordner {a.nach} gibt es nicht.")
+    found = attachments(fetch(bridge, a))
+    if not found:
+        raise PostError("Diese Mail hat keine Anhänge.")
+    wanted = [(n, d) for n, d in found if a.nur in (None, n)]
+    if not wanted:
+        raise PostError(f"Den Anhang „{a.nur}“ gibt es nicht, da sind: {', '.join(n for n, _ in found)}.")
+    r = [save(a.nach, n, d) for n, d in wanted]
+    return r, "\n".join(r)
+
+
+def cmd_ordner_neu(bridge, a):
+    r = bridge.call("ordner-neu", ordner=a.ordner)
+    return r, f"Angelegt: {r}"
+
+
+def cmd_verschiebe(bridge, a):
+    r = bridge.call("verschiebe", ids=a.ids, aus=a.aus, nach=a.nach)
+    return r, f"Verschoben nach {r['ordner']}: {r['anzahl']}"
+
+
+def cmd_kopiere(bridge, a):
+    r = bridge.call("kopiere", ids=a.ids, aus=a.aus, nach=a.nach)
+    return r, f"Kopiert nach {r['ordner']}: {r['anzahl']}"
+
+
+def cmd_entwurf(bridge, a):
+    text = ""
+    if a.text_datei:
+        with open(a.text_datei, encoding="utf-8") as f:
+            text = f.read()
+    files = []
+    for path in a.anhang:
+        with open(path, "rb") as f:
+            files.append((os.path.basename(path), f.read()))
+    refs = []
+    for name, data in files:
+        key = secrets.token_hex(8)
+        for i in range(0, len(data) or 1, CHUNK):
+            bridge.call("blob", blob=key, daten=base64.b64encode(data[i : i + CHUNK]).decode())
+        refs.append({"blob": key, "name": name, "typ": mimetypes.guess_type(name)[0] or "application/octet-stream"})
+    r = bridge.call(
+        "entwurf", an=a.an, von=a.von, cc=a.cc or "", bcc=a.bcc or "",
+        betreff=a.betreff or "", text=text, anhaenge=refs,
+    )
+    return r, "Das Schreibfenster ist offen. Lies die Mail durch und sende sie selbst."
+
+
+# ── Command line ────────────────────────────────────────────────────────────
+class Parser(argparse.ArgumentParser):
+    def __init__(self, **kw):
+        super().__init__(add_help=False, allow_abbrev=False, **kw)
+
+    def error(self, message):
+        cmd = self.prog.split()[-1]
+        raise PostError(f"Falscher Aufruf, richtig ist: {HELP[cmd][0] if cmd in HELP else 'post --hilfe'}")
+
+
+def filled(value):
+    """An empty value would silently drop the filter."""
+    if not value.strip():
+        raise ValueError
+    return value
+
+
+def positive(value):
+    if int(value) < 1:
+        raise ValueError
+    return int(value)
+
+
+def build_parser():
+    ap = Parser(prog="post")
+    ap.add_argument("--json", action="store_true")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = {}
+    for name in HELP:
+        p[name] = sub.add_parser(name)
+        p[name].add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    p["ordner"].add_argument("konto", nargs="?", type=filled)
+    for opt in ("--konto", "--ordner", "--von", "--an", "--betreff", "--text"):
+        p["suche"].add_argument(opt, type=filled)
+    p["suche"].add_argument("--tage", type=positive)
+    p["suche"].add_argument("--max", type=positive, default=20)
+    p["lies"].add_argument("id")
+    p["lies"].add_argument("--links", action="store_true")
+    p["lies"].add_argument("--max-zeichen", type=int, default=4000)
+    p["anhang"].add_argument("id")
+    p["anhang"].add_argument("--nach", required=True)
+    p["anhang"].add_argument("--nur")
+    p["ordner-neu"].add_argument("ordner")
+    for name in ("verschiebe", "kopiere"):
+        p[name].add_argument("ids", nargs="+")
+        p[name].add_argument("--nach", required=True)
+    for name in ("lies", "anhang", "verschiebe", "kopiere"):
+        p[name].add_argument("--aus", type=filled)
+    p["entwurf"].add_argument("--an", required=True)
+    for opt in ("--von", "--cc", "--bcc", "--betreff", "--text-datei"):
+        p["entwurf"].add_argument(opt)
+    p["entwurf"].add_argument("--anhang", action="append", default=[])
+    return ap
+
+
+def help_text(cmd=None):
+    if cmd in HELP:
+        usage, what, example = HELP[cmd]
+        return f"{what}\n\n  {usage}\n  Beispiel: {example}"
+    out = ["post – arbeitet mit den Mails im laufenden Thunderbird. Sendet nie, löscht nie."]
+    out += [f"  {name:<11} {what}" for name, (_, what, _) in HELP.items()]
+    out += [
+        "Alles zu einem Befehl: post BEFEHL --hilfe. --json zeigt das rohe Ergebnis.",
+        "Eine ID aus „post suche“ gilt bis zum Neustart von Thunderbird, die Message-ID '<abc@example.org>' immer.",
+        "Liegt eine Message-ID in mehreren Ordnern, sagt --aus KONTO:/Pfad, welche Mail gemeint ist.",
+        "Beispiel: post suche --konto gmail --von bahn --tage 30",
+    ]
+    return "\n".join(out)
+
+
+def main(argv):
+    if not argv or {"--hilfe", "--help", "-h"} & set(argv):
+        print(help_text(next((x for x in argv if x in HELP), None)))
+        return 0
+    try:
+        a = build_parser().parse_args(argv)
+        result, text = globals()["cmd_" + a.cmd.replace("-", "_")](Bridge(), a)
+    except PostError as e:
+        print(printable(str(e)), file=sys.stderr)
+        return 1
+    except UnicodeDecodeError:
+        print(f"Die Datei {a.text_datei} ist kein UTF-8-Text.", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"Mit der Datei {e.filename} geht es nicht: {e.strerror}.", file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2) if a.json else printable(text))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")  # half a surrogate pair in a mail, valid JSON this way
+    sys.exit(main(sys.argv[1:]))
