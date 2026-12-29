@@ -7,6 +7,10 @@
 in {
   services.searx = {
     enable = true;
+    # One more engine: SearXNG only loads engines from its own directory.
+    package = pkgs.searxng.overrideAttrs (old: {
+      postPatch = (old.postPatch or "") + "\ncp ${./you.py} searx/engines/you.py\n";
+    });
     # SearXNG refuses the default key; searx-seed writes a random one once (root 0600).
     environmentFile = "${seedDir}/env";
     settings = {
@@ -41,6 +45,14 @@ in {
         {
           name = "duckduckgo";
           disabled = true;
+        }
+        # 100 queries a day without a key: only for requests that name it (engines=you), see bandit-search.
+        {
+          name = "you";
+          engine = "you";
+          shortcut = "you";
+          disabled = true;
+          timeout = 8.0;
         }
       ];
     };
