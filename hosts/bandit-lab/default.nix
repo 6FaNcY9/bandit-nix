@@ -60,6 +60,7 @@ in {
       ./services/backup
       ./services/remote-desktop
       ./services/bugbounty
+      ./services/schlange
       # Sideloading is on hold (cable/hardware issues) — services/anisette stays
       # in the repo but is not imported, so the service is not installed.
       {options.bandit-lab.minecraft.enable = lib.mkEnableOption "the Minecraft stack (set by ./minecraft.nix)";}

@@ -559,6 +559,7 @@
         test-aiia-deploy-gate
         test-aiia-deploy-root
         test-memory-mirror
+        test-schlange
         test-memory-index
         test-memory-summarise
         test-memory-ui

@@ -101,6 +101,7 @@ in {
   test-aiia-deploy-root = scriptTest "aiia-deploy-root" (services + "/aiia-create") "bash deploy-root.test.sh" [];
   test-memory-mirror = scriptTest "memory-mirror" (services + "/memory") "bash mirror.test.sh" [];
   test-memory-summarise = scriptTest "memory-summarise" (services + "/memory") "bash summarise.test.sh && python3 vorschlaege.test.py" [pkgs.jq pkgs.python3];
+  test-schlange = scriptTest "schlange" (services + "/schlange") "bash schlange.test.sh" [];
   test-memory-index = scriptTest "memory-index" (services + "/memory") "bash index.test.sh" [];
   test-memory-ui = scriptTest "memory-ui" (services + "/memory/ui") "for f in *.test.js; do node --test \"$f\"; done" [pkgs.nodejs];
   test-bandit-hack = scriptTest "bandit-hack" ../modules/user/desktop/librewolf/bandit-hack "node --test werkzeuge.test.mjs" [pkgs.nodejs];
