@@ -4,7 +4,8 @@
 # Builds a clean detached worktree on <remote>/main, cherry-picks the SHAs
 # (re-signed with your GPG key), checks the signature, builds the committed
 # bandit-lab revision and the lab checks CI cannot run (SHIP_SKIP="lab-vm ..."
-# leaves some out), then PRINTS the push line and stops: a push to main
+# leaves some out), all on bandit-lab, because the laptop has too little memory
+# (2026-12-30), then PRINTS the push line and stops: a push to main
 # deploys to the lab within the hour. With --deploy (you ask for the deploy by
 # typing it) it pushes itself once all that passed, removes the worktree, sweeps
 # the branches that are now on main together with their clean worktrees
@@ -147,7 +148,10 @@ fi
 skipped=()
 if ((dry == 0)); then
   # ref: the worktree is detached, and without one Nix warns that it cannot read HEAD; rev decides what is built
-  nix build "git+file://$wt?rev=$rev&ref=main#nixosConfigurations.bandit-lab.config.system.build.toplevel" --no-link --no-update-lock-file
+  src=$(nix flake archive --json --to ssh-ng://bandit-lab "git+file://$wt?rev=$rev&ref=main" --no-update-lock-file | jq -r .path)
+  # am_lab "build --no-link" OUTPUT: that nix command for one output of the source, evaluated and built on the lab
+  am_lab() { ssh -n -o BatchMode=yes -o ConnectTimeout=15 bandit-lab "nix $1 'path:$src#$2' --no-update-lock-file"; }
+  am_lab "build --no-link" nixosConfigurations.bandit-lab.config.system.build.toplevel
   # The checks CI leaves out (test-nixos-config.yml, private input). One after the other: together they need too much memory.
   lab_checks=(backup-peer lab-backup lab-containers lab-guests lab-kernel lab-mcbots lab-minecraft lab-reliability
     lab-surface lab-update lab-vm local-privilege output-evaluation sops-isolation)
@@ -160,11 +164,11 @@ if ((dry == 0)); then
     if [[ $c == output-evaluation ]]; then
       # Evaluates four systems. In one process that took over 8 GB (2026-12-25), so here: one process each.
       for a in "${outputs[@]}"; do
-        nix eval --raw "git+file://$wt?rev=$rev&ref=main#nixosConfigurations.$a.drvPath" --no-update-lock-file >/dev/null
+        am_lab "eval --raw" "nixosConfigurations.$a.drvPath" >/dev/null
       done
       continue
     fi
-    nix build "git+file://$wt?rev=$rev&ref=main#checks.x86_64-linux.$c" --no-link --no-update-lock-file
+    am_lab "build --no-link" "checks.x86_64-linux.$c"
   done
 fi
 

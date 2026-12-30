@@ -160,11 +160,18 @@ cd "$t/work"
 if "$here/ship-claude" --dry-run --repo "$t/work" deadbeef 2>/dev/null; then echo "bad sha accepted" >&2; exit 1; fi
 [[ $(git -C "$t/work" worktree list | wc -l) -eq 1 ]]
 
-# the builds before a deploy: a fake nix writes down what it is asked and fails for the word in $t/red;
+# the builds before a deploy: all on the lab. A fake ssh writes down what it is asked and fails for the word in $t/red;
+# the fake nix here only copies the source and fails for anything else;
 # stand-ins for the steps after the push, so that no test ever reaches the real sudo or lab-apply
 cat >"$t/bin/nix" <<EOF
 #!/usr/bin/env bash
-echo "\$*" >>"$t/nix.log"
+[[ "\$*" == "flake archive --json --to ssh-ng://bandit-lab "* && ! -e $t/no-lab ]] || { echo "nix on the laptop: \$*" >&2; exit 1; }
+echo '{"inputs":{},"path":"/nix/store/x-source"}'
+EOF
+cat >"$t/bin/ssh" <<EOF
+#!/usr/bin/env bash
+[[ "\$*" == *" bandit-lab nix "*" 'path:/nix/store/x-source#"* ]] || { echo "unexpected ssh: \$*" >&2; exit 1; }
+cmd=\${!#}; echo "\${cmd#nix }" >>"$t/nix.log"
 [[ ! -s $t/red || "\$*" != *"\$(cat "$t/red")"* ]]
 EOF
 for x in sudo lab-apply notify-send makoctl pw-play; do printf '#!/bin/sh\nexit 0\n' >"$t/bin/$x"; done
@@ -178,11 +185,15 @@ for red in bandit-lab.config.system.build.toplevel checks.x86_64-linux.lab-vm ch
   [[ $(git -C "$t/origin.git" rev-parse main) == "$before" && $(git worktree list | wc -l) -eq 1 ]]
 done
 : >"$t/red"
+# the lab cannot be reached: nothing is pushed
+touch "$t/no-lab"
+if "$here/ship-claude" --deploy --repo "$t/work" "$sha3" >/dev/null 2>&1; then fail "pushed without the lab"; fi
+[[ $(git -C "$t/origin.git" rev-parse main) == "$before" && $(git worktree list | wc -l) -eq 1 ]]; rm "$t/no-lab"
 # a skipped check is not run and is named again at the end; the others run
 : >"$t/nix.log"; out=$(SHIP_SKIP="lab-vm" "$here/ship-claude" --repo "$t/work" "$sha3" 2>/dev/null)
 grep -A1 "^ready: " <<<"$out" | grep -qx "NOT CHECKED (SHIP_SKIP): lab-vm"
 if grep -q "lab-vm" "$t/nix.log"; then fail "skipped check ran"; fi
-grep -q "checks.x86_64-linux.lab-update " "$t/nix.log"
+grep -q "checks.x86_64-linux.lab-update' " "$t/nix.log"
 git worktree remove --force "$(sed -n 's/^ready: .* in //p' <<<"$out")"
 # all green: 1 build and 13 checks, 4 evaluations, then the push; nothing about skipping
 : >"$t/nix.log"; out=$("$here/ship-claude" --deploy --repo "$t/work" "$sha3" 2>/dev/null)
