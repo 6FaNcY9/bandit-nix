@@ -4,9 +4,11 @@
 # farbe: base16 slot name -> "#rrggbb"; focus: the slot of the accent (lib/repository.nix lookRoles).
 # befehle: name -> argv; hin, zu, lichtSetzen, vpnAn and vpnAus get one more argument (session name, "55%", UUID).
 #   data (one JSON line on stdout): sitzungen, netz, arbeit, warnungen, schritt, container, protokoll; vpnListe prints nmcli lines (logik.js vpnLesen)
+#   runs while the menu of the ports is open, one JSON line per look: ports
 #   run on, one line per change: netzWaechter vpnWaechter; freigabeWaechter only runs, nobody reads it
 #   actions: hin zu head zielKopieren vpnKopieren streamAus fehlerZeigen ruheAn ruheAus fensterSuche tonMehr lichtSetzen
 #     los schrittZeigen anordnungVor anordnungZurueck gitZeigen (gets the folder) portsZeigen
+#     portKopieren (gets the address) portOeffnen (gets the URL)
 #     lanKopieren tailscaleKopieren bluetoothMehr wlanMehr kalenderMehr vpnAn vpnAus sperren schlafen neustart aus abmelden
 # meldungen: the shell is the notification service; false: mako is.
 # pfade: a leading ~ and $VAR are expanded by Konfig.qml.

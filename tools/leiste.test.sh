@@ -242,9 +242,10 @@ ist "$(KLASSE=firefox arbeit)" '{"git":null,"ports":[],"bau":null}'
 ist "$(KLASSE=firefox PROZESSE='15 pts/5 7 nix nix flake check' arbeit | jq .bau)" 7
 P=$'10 pts/1 50 python3 python3 -m x\n11 pts/2 9 nc nc -l\n12 ? 900 kdeconnectd kdeconnectd\n13 pts/3 80 claude claude\n14 pts/4 7 node node dev'
 P+=$'\n15 pts/5 125 nix nix build .#x\n16 pts/5 600 nix nix-shell -p x\n17 ? 30 make make -j4'
+P+=$'\n18 pts/6 40 2.1.358 /opt/bin/claude bg-pty-host\n19 pts/6 9 2.1.358 /x/claude/versions/2.1.358 --agent claude' # Claude can be named after its version
 S=$'tcp LISTEN 0 5 127.0.0.1:3000 *:* users:(("node",pid=14,fd=3))\ntcp LISTEN 0 5 *:8000 *:* users:(("python3",pid=10,fd=3))'
 S+=$'\ntcp LISTEN 0 1 *:4444 *:* users:(("nc",pid=11,fd=3))\ntcp LISTEN 0 1 [::1]:4444 *:* users:(("nc",pid=11,fd=4))\ntcp LISTEN 0 1 *:1716 *:* users:(("kdeconnectd",pid=12,fd=4))'
-S+=$'\ntcp LISTEN 0 1 127.0.0.1:9 *:* users:(("claude",pid=13,fd=4))\ntcp LISTEN 0 128 *:22 *:*'
+S+=$'\ntcp LISTEN 0 1 127.0.0.1:9 *:* users:(("claude",pid=13,fd=4))\ntcp LISTEN 0 1 127.0.0.1:35493 *:* users:(("2.1.358",pid=18,fd=4))\ntcp LISTEN 0 1 127.0.0.1:45665 *:* users:(("2.1.358",pid=19,fd=4))\ntcp LISTEN 0 128 *:22 *:*'
 ist "$(KLASSE=firefox PROZESSE=$P LAUSCHER=$S arbeit)" \
   '{"git":null,"ports":[{"port":4444,"offen":true},{"port":8000,"offen":true},{"port":3000,"offen":false}],"bau":125}'
 

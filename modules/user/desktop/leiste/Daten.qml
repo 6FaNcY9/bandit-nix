@@ -150,8 +150,69 @@ Singleton {
             streamPruefen();
             menueStartBereich = nr;
             menueSchirm = schirmJetzt();
+            portsOffen = false;
         }
         menueOffen = !menueOffen;
+    }
+
+    // ── the menu of the ports (PortsMenue.qml), never together with the other one ──
+    property bool portsOffen: false
+    property ShellScreen portsSchirm: null
+    property var ports: null // the newest line of tools/leiste-ports.py, which runs only while the menu is open
+    property bool portsFehler: false
+    onVerborgenChanged: if (verborgen) portsOffen = false
+    onPortsOffenChanged: {
+        ports = null;
+        portsFehler = false;
+        portsLeser.running = portsOffen;
+    }
+    function portsMenue(): void {
+        if (!portsOffen) {
+            streamPruefen();
+            if (verborgen) {
+                sagen("Im Stream-Modus gibt es kein Ports-Menü.");
+                return;
+            }
+            menueOffen = false;
+            portsSchirm = schirmJetzt();
+        }
+        portsOffen = !portsOffen;
+    }
+    function portsTun(tat: var): void {
+        const [was, wert] = tat;
+        if (was === "kopieren") {
+            Quickshell.execDetached(Konfig.befehle.portKopieren.concat(wert));
+            sagen("Adresse kopiert.");
+            return;
+        }
+        if (!portsOffen) // a double click runs it once
+            return;
+        portsOffen = false; // first: the new window must not start under the menu
+        Quickshell.execDetached(was === "browser" ? Konfig.befehle.portOeffnen.concat(wert) : Konfig.befehle.portsZeigen);
+    }
+    Process {
+        id: portsLeser
+        command: Konfig.befehle.ports
+        stdout: SplitParser {
+            onRead: zeile => {
+                if (!daten.portsOffen) // the last line of one that is ending
+                    return;
+                daten.ports = Logik.jsonOder(zeile, daten.ports);
+                daten.portsFehler = false;
+            }
+        }
+        onRunningChanged: {
+            if (running || !daten.portsOffen)
+                return;
+            daten.ports = null; // old numbers would look like new ones
+            daten.portsFehler = true;
+            portsNeu.start();
+        }
+    }
+    Timer {
+        id: portsNeu
+        interval: 3000
+        onTriggered: portsLeser.running = daten.portsOffen
     }
 
     // the screen the owner works on
@@ -163,6 +224,7 @@ Singleton {
     // Super+N: to the next session that asks or waits. arbeit finds or opens the window.
     function naechste(): void {
         menueOffen = false;
+        portsOffen = false;
         const fenster = ToplevelManager.activeToplevel;
         const s = Logik.naechsteSitzung(sitzungen, Logik.istTerminal(fenster?.appId ?? "") ? fenster.title : "");
         if (s)
@@ -304,10 +366,18 @@ Singleton {
         description: "Zur nächsten Sitzung, die fragt oder wartet"
         onPressed: daten.naechste()
     }
+    GlobalShortcut { // no key yet; the button in the bar and tools/desktop-probe open it
+        name: "ports"
+        description: "Ports-Menü auf und zu"
+        onPressed: daten.portsMenue()
+    }
     GlobalShortcut { // hypr-screenshot (hyprland/scripts.nix)
         name: "menue-zu"
         description: "Menü zu"
-        onPressed: daten.menueOffen = false
+        onPressed: {
+            daten.menueOffen = false;
+            daten.portsOffen = false;
+        }
     }
     // qmllint enable unresolved-type
 
@@ -347,6 +417,8 @@ Singleton {
         const [was, a, b] = klick ?? [];
         if (was !== "menue")
             menueOffen = false;
+        if (was !== "ports")
+            portsOffen = false;
         const fenster = adr => Hyprland.toplevels.values.find(t => t.address === adr)?.wayland;
         switch (was) {
         case "fenster":
@@ -375,6 +447,9 @@ Singleton {
             break;
         case "menue":
             menue(a);
+            break;
+        case "ports":
+            portsMenue();
             break;
         }
     }

@@ -289,8 +289,11 @@ function rechteZeile(z) {
     adresse("vpn", "VPN", z.vpn, "netz");
     if (z.vpn === "" && an("adresse"))
         adresse("lan", "LAN", z.lan, "netz", einsatz ? 0 : 30);
-    if (z.ports.length > 0 && !z.verborgen && an("ports"))
-        reihe.push(mit(knopf("ports", "Ports", portsText(z.ports), ["befehl", "portsZeigen"]), "ziel", 21));
+    if (!z.verborgen && an("ports")) { // also without one, it opens the menu; then it leaves first when room is short
+        const ports = mit(knopf("ports", "Ports", portsText(z.ports) || "–", ["ports"]), "ziel", z.ports.length ? 21 : 32);
+        ports.mitte = ["befehl", "portsZeigen"];
+        reihe.push(ports);
+    }
     if (z.git && !z.verborgen && an("git"))
         reihe.push(mit(knopf("git", "git", gitText(z.git), ["befehl", "gitZeigen", z.git.ordner]), "git", 22));
     if (z.bau !== null && an("bau"))
@@ -1041,4 +1044,241 @@ function naechsteAusgabe(alle, jetzt) {
 function lichtAnteil(text, max, alt) {
     const wert = parseInt(text, 10), ganz = parseInt(max, 10);
     return !(ganz > 0) ? null : isNaN(wert) ? alt : Math.round(100 * wert / ganz);
+}
+
+// ── the menu of the ports (PortsMenue.qml); its data come from tools/leiste-ports.py ──
+
+// the columns of the table; n: width in characters, zahl: on the right side of it
+var PORT_SPALTEN = [
+    {titel: "", n: 3}, {titel: "Port", n: 6, zahl: true}, {titel: "Prot", n: 6}, {titel: "Name", n: 24}, {titel: "Programm", n: 14}, {titel: "PID", n: 9},
+    {titel: "Offen für", n: 12}, {titel: "Läuft", n: 8}, {titel: "↓ rein", n: 10, zahl: true}, {titel: "↑ raus", n: 10, zahl: true}, {titel: "Summe", n: 10, zahl: true}, {titel: "Verb", n: 6, zahl: true}
+];
+var PORT_GRUPPEN = [
+    {id: "hand", titel: "Von Hand gestartet", satz: "Programme, die in einem Terminal laufen. Diese Ports zeigt auch das Feld in der Leiste."},
+    {id: "dienst", titel: "Deine Dienste", satz: "Deine Programme ohne Terminal: Dienste, Apps und was eine Sitzung im Hintergrund gestartet hat."},
+    {id: "sitzung", titel: "Claude-Sitzungen", satz: "Jede Sitzung öffnet einen Port für sich selbst."},
+    {id: "system", titel: "System", satz: "Dienste des Systems. Ihre Programme gehören nicht dir, darum steht hier die Haupt-PID des Dienstes."}
+];
+// the widest first; ganz: the words for the details
+var REICHWEITE = {
+    alle: {wort: "alle Netze", ganz: "alle Netze dieses Laptops", farbe: "achtung"},
+    lan: {wort: "LAN", ganz: "das Netz, in dem der Laptop ist", farbe: "netz"},
+    vpn: {wort: "VPN", ganz: "das VPN", farbe: "netz"},
+    tailscale: {wort: "Tailscale", ganz: "deine Geräte im Tailscale", farbe: "netz"},
+    vm: {wort: "VM-Netz", ganz: "virtuelle Maschinen auf diesem Laptop", farbe: "netz"},
+    laptop: {wort: "nur Laptop", ganz: "nur dieser Laptop", farbe: "leise"}
+};
+var PORT_ORT = {laptop: "dieser Laptop", lan: "LAN", vpn: "VPN", tailscale: "Tailscale", vm: "VM-Netz", fern: "Internet"};
+var PORT_DETAIL = 9; // lines below the table, so that it never moves
+
+function mengeText(b) {
+    return b < 1000 ? b + " B" : b < 1e6 ? Math.round(b / 1e3) + " kB" : (b / (b < 1e9 ? 1e6 : 1e9)).toFixed(1).replace(".", ",") + (b < 1e9 ? " MB" : " GB");
+}
+
+// null: the first look, a rate needs two
+function portsTempo(b) {
+    return b === null ? "misst …" : b < 0.5 ? "0" : b < 1000 ? Math.round(b) + " B/s" : tempoText(b);
+}
+
+// zeile: the id with the focus, index: where it was, von: the first line in sight, zu: the closed groups
+function portsStart() {
+    return {zeile: "", index: 0, von: 0, spalte: 0, zu: {sitzung: true, system: true}};
+}
+
+function portsRang(p) {
+    return Object.keys(REICHWEITE).indexOf(p.reichweite);
+}
+
+function portsFuerAndere(ports) {
+    const n = ports.filter(p => p.reichweite !== "laptop").length;
+    return n ? n + " für andere" : "alle nur Laptop";
+}
+
+// More than three UDP ports of one program with the same reach are one line, their numbers are in the details.
+function udpGebuendelt(ports) {
+    const art = p => p.proto === "udp" ? [p.name, p.programm, p.pid, p.reichweite].join("\n") : p.id;
+    const gruppen = new Map();
+    ports.forEach(p => gruppen.set(art(p), (gruppen.get(art(p)) || []).concat(p)));
+    // the engine of QML has no flatMap
+    return [].concat(...[...gruppen.values()].map(g => g.length < 4 ? g : Object.assign({}, g[0], {id: "udp:" + art(g[0]), nummern: g.map(p => p.port)})));
+}
+
+// The lines of the table, a flat list: the heads of the groups and the ports of the open ones. Never sorted by traffic, so that
+// no line jumps away under the mouse. zellen: as PORT_SPALTEN; farbe: a role, see PortsMenue.qml
+function portsZeilen(daten, z) {
+    const jetzt = new Date(daten.um * 1000);
+    return [].concat(...PORT_GRUPPEN.map((g, i) => {
+        const roh = daten.ports.filter(p => p.gruppe === g.id);
+        if (roh.length === 0)
+            return [];
+        const kopf = {id: "g:" + g.id, art: "gruppe", nr: i + 1, titel: g.titel, offen: !z.zu[g.id], zustand: (roh.length === 1 ? "1 Port" : roh.length + " Ports") + " · " + portsFuerAndere(roh),
+            achtung: roh.some(p => p.reichweite === "alle"), satz: g.satz};
+        if (z.zu[g.id])
+            return [kopf];
+        const ports = udpGebuendelt(roh.slice().sort((a, b) => portsRang(a) - portsRang(b) || a.proto.localeCompare(b.proto) || a.port - b.port || a.id.localeCompare(b.id)));
+        return [kopf].concat(ports.map(p => {
+            const tcp = p.proto === "tcp";
+            const tempo = b => tcp ? {text: portsTempo(b), farbe: b >= 0.5 ? "gut" : "leise"} : {text: "–", farbe: "leise"};
+            return {
+                id: p.id, art: "port", port: p, zeichen: !tcp ? "" : p.verbindungen > 0 ? "punkt" : "ring",
+                zellen: [
+                    {text: "", farbe: "text"},
+                    {text: p.nummern.length > 1 ? "×" + p.nummern.length : String(p.port), farbe: "text", fett: true},
+                    {text: p.proto, farbe: "leise"},
+                    {text: fremdText(p.name, 60), farbe: "text"},
+                    {text: fremdText(p.programm, 40) || "–", farbe: p.programm ? "text" : "leise"},
+                    {text: p.pid === null ? "–" : String(p.pid), farbe: "leise"},
+                    {text: REICHWEITE[p.reichweite].wort, farbe: REICHWEITE[p.reichweite].farbe},
+                    {text: portsSeit(p, jetzt) || "–", farbe: "leise"},
+                    tempo(p.rein),
+                    tempo(p.raus),
+                    {text: tcp ? mengeText(p.summeRein + p.summeRaus) : "–", farbe: p.summeRein + p.summeRaus > 0 ? "text" : "leise"},
+                    {text: tcp ? String(p.verbindungen) : "–", farbe: p.verbindungen > 0 ? "text" : "leise"}
+                ]
+            };
+        }));
+    }));
+}
+
+function portsSeit(p, jetzt) {
+    return seitWort(p.seit, jetzt).replace(/^ (seit )?/, "");
+}
+
+// where the focus is: on its line, or where that was when it is gone
+function portsFokus(z, zeilen) {
+    const i = zeilen.findIndex(l => l.id === z.zeile);
+    return i >= 0 ? i : Math.max(0, Math.min(zeilen.length - 1, z.index));
+}
+
+// The first line in sight: as little movement as possible, and never the focus under "▲ 3 weitere" or "▼ 3 weitere".
+function portsVon(z, zeilen, platz) {
+    const n = zeilen.length, i = portsFokus(z, zeilen);
+    if (n <= platz)
+        return 0;
+    let von = Math.min(z.von, n - platz);
+    if (i <= von)
+        von = i <= 1 ? 0 : i - 1;
+    if (i >= von + platz - 1)
+        von = Math.min(n - platz, i - platz + 2);
+    return von;
+}
+
+// the lines in sight; the first and the last say how many are beyond them
+function portsSicht(z, zeilen, platz) {
+    const von = portsVon(z, zeilen, platz);
+    const mehr = (art, n) => ({id: art, art: "mehr", titel: (art === "oben" ? "▲ " : "▼ ") + n + " weitere"});
+    return zeilen.slice(von, von + platz).map((l, i, da) => i === 0 && von > 0 ? mehr("oben", von + 1)
+        : i === da.length - 1 && von + platz < zeilen.length ? mehr("unten", zeilen.length - von - platz + 1) : l);
+}
+
+function portsKopf(daten) {
+    if (daten.ports.length === 0)
+        return "";
+    const tcp = daten.ports.filter(p => p.proto === "tcp");
+    const summe = f => tcp.some(p => p[f] === null) ? null : tcp.reduce((s, p) => s + p[f], 0);
+    const rein = summe("rein"), raus = summe("raus");
+    return daten.ports.length + (daten.ports.length === 1 ? " Port" : " Ports") + " · " + portsFuerAndere(daten.ports)
+        + (tcp.length === 0 ? "" : " · jetzt " + (rein === null || raus === null ? "misst …" : "↓ " + portsTempo(rein) + "  ↑ " + portsTempo(raus) + " (nur TCP)"));
+}
+
+// "14:32", when the counting began
+function portsAb(daten) {
+    return uhrText(new Date(daten.start * 1000), true);
+}
+
+// What is below the table: [{wort, text, farbe}], the first line is the title.
+function portsDetail(zeile, daten) {
+    if (!zeile)
+        return [];
+    if (zeile.art === "gruppe")
+        return [{wort: zeile.titel, text: "", farbe: "text"}, {wort: "", text: zeile.satz, farbe: "text"}, {wort: "", text: zeile.zustand, farbe: "leise"}];
+    const p = zeile.port, tcp = p.proto === "tcp";
+    const aus = [];
+    const dazu = (wort, text, farbe) => aus.push({wort: wort, text: text, farbe: farbe || "text"});
+    dazu(p.nummern.length > 1 ? p.nummern.length + " Ports " + p.proto : ":" + p.port + " " + p.proto, fremdText(p.name, 80));
+
+    const pid = p.pid === null ? "" : p.pidArt === "dienst" ? "Haupt-PID des Dienstes " + p.pid : "PID " + p.pid;
+    const heisst = p.comm && p.comm !== p.programm ? "Prozessname " + p.comm : "";
+    const klammer = [heisst, pid].filter(Boolean).join(", ");
+    const was = [(fremdText(p.programm, 60) || "Programm nicht lesbar") + (klammer ? " (" + klammer + ")" : ""), (p.ebene === "system" ? "Systemdienst " : "Dienst ") + p.einheit, "Benutzer " + p.benutzer];
+    const seit = portsSeit(p, new Date(daten.um * 1000));
+    dazu("Was", was.filter((t, i) => i !== 1 || p.einheit).concat(seit ? "läuft " + (seit === "gerade" ? "seit eben" : "seit " + seit) : []).join(" · "));
+    if (p.privat) {
+        dazu("Ordner", "Ordner und Befehl nicht gelesen (Einsatz)", "leise");
+    } else {
+        if (p.befehl)
+            dazu("Befehl", fremdText(p.befehl, 180));
+        if (p.ordner)
+            dazu("Ordner", fremdText(p.ordner, 180));
+    }
+    if (p.nummern.length > 1)
+        dazu("Ports", p.nummern.join(" "));
+    dazu("Offen für", REICHWEITE[p.reichweite].ganz + "  (" + p.adressen.map(a => a.adresse + (a.geraet && a.geraet !== "lo" ? " " + a.geraet : "")).join(", ") + ")" + (p.reichweite === "laptop" ? "" : " · Firewall nicht geprüft"), REICHWEITE[p.reichweite].farbe === "leise" ? "text" : REICHWEITE[p.reichweite].farbe);
+    if (!tcp) {
+        dazu("Traffic", "Bei UDP zählt der Kernel nicht pro Port. Ohne Root gibt es hier keine Zahl.", "leise");
+        return aus;
+    }
+    dazu("Traffic", "jetzt ↓ " + portsTempo(p.rein) + "  ↑ " + portsTempo(p.raus) + " · Summe ↓ " + mengeText(p.summeRein) + "  ↑ " + mengeText(p.summeRaus) + " (Verbindungen, die seit " + portsAb(daten) + " offen waren)");
+    if (p.privat)
+        dazu("Mit wem", "nicht gezeigt (Einsatz)", "leise");
+    else if (p.mit.length === 0)
+        dazu("Mit wem", "gerade niemand", "leise");
+    const platz = PORT_DETAIL - aus.length, alle = p.mit.length + p.mitMehr;
+    const da = p.mit.slice(0, alle > platz ? platz - 1 : platz);
+    da.forEach((m, i) => dazu(i ? "" : "Mit wem", (m.art === "laptop" ? (fremdText(m.wer, 40) || "ein Programm") + " (dieser Laptop)" : (m.wer ? fremdText(m.wer, 40) + " " : "") + m.adresse + " (" + PORT_ORT[m.art] + ")")
+        + " · " + (m.n ? m.n + " offen" : "eben beendet") + " · ↓ " + mengeText(m.summeRein) + "  ↑ " + mengeText(m.summeRaus), m.n ? "text" : "leise"));
+    if (alle > da.length)
+        dazu("", "+ " + (alle - da.length) + " weitere", "leise");
+    return aus;
+}
+
+function portsKnoepfe(zeile) {
+    const roh = {wort: "Rohe Liste", tat: ["roh"]};
+    if (!zeile)
+        return [roh];
+    if (zeile.art === "gruppe")
+        return [{wort: zeile.offen ? "Zuklappen" : "Aufklappen", tat: ["gruppe", zeile.id.slice(2)]}, roh];
+    const p = zeile.port;
+    return [{wort: "Adresse kopieren", tat: ["kopieren", p.kopie]}]
+        .concat(p.proto === "tcp" ? {wort: "Im Browser öffnen", tat: ["browser", (/443$/.test(p.port) ? "https://" : "http://") + p.kopie]} : [], roh);
+}
+
+function portsGehe(z, zeilen, i, platz) {
+    const ziel = Math.max(0, Math.min(zeilen.length - 1, i));
+    const neu = Object.assign({}, z, {zeile: zeilen.length ? zeilen[ziel].id : "", index: ziel, spalte: ziel === portsFokus(z, zeilen) ? z.spalte : 0});
+    return Object.assign(neu, {von: portsVon(neu, zeilen, platz)});
+}
+
+function portsKlappe(z, gruppe) {
+    return Object.assign({}, z, {zeile: "g:" + gruppe, spalte: 0, zu: Object.assign({}, z.zu, {[gruppe]: !z.zu[gruppe]})});
+}
+
+// -> {z, tat}: tat is for Daten.portsTun, null for nothing
+function portsTaste(z, taste, zeilen, platz) {
+    const i = portsFokus(z, zeilen);
+    const knoepfe = portsKnoepfe(zeilen[i]);
+    const spalte = Math.min(z.spalte, knoepfe.length - 1);
+    const weit = {hoch: -1, runter: 1, seitehoch: 2 - platz, seiterunter: platz - 2, pos1: -zeilen.length, ende: zeilen.length, radhoch: -3, radrunter: 3}[taste];
+    if (weit)
+        return {z: portsGehe(z, zeilen, i + weit, platz), tat: null};
+    if (taste === "links" || taste === "rechts")
+        return {z: Object.assign({}, z, {spalte: Math.max(0, Math.min(knoepfe.length - 1, spalte + (taste === "links" ? -1 : 1)))}), tat: null};
+    if (/^[1-4]$/.test(taste)) {
+        const g = PORT_GRUPPEN[taste - 1].id;
+        return {z: zeilen.some(l => l.id === "g:" + g) ? portsKlappe(z, g) : z, tat: null};
+    }
+    return taste === "enter" ? portsDruck(z, knoepfe[spalte].tat) : {z: z, tat: null};
+}
+
+function portsDruck(z, tat) {
+    return tat[0] === "gruppe" ? {z: portsKlappe(z, tat[1]), tat: null} : {z: z, tat: tat};
+}
+
+// a click on a line of the table: a group opens or closes, a port gets the focus, "3 weitere" moves on
+function portsKlick(z, id, zeilen, platz) {
+    if (id === "oben" || id === "unten")
+        return portsTaste(z, id === "oben" ? "seitehoch" : "seiterunter", zeilen, platz);
+    if (id.startsWith("g:"))
+        return {z: portsKlappe(z, id.slice(2)), tat: null};
+    return {z: portsGehe(z, zeilen, zeilen.findIndex(l => l.id === id), platz), tat: null};
 }

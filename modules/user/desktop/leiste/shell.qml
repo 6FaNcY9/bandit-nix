@@ -20,6 +20,12 @@ ShellRoot {
     }
 
     LazyLoader {
+        active: Daten.portsOffen
+
+        PortsMenue {}
+    }
+
+    LazyLoader {
         active: Daten.hinweis !== ""
 
         Hinweis {}

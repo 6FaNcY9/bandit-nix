@@ -51,7 +51,7 @@ esac
 # that is no news.
 rest=$(awk '
   FNR == NR {
-    tty[$1] = $2; name[$1] = $4
+    tty[$1] = $2; name[$1] = $5 ~ /(^|\/)claude(\/versions\/[0-9.]+)?$/ ? "claude" : $4
     if ($4 ~ /^(nixos-rebuild|nix-build|cargo|make|ninja|gradle)$/ || ($4 == "nix" && $0 ~ / (build|flake check)( |$)/))
       if (!bauten++ || $3 > alt) alt = $3
     next

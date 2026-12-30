@@ -30,6 +30,11 @@
     runtimeInputs = with pkgs; [coreutils gawk git iproute2 jq procps tmux];
     text = builtins.readFile ../../../../tools/leiste-arbeit.sh;
   };
+  ports = pkgs.writeShellApplication {
+    name = "leiste-ports";
+    runtimeInputs = with pkgs; [iproute2 python3 systemd tailscale];
+    text = ''exec python3 ${../../../../tools/leiste-ports.py}'';
+  };
   vpnWaechter = pkgs.writeShellApplication {
     name = "leiste-vpn";
     runtimeInputs = [pkgs.glib pkgs.gnugrep pkgs.util-linux];
@@ -72,6 +77,10 @@
       anordnungZurueck = ["hyprctl" "eval" "kacheln.weiter(-1)"];
       gitZeigen = [(lib.getExe pkgs.kitty) (lib.getExe pkgs.lazygit) "-p"];
       portsZeigen = [(lib.getExe pkgs.kitty) "${pkgs.procps}/bin/watch" "-t" "-n" "2" "${pkgs.iproute2}/bin/ss -tulnp"];
+      # setpriv: ends with the bar
+      ports = ["${pkgs.util-linux}/bin/setpriv" "--pdeathsig" "TERM" (lib.getExe ports)];
+      portKopieren = ["${pkgs.wl-clipboard}/bin/wl-copy" "--"];
+      portOeffnen = ["${pkgs.xdg-utils}/bin/xdg-open"];
       warnungen = ["${pkgs.coreutils}/bin/timeout" "-k" "1" "12" (lib.getExe warnungen)];
       schritt = ["${bin}/lage" "bar" "schritt"];
       schrittZeigen = ["${bin}/lage" "bar" "schritt" "--open"];

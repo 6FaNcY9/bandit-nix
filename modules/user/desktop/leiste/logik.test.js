@@ -6,7 +6,7 @@ const path = require("node:path");
 
 // ".pragma library" is QML, not JavaScript
 const quelle = fs.readFileSync(path.join(__dirname, "logik.js"), "utf8").replace(/^\.pragma library/, "");
-const L = new Function(quelle + "; return {kalenderTag, kurz, breite, summe, fensterName, fensterListe, fensterZeile, zeilen, anordnung, ANORDNUNGEN, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGezeigt, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsReihe, sitzungsZiel, menueBei, menueHinweis, netzwerkLesen, tempo, tempoText, tempoKurz, containerNamen, protokollFehler, programmSchluessel};")();
+const L = new Function(quelle + "; return {kalenderTag, kurz, breite, summe, fensterName, fensterListe, fensterZeile, zeilen, anordnung, ANORDNUNGEN, sitzungsKnopf, uhrText, rechteZeile, cpuLesen, cpuAnteil, ramAnteil, grad, jsonOder, kiAnteil, RAND, menueStart, menueKnoepfe, menueFrage, menueTaste, menueKlick, menueFokus, menueGehe, bereiche, bereichNummer, staerkeWort, vpnLesen, schritt, ausgabeName, naechsteAusgabe, lichtAnteil, fremdText, meldung, meldungDauer, meldungRein, meldungZu, meldungenGezeigt, meldungenGelesen, meldungenNeu, meldungsFenster, naechsteSitzung, sitzungsReihe, sitzungsZiel, menueBei, menueHinweis, netzwerkLesen, tempo, tempoText, tempoKurz, containerNamen, protokollFehler, programmSchluessel, PORT_SPALTEN, PORT_DETAIL, mengeText, portsTempo, portsStart, portsZeilen, portsFokus, portsVon, portsSicht, portsKopf, portsDetail, portsKnoepfe, portsTaste, portsKlick, portsDruck};")();
 
 const CH = 16 * 4 / 3 * 0.62; // 0xProto at 16 pt
 const sitzung = (name, zustand, seit = 0, mehr = {}) => ({name, tmux: name, zustand, seit, art: name === "HEAD" ? "head" : "projekt", wild: false, sid: "s-" + name, ...mehr});
@@ -86,7 +86,7 @@ test("width: the cases of leiste-breite.py, CPU and RAM shown in everyday use", 
         ["target, everything high", {...alltag, ...lang, ...weit, cpu: 100, ram: 100, stumm: true, mikro: true}, 8, 8, 2, 5]
     ]) {
         // without the words that leave first ("little room" has them)
-        const platz = 2256 - L.RAND - L.summe(L.rechteZeile({...alltag, ...z, eigene: {"leiste.geraete": false}}), CH);
+        const platz = 2256 - L.RAND - L.summe(L.rechteZeile({...alltag, ...z, eigene: {"leiste.geraete": false, "leiste.ports": false}}), CH);
         // the active window is the last one: it must stay
         const l = Array.from({length: n}, (_, i) => fenster("w" + i, "ABCDEFGHIJKLMNOP", 1 + Math.floor(i * flaechen / n), i === n - 1));
         const k = L.fensterZeile(l, platz, CH);
@@ -180,7 +180,7 @@ test("little room: what is only good to know leaves first, the windows stay read
     const ids = r => r.rechts.map(k => k.id).join(" ");
     const geraete = {tempo: {rein: 1, raus: 1}, bt: {an: false, verbunden: 0, akku: null}};
     assert.equal(ids(bei(2, 2256)), "sitzung ports git bau ton ki cpu ram akku uhr los menue");
-    assert.equal(ids(bei(1, 2256, {...geraete, lan: "", ports: [], bau: null})), "sitzung git ton bt netz dns ki cpu ram akku uhr los menue");
+    assert.equal(ids(bei(1, 2256, {...geraete, lan: "", ports: [], bau: null})), "sitzung ports git ton bt netz dns ki cpu ram akku uhr los menue");
     assert.equal(ids(bei(4, 2256, {...geraete, ports: [], bau: null})), "sitzung git ton bt ki cpu ram akku uhr los menue");
     assert.equal(ids(bei(12, 2256)), "sitzung bau ki akku uhr los menue");
     assert.ok(ids(bei(12, 1280, {ziel: einsatz.ziel})).includes("ziel lan")); // in an engagement the address stays
@@ -284,9 +284,9 @@ test("session button", () => {
 });
 
 test("right half: everyday, target, stream", () => {
-    assert.deepEqual(texte({}), ["▲ aiia wartet", "Ton 45%", "DNS an", "KI 62%", "CPU 12%", "RAM 41%", "Akku 78%", "Do 24.12. 14:32", "Los", "Menü"]);
-    assert.deepEqual(texte(einsatz), ["▲ aiia wartet", "Ziel 192.0.2.42", "VPN 198.51.100.7", "Ton 45%", "DNS an", "KI 62%", "Akku 78%", "14:32", "Los", "Menü"]);
-    assert.deepEqual(texte({...einsatz, vpn: "", cpu: 80}).slice(1), ["Ziel 192.0.2.42", "Ton 45%", "DNS an", "KI 62%", "▲ CPU 80%", "Akku 78%", "14:32", "Los", "Menü"]);
+    assert.deepEqual(texte({}), ["▲ aiia wartet", "Ports –", "Ton 45%", "DNS an", "KI 62%", "CPU 12%", "RAM 41%", "Akku 78%", "Do 24.12. 14:32", "Los", "Menü"]);
+    assert.deepEqual(texte(einsatz), ["▲ aiia wartet", "Ziel 192.0.2.42", "VPN 198.51.100.7", "Ports –", "Ton 45%", "DNS an", "KI 62%", "Akku 78%", "14:32", "Los", "Menü"]);
+    assert.deepEqual(texte({...einsatz, vpn: "", cpu: 80}).slice(1), ["Ziel 192.0.2.42", "Ports –", "Ton 45%", "DNS an", "KI 62%", "▲ CPU 80%", "Akku 78%", "14:32", "Los", "Menü"]);
     const strom = texte({...einsatz, stream: true, verborgen: true});
     assert.deepEqual(strom.slice(1, 4), ["Stream", "Ziel verborgen", "VPN verborgen"]);
     assert.ok(!JSON.stringify(zeile({...einsatz, verborgen: true})).includes("192.0.2.42")); // also before the flag files are read
@@ -297,7 +297,7 @@ test("right half: everyday, target, stream", () => {
 
 test("right half: only when it counts", () => {
     assert.deepEqual(texte({sitzungen: [], mikro: true, bild: true, stumm: true, tonZeigen: true, netz: false, dns: "offen", hitze: 91, platte: 92, fehler: 2, ki: 88, cpu: 93, ram: 91, akku: 19}),
-        ["MIC an", "Bild geteilt", "Stumm", "Netz weg", "DNS offen", "▲ Heiß 91°", "▲ Platte 92%", "▲ Fehler 2", "▲ KI 88%", "▲ CPU 93%", "▲ RAM 91%", "▲ Akku 19%", "Do 24.12. 14:32", "Los", "Menü"]);
+        ["Ports –", "MIC an", "Bild geteilt", "Stumm", "Netz weg", "DNS offen", "▲ Heiß 91°", "▲ Platte 92%", "▲ Fehler 2", "▲ KI 88%", "▲ CPU 93%", "▲ RAM 91%", "▲ Akku 19%", "Do 24.12. 14:32", "Los", "Menü"]);
     assert.equal(finde({fehler: 1}, "fehler").art, "fehler");
     assert.equal(text(finde({fehler: null}, "fehler")), "▲ Fehler ?");
     assert.equal(finde({hitze: 85}, "hitze").art, "achtung");
@@ -317,7 +317,7 @@ test("every button does something that exists, or is plain text", () => {
     const zustaende = [voll, {...voll, stumm: true, streamManuell: true, ki: 88, cpu: 93, ram: 91, akku: 9}, {...voll, tonZeigen: true, ziel: "x", vpn: "y", sitzungen: [sitzung("a", "arbeitet")]}, {}];
     for (const k of zustaende.flatMap(zeile)) {
         const [was, wohin] = k.klick;
-        assert.ok(["menue", "befehl", "kopieren", "tonAn", undefined].includes(was), k.id);
+        assert.ok(["menue", "befehl", "kopieren", "tonAn", "ports", undefined].includes(was), k.id);
         if (was === "menue" && wohin !== "")
             assert.ok(L.bereichNummer(wohin) > 0, k.id + " opens " + wohin);
     }
@@ -1099,4 +1099,118 @@ test("notifications: a transient one that nobody could see stays in the history,
     // replaced after it was shown: the new text counts by itself
     const ersetzt = L.meldungRein(L.meldungenGezeigt(l, [1]), post(1, {fluechtig: true, titel: "neu"}));
     assert.equal(L.meldungZu(ersetzt, 1, false).length, 1);
+});
+
+// ── the menu of the ports ──
+const port = (nr, mehr = {}) => {
+    const p = {proto: "tcp", port: nr, gruppe: "hand", name: "n" + nr, programm: "node", comm: "node", pid: nr, pidArt: "socket", benutzer: "ich", einheit: "", ebene: "user", ordner: "~/src/laden",
+        befehl: "node dev", privat: false, seit: 1000, reichweite: "laptop", kopie: "127.0.0.1:" + nr, rein: 0, raus: 0, summeRein: 0, summeRaus: 0, verbindungen: 0, mit: [], mitMehr: 0, ...mehr};
+    const udp = p.proto === "udp" ? {rein: null, raus: null, summeRein: null, summeRaus: null, verbindungen: null} : {};
+    return {id: p.proto + ":" + nr + ":p" + p.pid, nummern: [nr], adressen: [{adresse: "127.0.0.1", geraet: "lo", reichweite: p.reichweite}], ...p, ...udp};
+};
+const stand = (...ports) => ({um: 1000 + 7200, start: new Date(2026, 11, 30, 14, 32).getTime() / 1000, fehler: "", ohneEreignisse: false, ports});
+const auf = {...L.portsStart(), zu: {}};
+const spalte = (l, titel) => l.zellen[L.PORT_SPALTEN.findIndex(s => s.titel === titel)];
+const kurzform = l => l.map(z => z.art === "gruppe" ? z.titel + (z.offen ? "" : " zu") : z.art === "mehr" ? z.titel : spalte(z, "Port").text);
+
+test("ports: groups in a fixed order, the widest reach first, never by traffic", () => {
+    const d = stand(port(22, {gruppe: "system"}), port(3000, {rein: 9e6}), port(8000, {reichweite: "alle"}), port(5353, {proto: "udp", reichweite: "alle"}), port(9, {gruppe: "sitzung"}), port(80, {reichweite: "tailscale"}), port(1000));
+    assert.deepEqual(kurzform(L.portsZeilen(d, L.portsStart())), ["Von Hand gestartet", "8000", "5353", "80", "1000", "3000", "Claude-Sitzungen zu", "System zu"]);
+    assert.deepEqual(L.portsZeilen(d, L.portsStart()).filter(l => l.art === "gruppe").map(l => [l.nr, l.zustand, l.achtung]), [[1, "5 Ports · 3 für andere", true], [3, "1 Port · alle nur Laptop", false], [4, "1 Port · alle nur Laptop", false]]);
+    assert.deepEqual(L.portsZeilen(stand(), auf), []);
+    for (const l of L.portsZeilen(d, auf).filter(l => l.art === "port"))
+        assert.equal(l.zellen.length, L.PORT_SPALTEN.length);
+});
+
+test("ports: more than three UDP ports of one program are one line", () => {
+    const u = n => Array.from({length: n}, (_, i) => port(40000 + i, {proto: "udp", pid: 7, name: "kdeconnect"}));
+    assert.equal(L.portsZeilen(stand(...u(3)), auf).length, 4);
+    const [, l] = L.portsZeilen(stand(...u(4), port(40009, {pid: 7, name: "kdeconnect"})), auf).filter(l => l.art === "port");
+    assert.equal(spalte(l, "Port").text, "×4");
+    assert.ok(L.portsDetail(l, stand()).some(z => z.wort === "Ports" && z.text === "40000 40001 40002 40003"));
+});
+
+test("ports: numbers in words, and none where nothing is measured", () => {
+    assert.deepEqual([0, 812, 12000, 5000001, 1.2e9].map(L.mengeText), ["0 B", "812 B", "12 kB", "5,0 MB", "1,2 GB"]);
+    assert.deepEqual([null, 0, 0.4, 812, 12000, 1.2e6].map(L.portsTempo), ["misst …", "0", "0", "812 B/s", "12 kB/s", "1,2 MB/s"]);
+    const zellen = p => ["↓ rein", "↑ raus", "Summe", "Verb"].map(t => spalte(L.portsZeilen(stand(p), auf)[1], t).text);
+    assert.deepEqual(zellen(port(1, {rein: null, raus: null, summeRein: 5e6, verbindungen: 2})), ["misst …", "misst …", "5,0 MB", "2"]);
+    assert.deepEqual(zellen(port(1, {proto: "udp"})), ["–", "–", "–", "–"]);
+    assert.match(L.portsKopf(stand(port(1, {rein: 1e6, raus: 0}), port(2, {rein: 2e5, reichweite: "lan"}), port(3, {proto: "udp"}))), /^3 Ports · 1 für andere · jetzt ↓ 1,2 MB\/s {2}↑ 0 \(nur TCP\)$/);
+    assert.match(L.portsKopf(stand(port(1, {rein: null}))), /misst …/);
+    assert.equal(L.portsKopf(stand()), ""); // also when ss fails: nothing is known then
+    for (const [p, zeichen] of [[port(1), "ring"], [port(1, {verbindungen: 1}), "punkt"], [port(1, {proto: "udp"}), ""]])
+        assert.equal(L.portsZeilen(stand(p), auf)[1].zeichen, zeichen);
+});
+
+test("ports: the focus stays on its line, and on its place when the line is gone", () => {
+    const l = (...n) => L.portsZeilen(stand(...n.map(x => port(x))), auf);
+    const z = L.portsKlick(auf, "tcp:2:p2", l(1, 2, 3), 20).z;
+    assert.equal(L.portsFokus(z, l(1, 2, 3)), 2);
+    assert.equal(L.portsFokus(z, l(0, 1, 2, 3)), 3);
+    assert.equal(L.portsFokus(z, l(1, 3)), 2);
+    assert.equal(L.portsFokus(z, l(1)), 1);
+});
+
+test("ports: the view follows the focus and says how many lines are beyond it", () => {
+    const l = L.portsZeilen(stand(...Array.from({length: 11}, (_, i) => port(i + 1))), auf); // 12 lines
+    const nach = (...t) => t.reduce((z, x) => L.portsTaste(z, x, l, 6).z, auf);
+    const sicht = z => kurzform(L.portsSicht(z, l, 6));
+    assert.deepEqual(sicht(auf), ["Von Hand gestartet", "1", "2", "3", "4", "▼ 7 weitere"]);
+    assert.deepEqual(sicht(nach("ende")), ["▲ 7 weitere", "7", "8", "9", "10", "11"]);
+    assert.deepEqual(sicht(nach("ende", "pos1")), sicht(auf));
+    assert.deepEqual(sicht(nach("ende", "hoch")), sicht(nach("ende"))); // no movement without need
+    for (let z = nach("ende"), i = 11; i >= 0; i--, z = L.portsTaste(z, "hoch", l, 6).z) {
+        assert.equal(L.portsFokus(z, l), i);
+        assert.ok(L.portsSicht(z, l, 6).some(x => x.id === l[i].id), "line " + i);
+    }
+    assert.deepEqual(sicht(L.portsKlick(auf, "unten", l, 6).z), ["Von Hand gestartet", "1", "2", "3", "4", "▼ 7 weitere"]);
+    assert.equal(kurzform(L.portsSicht(auf, l, 12)).length, 12);
+});
+
+test("ports: keys and clicks", () => {
+    const d = stand(port(1), port(2, {proto: "udp"}), port(443, {kopie: "192.0.2.1:443"}), port(9, {gruppe: "system"}));
+    const l = L.portsZeilen(d, L.portsStart());
+    const nach = (...t) => t.reduce((r, x) => L.portsTaste(r.z, x, L.portsZeilen(d, r.z), 20), {z: L.portsStart(), tat: null});
+    assert.deepEqual(nach("runter", "enter").tat, ["kopieren", "127.0.0.1:1"]);
+    assert.deepEqual(nach("runter", "rechts", "enter").tat, ["browser", "http://127.0.0.1:1"]);
+    assert.deepEqual(nach("runter", "runter", "rechts", "enter").tat, ["browser", "https://192.0.2.1:443"]);
+    assert.deepEqual(nach("runter", "rechts", "rechts", "rechts", "enter").tat, ["roh"]);
+    assert.deepEqual(L.portsKnoepfe(l[3]).map(k => k.wort), ["Adresse kopieren", "Rohe Liste"]); // UDP
+    assert.deepEqual([nach("4").z.zu.system, nach("4").z.zeile, nach("4", "4").z.zu.system], [false, "g:system", true]);
+    assert.deepEqual(nach("2").z, L.portsStart()); // no such group now
+    assert.deepEqual([nach("enter").z.zu.hand, nach("enter").tat], [true, null]);
+    assert.equal(L.portsKlick(L.portsStart(), "g:system", l, 20).z.zu.system, false);
+    assert.equal(L.portsKlick(L.portsStart(), "tcp:1:p1", l, 20).tat, null);
+    assert.deepEqual(L.portsTaste(L.portsStart(), "enter", [], 20).tat, ["roh"]);
+});
+
+test("ports: the details", () => {
+    const detail = p => L.portsDetail(L.portsZeilen(stand(p), auf)[1], stand(p));
+    const wert = (p, wort) => detail(p).find(z => z.wort === wort)?.text;
+    const m = (n, mehr) => ({wer: "labor", adresse: "192.0.2." + n, art: "tailscale", n: 1, summeRein: 12000, summeRaus: 0, ...mehr});
+    const p = port(3000, {einheit: "web.service", mit: [m(1), m(2, {wer: "curl", art: "laptop", n: 0}), m(3, {wer: "", art: "fern"})]});
+    assert.equal(detail(p)[0].wort, ":3000 tcp");
+    assert.equal(wert(p, "Was"), "node (PID 3000) · Dienst web.service · Benutzer ich · läuft seit 2 h");
+    assert.equal(wert(p, "Traffic"), "jetzt ↓ 0  ↑ 0 · Summe ↓ 0 B  ↑ 0 B (Verbindungen, die seit 14:32 offen waren)");
+    assert.deepEqual(detail(p).slice(-3).map(z => z.text), ["labor 192.0.2.1 (Tailscale) · 1 offen · ↓ 12 kB  ↑ 0 B", "curl (dieser Laptop) · eben beendet · ↓ 12 kB  ↑ 0 B", "192.0.2.3 (Internet) · 1 offen · ↓ 12 kB  ↑ 0 B"]);
+    const viele = port(3000, {mit: [1, 2, 3, 4, 5].map(n => m(n)), mitMehr: 2});
+    assert.equal(detail(viele).length, L.PORT_DETAIL);
+    assert.equal(detail(viele).at(-1).text, "+ 5 weitere");
+    assert.equal(wert(port(1), "Mit wem"), "gerade niemand");
+    assert.match(wert(port(1, {proto: "udp"}), "Traffic"), /keine Zahl/);
+    assert.deepEqual(["alle", "laptop"].map(r => /Firewall nicht geprüft/.test(wert(port(1, {reichweite: r}), "Offen für"))), [true, false]);
+    assert.match(wert(port(1, {comm: "2.1.358", programm: "claude"}), "Was"), /^claude \(Prozessname 2\.1\.358, PID 1\)/);
+    assert.match(wert(port(1, {pidArt: "dienst", ebene: "system", einheit: "sshd.service"}), "Was"), /Haupt-PID des Dienstes 1\) · Systemdienst sshd\.service/);
+    assert.match(wert(port(1, {pid: null, pidArt: null, programm: "", comm: "", seit: null}), "Was"), /^Programm nicht lesbar · Benutzer ich$/);
+    const einsatz = detail(port(1, {privat: true, name: "Einsatz", ordner: "", befehl: ""}));
+    assert.deepEqual(einsatz.filter(z => /nicht/.test(z.text)).map(z => z.text), ["Ordner und Befehl nicht gelesen (Einsatz)", "nicht gezeigt (Einsatz)"]);
+    assert.equal(L.portsDetail(L.portsZeilen(stand(port(1)), auf)[0], stand()).length, 3);
+    assert.deepEqual(L.portsDetail(undefined, stand()), []);
+});
+
+test("ports: the button in the bar opens the menu, also without a port", () => {
+    assert.deepEqual([finde({}, "ports").klick, finde({}, "ports").mitte, finde({}, "ports").weg], [["ports"], ["befehl", "portsZeigen"], 32]);
+    assert.equal(finde({ports: [{port: 1, offen: false}]}, "ports").weg, 21);
+    assert.equal(finde({verborgen: true}, "ports"), undefined);
 });

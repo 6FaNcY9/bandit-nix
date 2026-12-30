@@ -16,13 +16,14 @@ desktop-probe – zeigt die neue Leiste in einem Käfig, ohne deinen Desktop zu 
 
   desktop-probe foto SZENE [DATEI]  Foto (Standard: ./SZENE.png)
   desktop-probe last [SEKUNDEN]     misst CPU und RAM im Leerlauf (Standard: 60)
-  desktop-probe test [meldungen|sitzungen|leiste|oben]  klickt und tippt sich durch und prüft das Ergebnis (oder nur diese)
+  desktop-probe test [meldungen|sitzungen|leiste|oben|ports]  klickt und tippt sich durch und prüft das Ergebnis (oder nur diese)
 
 Szenen: arbeit arbeit-haupt arbeit-reiter leer alltag zwoelf einsatz stream warnungen menue menue-aus menue-stumm frage starter
         menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus
         menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn
         meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen
         menue-kalender menue-sitzungen-zu menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen
+        ports ports-udp ports-fehler
         tmux-fenster, tmux-menue tmux-zu (auch mit -schmal)
         tmux-wahl tmux-claude tmux-git tmux-einsatz tmux-rechner (auch mit -schmal, -stream, -stream-schmal)
 Andere Leiste zeigen: PROBE_LEISTE=~/src/…/leiste desktop-probe foto alltag
@@ -74,6 +75,10 @@ attrappe() { # the commands of the shell: data commands print a file, everything
     [[ ! -e $F/haengt ]] || exec sleep infinity
     cat "$F/$name.json"
     ;;
+  ports)
+    while cat "$F/ports.json"; do sleep 1; done
+    exit
+    ;;
   netz | arbeit | warnungen | schritt | container | protokoll) cat "$F/$name.json" ;;
   hin) # one line per argument
     printf 'hin <%s>\n' "${@:2}" >>/probe/aufrufe.log
@@ -112,6 +117,32 @@ sechs() { # six invented sessions, one asks; the order is not the one of the men
      (s("wiki"; "zu"; 0; "") | .wild = true | .tmux = "" | .seit = null | .sid = "s-fremd" | .ordner = "/home/x/notizen/wiki")]' >"$F/sitzungen.json"
 }
 
+lauscher() { # invented ports, as tools/leiste-ports.py prints them
+  jq -nc --argjson t "$(date +%s)" '
+    def p($proto; $nr; $gruppe; $name; $programm; $pid; $reich; $min): {
+      id: "\($proto):\($nr):p\($pid)", proto: $proto, port: $nr, nummern: [$nr], gruppe: $gruppe, name: $name, programm: $programm, comm: $programm,
+      pid: $pid, pidArt: (if $gruppe == "system" then "dienst" else "socket" end), benutzer: (if $gruppe == "system" then "root" else "x" end),
+      einheit: "", ebene: (if $gruppe == "system" then "system" else "user" end), ordner: "", befehl: "", privat: false, seit: ($t - $min * 60),
+      adressen: [if $reich == "laptop" then {adresse: "127.0.0.1", geraet: "lo", reichweite: $reich} else {adresse: "0.0.0.0", geraet: "", reichweite: $reich} end],
+      reichweite: $reich, kopie: ((if $reich == "laptop" then "127.0.0.1:" else "192.0.2.17:" end) + ($nr | tostring)),
+      rein: (if $proto == "tcp" then 0 else null end), raus: (if $proto == "tcp" then 0 else null end), summeRein: (if $proto == "tcp" then 0 else null end),
+      summeRaus: (if $proto == "tcp" then 0 else null end), verbindungen: (if $proto == "tcp" then 0 else null end), mit: [], mitMehr: 0};
+    def m($wer; $adresse; $art; $n; $rein; $raus): {wer: $wer, adresse: $adresse, art: $art, n: $n, summeRein: $rein, summeRaus: $raus};
+    {um: $t, start: ($t - 240), fehler: "", ohneEreignisse: false, ports: [
+      (p("tcp"; 8000; "hand"; "laden"; "python3"; 41223; "alle"; 12) | .rein = 1200000 | .raus = 3000 | .summeRein = 4900000 | .summeRaus = 100000 | .verbindungen = 1
+        | .ordner = "~/src/laden" | .befehl = "python3 -m http.server 8000" | .mit = [m(""; "192.0.2.80"; "lan"; 1; 4900000; 100000)]),
+      p("tcp"; 3000; "hand"; "wiki"; "node"; 41197; "laptop"; 180),
+      p("tcp"; 1716; "dienst"; "kdeconnect"; "kdeconnectd"; 8971; "alle"; 8640), p("udp"; 4242; "dienst"; "lan-mouse"; "lan-mouse"; 8972; "alle"; 8640),
+      (range(1714; 1725) | p("udp"; .; "dienst"; "kdeconnect"; "kdeconnectd"; 8971; "alle"; 8640)),
+      (p("tcp"; 3080; "dienst"; "kasse-web"; "node"; 21670; "laptop"; 2880) | .einheit = "kasse-web.service" | .rein = 12000 | .raus = 45000 | .summeRein = 9200000
+        | .summeRaus = 25800000 | .verbindungen = 3 | .ordner = "~/src/laden" | .befehl = "node server.js --port 3080"
+        | .mit = [m("librewolf"; "127.0.0.1"; "laptop"; 2; 9100000; 25700000), m("labor"; "198.51.100.40"; "tailscale"; 1; 100000; 100000)]),
+      (p("tcp"; 11434; "dienst"; "modell-tunnel"; "ssh"; 9574; "laptop"; 5760) | .einheit = "modell-tunnel.service" | .raus = 3000 | .summeRaus = 1400000 | .verbindungen = 1),
+      (range(35490; 35496) | p("tcp"; .; "sitzung"; "garten"; "claude"; .; "laptop"; 90)),
+      (p("tcp"; 22; "system"; "sshd"; "sshd"; 1180; "alle"; 8640) | .einheit = "sshd.service"), p("tcp"; 631; "system"; "cups"; "cupsd"; 1190; "laptop"; 8640),
+      p("udp"; 5353; "system"; "avahi-daemon"; "avahi-daemon"; 1170; "alle"; 8640)]}' >"$F/ports.json"
+}
+
 daten() { # invented data, SZENE changes it
   local szene=$1 jetzt
   jetzt=$(date +%s)
@@ -125,6 +156,7 @@ daten() { # invented data, SZENE changes it
   printf '%s\n' heim:802-11-wireless:activated:Heimnetz v-labor:vpn::Labor v-buero:wireguard::Büro 'v-defekt:vpn::Alt\: defekt' >"$F/vpn"
   echo '{"fehler":0,"platte":41,"dns":"ok"}' >"$F/warnungen.json"
   echo '{"text":""}' >"$F/schritt.json"
+  lauscher
   printf '%s\n' '{"text":"CTR 2","tooltip":"wiki (example/wiki:1)\nablage (example/db:2) [podman]"}' >"$F/container.json"
   printf '%s\n' '{"text":"3 ERR 15m","class":"warn","tooltip":"Failed units: 0\n  none\n\nJournal errors, last 15 min: 3\n\nLast errors this boot:\n"}' >"$F/protokoll.json"
   echo suspended >"$F/kamera"
@@ -136,7 +168,7 @@ daten() { # invented data, SZENE changes it
   case $szene in
   zwoelf | arbeit | stream) echo '{"text":"● Links im Wiki prüfen","class":"laeuft"}' >"$F/schritt.json" ;;&
   einsatz | stream | menue*) echo '{"vpn":"198.51.100.7","ziel":"192.0.2.42","netz":true,"lan":"192.0.2.17","tailscale":"198.51.100.23"}' >"$F/netz.json" ;;&
-  arbeit*) echo '{"git":{"ordner":"/tmp/home/src/laden","zweig":"kasse","geaendert":3,"vor":1,"nach":0},"ports":[{"port":8000,"offen":true},{"port":3000,"offen":false}],"bau":250}' >"$F/arbeit.json" ;;&
+  arbeit* | ports*) echo '{"git":{"ordner":"/tmp/home/src/laden","zweig":"kasse","geaendert":3,"vor":1,"nach":0},"ports":[{"port":8000,"offen":true},{"port":3000,"offen":false}],"bau":250}' >"$F/arbeit.json" ;;&
   einsatz | stream) echo '{"git":{"ordner":"/tmp/home/src/laden","zweig":"kasse","geaendert":3,"vor":1,"nach":0},"ports":[{"port":4444,"offen":true}],"bau":null}' >"$F/arbeit.json" ;;&
   *sitzungen*) sechs ;;&
   menue-sitzungen-leer) echo '[]' >"$F/sitzungen.json" ;;
@@ -195,11 +227,11 @@ fenster() { # fenster FLÄCHE APP-ID TITEL
 szene_fenster() {
   case $1 in
   leer) return 0 ;;
-  arbeit*) # few windows: everything on the right has room
+  arbeit* | ports*) # few windows: everything on the right has room
     fenster 1 cockpit HEAD
     fenster 1 cockpit laden
     fenster 1 kitty lage
-    [[ $1 == arbeit ]] || hyprctl eval "kacheln.setze(\"${1#arbeit-}\")" >/dev/null
+    [[ $1 != arbeit-* ]] || hyprctl eval "kacheln.setze(\"${1#arbeit-}\")" >/dev/null
     return 0
     ;;
   esac
@@ -484,9 +516,11 @@ testen_leiste() {
 
   echo '{"git":null,"ports":[],"bau":null}' >"$F/arbeit.json"
   vorne_neu
-  echo '{"leiste.geraete": false}' >~/.config/desktop/einstellungen.json # the net speed would be another in each photo
+  # the net speed would be another in each photo, and the button of the ports is there without one, too
+  echo '{"leiste.geraete": false, "leiste.ports": false}' >~/.config/desktop/einstellungen.json
   sleep 1.5
   leiste_foto /tmp/leer.ppm
+  echo '{"leiste.geraete": false}' >~/.config/desktop/einstellungen.json
   echo "$voll" >"$F/arbeit.json"
   vorne_neu
   pruefe "ein anderes Fenster vorn: git, Ports und Bau kommen" anders /tmp/leer.ppm
@@ -528,6 +562,65 @@ testen_leiste() {
   klick 25 20
   pruefe "noch einmal: Mitte" anordnung_ist mitte
   hyprctl eval 'kacheln.setze("auto")' >/dev/null
+}
+
+# ── test: the menu of the ports ──
+ports_da() { hyprctl layers | grep -q "namespace: leiste-menue-ports"; }
+ports_weg() { ! ports_da; }
+ports_foto() { grim -g "710,50 1530x1440" -t ppm "$1"; }
+wie_ports() { # wie_ports FILE: the menu looks as on the photo
+  ports_foto /tmp/jetzt.ppm
+  bilder_gleich "$1" /tmp/jetzt.ppm
+}
+nur_menue() { ports_weg && menue_da; }
+ports_auf() {
+  lua 'hl.dsp.global("quickshell:ports")'
+  bis ports_da
+  sleep 1.5 # the keyboard and the first data
+}
+testen_ports() {
+  ports_auf
+  tasten Down Return
+  pruefe "Enter auf einem Port kopiert seine Adresse" gerufen "portKopieren 192.0.2.17:8000" 1
+  pruefe "danach ist das Menü noch da" ports_da
+  tasten Right Return
+  pruefe "Pfeil rechts, Enter: der Browser" gerufen "portOeffnen http://192.0.2.17:8000" 1
+  pruefe "das Menü geht dafür zu" ports_weg
+  ports_auf
+  tasten Down Right Right Return
+  pruefe "die rohe Liste" gerufen "portsZeigen" 1
+  pruefe "auch dafür geht es zu" ports_weg
+  ports_auf
+  ports_foto /tmp/ports.ppm
+  tasten 4
+  sleep 0.3
+  pruefe "4 klappt „System“ auf" eval '! wie_ports /tmp/ports.ppm'
+  tasten 4 Home
+  pruefe "und wieder zu" wie_ports /tmp/ports.ppm
+  tasten Escape
+  pruefe "Esc schließt es" ports_weg
+  lua 'hl.dsp.global("quickshell:ports")'
+  lua 'hl.dsp.global("quickshell:ports")'
+  lua 'hl.dsp.global("quickshell:ports")'
+  sleep 2
+  pruefe "auf, zu und gleich wieder auf: die Zahlen kommen" wie_ports /tmp/ports.ppm
+  tasten Escape
+  ports_auf
+  super i
+  pruefe "Super+I: das große Menü kommt, dieses geht" nur_menue
+  ports_auf
+  pruefe "und umgekehrt: nur eines ist offen" eval '[[ $(hyprctl layers | grep -c "namespace: leiste-menue") == 1 ]]'
+  klick 300 800
+  pruefe "ein Klick daneben schließt es" ports_weg
+  ports_auf
+  : >"$XDG_RUNTIME_DIR/bar-stream-auto"
+  pruefe "der Stream-Modus schließt es" ports_weg
+  lua 'hl.dsp.global("quickshell:ports")'
+  sleep 1
+  pruefe "und solange geht es nicht auf" ports_weg
+  rm "$XDG_RUNTIME_DIR/bar-stream-auto"
+  sleep 1.5
+  pruefe "beim Schließen endet der Sammler" eval '! cat /proc/[0-9]*/cmdline | tr "\0" " " | grep -q "_attrappe [p]orts"'
 }
 
 # ── test: what the bar at the bottom had: Los, step, privacy, programs in the background, system ──
@@ -1182,7 +1275,7 @@ testen_meldungen() {
   local keine a b id
   sleep 2.5 # the sound is shown for a moment
   # without these there is free room for knopf_da to look at
-  echo '{"leiste.adresse": false, "leiste.git": false, "leiste.geraete": false}' >~/.config/desktop/einstellungen.json
+  echo '{"leiste.adresse": false, "leiste.ports": false, "leiste.git": false, "leiste.geraete": false}' >~/.config/desktop/einstellungen.json
   pruefe "ohne Meldung kein Knopf in der Leiste" eval '! knopf_da'
   menue_auf
   # shellcheck disable=SC2034 # used in the eval strings below
@@ -1425,6 +1518,15 @@ innen() {
       esac
       sleep 0.7
     fi
+    if [[ $arg == ports* ]]; then
+      if [[ $arg == ports-fehler ]]; then jq -c '.ports = [] | .fehler = "ss"' "$F/ports.json" >"$F/p" && mv "$F/p" "$F/ports.json"; fi
+      ports_auf
+      case $arg in
+      ports) tasten Down Down Down Down Down Down Down Right ;;
+      ports-udp) tasten Down Down Down Down Down Down ;;
+      esac
+      sleep 0.7
+    fi
     if [[ $arg == tmux-* ]]; then # the real menu, question and picker of tmux in a window; the names are invented
       sed "1s|.*|#!$BASH|" /arbeit >~/.local/bin/arbeit # whole, with the picker
       { echo "#!$(command -v python3)"; cat /tafel.py; } >~/.local/bin/tafel
@@ -1487,6 +1589,7 @@ innen() {
     testen_meldungen
     testen_funk
     testen_oben
+    testen_ports
     testen_leiste # last: it closes windows
     ;;
   esac
@@ -1513,7 +1616,7 @@ szenen=" arbeit arbeit-haupt arbeit-reiter leer alltag zwoelf einsatz stream war
 szenen+="menue-bluetooth menue-suche menue-wlan menue-wlan2 menue-vpn menue-funkaus "
 szenen+="menue-stream menue-stream-bluetooth menue-stream-wlan menue-stream-vpn "
 szenen+="menue-sitzungen-zu tmux-menue tmux-menue-schmal tmux-fenster tmux-zu tmux-zu-schmal tmux-wahl tmux-wahl-schmal tmux-wahl-stream tmux-wahl-stream-schmal tmux-claude tmux-claude-schmal tmux-claude-stream tmux-claude-stream-schmal tmux-git tmux-git-schmal tmux-git-stream tmux-git-stream-schmal tmux-einsatz tmux-einsatz-schmal tmux-einsatz-stream tmux-einsatz-stream-schmal tmux-rechner tmux-rechner-schmal tmux-rechner-stream tmux-rechner-stream-schmal menue-sitzungen menue-sitzungen-frage menue-sitzungen-leer menue-stream-sitzungen menue-kalender "
-szenen+="meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen "
+szenen+="meldung meldung-viele meldung-dringend meldung-ruhe meldung-stream menue-meldungen menue-stream-meldungen ports ports-udp ports-fehler "
 case $befehl in
 foto)
   arg=${2:-alltag}
@@ -1526,7 +1629,7 @@ last)
   ;;
 test)
   arg=${2:-}
-  [[ -z $arg || $arg == meldungen || $arg == sitzungen || $arg == leiste || $arg == oben ]] || { echo "desktop-probe: test, oder test mit meldungen, sitzungen, leiste, oben" >&2; exit 2; }
+  [[ -z $arg || $arg == meldungen || $arg == sitzungen || $arg == leiste || $arg == oben || $arg == ports ]] || { echo "desktop-probe: test, oder test mit meldungen, sitzungen, leiste, oben, ports" >&2; exit 2; }
   ;;
 hilfe | --hilfe | -h | --help) hilfe; exit 0 ;;
 *) hilfe >&2; exit 2 ;;

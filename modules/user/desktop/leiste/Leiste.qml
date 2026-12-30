@@ -34,7 +34,10 @@ PanelWindow { // qmllint disable uncreatable-type
 
     MouseArea { // under the buttons: a click beside them closes the menu
         anchors.fill: parent
-        onClicked: Daten.menueOffen = false
+        onClicked: {
+            Daten.menueOffen = false;
+            Daten.portsOffen = false;
+        }
     }
 
     Reihe {
