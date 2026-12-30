@@ -103,6 +103,11 @@ pkgs.testers.runNixOSTest {
         machine.start()
         machine.wait_for_unit("multi-user.target")
         ist("Papier", "light")
+        # The lingering user manager reads its units once: it must not start before the new ones are linked.
+        machine.wait_for_unit("user@1000.service")
+        hm = int(machine.succeed("systemctl show -P ActiveEnterTimestampMonotonic home-manager-vino.service"))
+        manager = int(machine.succeed("systemctl show -P InactiveExitTimestampMonotonic user@1000.service"))
+        assert 0 < hm <= manager, f"user manager started before Home Manager was done: {manager} < {hm}"
 
     with subtest("from a button of a service that ends at once"):
         machine.wait_for_unit("user@1000.service")
