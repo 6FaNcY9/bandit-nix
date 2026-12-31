@@ -97,12 +97,14 @@ def make_router(devices, lab_url, agent_tokens=None):
     return r, f"http://127.0.0.1:{srv.server_address[1]}"
 
 
-def call(url, method="GET", token=TOKEN, body=None, batch=False):
+def call(url, method="GET", token=TOKEN, body=None, batch=False, public=None):
     req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None)
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     if batch:
         req.add_header("X-Bnet-Batch", "1")
+    if public is not None:
+        req.add_header("X-Bnet-Public", public)
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read() or b"null")
@@ -305,6 +307,31 @@ def test_private_work_never_reaches_albert(lab):
     for path in ("/v1/chat/completions", "/api/chat"):
         assert call(base + path, "POST", body={"model": "m"})[1]["served_by"] == "bandit-lab"
     assert [(d["online"], d["ready"]) for d in call(base + "/devices")[1]] == [(True, False)] * 2
+
+
+def test_only_requests_marked_public_reach_albert(lab):
+    ((_, agent_url), calls), (_, url) = fake_agent("albert"), fake_llama()
+    pc = {"host": "albert", "kind": "pc", "private": False, "agent": agent_url}
+    live = {"host": "albert-live", "kind": "pc", "private": False, "llama": url, "models": ["m"]}
+    for dev, path in ((pc, "/api/chat"), (pc, "/v1/chat/completions"), (live, "/v1/chat/completions")):
+        r, base = make_router([dev], lab)
+        r.poll_once()
+        del calls[:]
+        for mark in (None, "", "0", "true", "1, 0"):
+            assert call(base + path, "POST", body={"model": "m"}, public=mark)[1]["served_by"] == "bandit-lab"
+        assert not [c for c in calls if c[0] == "POST"]  # not even a job start
+        assert call(base + path, "POST", body={"model": "m"}, public="1")[1]["served_by"] == dev["host"]
+        d = call(base + "/devices")[1][0]
+        assert (d["ready"], d["ready_public"]) == (False, True)
+
+
+def test_public_request_still_needs_the_pcs_permission(lab):
+    (_, url), calls = fake_agent("albert", allowed=False)
+    r, base = make_router([{"host": "albert", "kind": "pc", "private": False, "agent": url}], lab)
+    r.poll_once()
+    assert call(base + "/api/chat", "POST", body={"model": "m"}, public="1")[1]["served_by"] == "bandit-lab"
+    assert not [c for c in calls if c[0] == "POST"]
+    assert call(base + "/devices")[1][0]["ready_public"] is False
 
 
 def test_llama_server_still_loading_is_skipped(lab):

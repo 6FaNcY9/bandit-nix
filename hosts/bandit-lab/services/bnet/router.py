@@ -41,9 +41,10 @@ WORK_PATHS = ("/api/generate", "/api/chat", "/api/embed", "/api/embeddings",
               "/v1/chat/completions", "/v1/completions", "/v1/embeddings")
 
 
-def may_work(d):
-    """Requests carry private notes, searches and music taste: no work for a PC with "private": false (albert)."""
-    return d.get("private", True)
+def may_work(d, public=False):
+    """Requests carry private notes, searches and music taste: a PC with "private": false (albert) gets only
+    those the caller marks as public (header "X-Bnet-Public: 1")."""
+    return public or d.get("private", True)
 
 
 class ClientGone(Exception):
@@ -178,12 +179,14 @@ class Router:
                 s = self.states.get(d["host"]) or {}
                 fresh = now - s.get("fetched", 0) <= STALE_SEC
                 seen = self.last_seen.get(d["host"])
+                works = d["host"] in self.llama_up or bool(fresh and s.get("job_allowed"))
                 out.append({
                     "host": d["host"], "kind": d["kind"], "online": self._is_online(d),
                     "state": s.get("state"), "job": s.get("job"), "job_allowed": s.get("job_allowed"),
                     "models": d.get("models") if d.get("llama") else s.get("models"),
                     # gets work right now
-                    "ready": may_work(d) and (d["host"] in self.llama_up or bool(fresh and s.get("job_allowed"))),
+                    "ready": may_work(d) and works,
+                    "ready_public": works,  # ... if the request is marked public
                     "last_seen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seen)) if seen else None,
                 })
             return out
@@ -231,18 +234,18 @@ class Router:
         up.bnet_slot = False
         return up
 
-    def open_upstream(self, method, path, body, batch=False, client=None):
+    def open_upstream(self, method, path, body, batch=False, client=None, public=False):
         """Response from the first worker that takes the request, else from the lab Ollama. A batch request waits
         for its slot there and raises ClientGone when client (its socket) has hung up by then."""
         deadline = time.monotonic() + RELAY_TIMEOUT
-        order = [d["host"] for d in self.devices if d.get("agent") and may_work(d)] if path in WORK_PATHS else []
+        order = [d["host"] for d in self.devices if d.get("agent") and may_work(d, public)] if path in WORK_PATHS else []
         by_host = {d["host"]: d for d in self.devices}
         try:
             model = json.loads(body or b"{}").get("model")
         except (ValueError, AttributeError):
             model = None
         if path.startswith("/v1/"):
-            sticks = [d for d in self.devices if d.get("llama") and may_work(d) and
+            sticks = [d for d in self.devices if d.get("llama") and may_work(d, public) and
                       (not model or _model_key(model) in {_model_key(m) for m in d.get("models") or []})]
             while True:
                 with self.lock:
@@ -322,7 +325,8 @@ class Router:
                     body = self.rfile.read(n) if n else None
                     try:
                         up = router.open_upstream(self.command, self.path, body,
-                                                  self.headers.get("X-Bnet-Batch") == "1", self.connection)
+                                                  self.headers.get("X-Bnet-Batch") == "1", self.connection,
+                                                  self.headers.get("X-Bnet-Public") == "1")
                     except ClientGone:
                         return
                     except urllib.error.HTTPError as e:

@@ -21,7 +21,8 @@ run `install.ps1 -Config config.albert.json -TokenFile <file>`, delete the temp 
 ## Models on the PCs
 
 The lab Ollama on each PC has its own empty store (`C:\ProgramData\bnet\models`). The router only sends a
-request to a PC that has the model. Pull models once while nobody uses the PC, as admin at the PC:
+request to a PC that has the model. albert (`"private": false` in `devices.json`) gets only requests with the
+header `X-Bnet-Public: 1`: set it only for text a stranger may read. Pull models once while nobody uses the PC, as admin at the PC:
 
 ```powershell
 $env:OLLAMA_HOST = '127.0.0.1:11435'; Start-ScheduledTask bnet-ollama; Start-Sleep 5
