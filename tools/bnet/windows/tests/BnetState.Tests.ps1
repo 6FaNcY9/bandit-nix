@@ -46,9 +46,14 @@ Describe 'Get-BnetState' {
                Result = [pscustomobject]@{ State = 'idle'; JobAllowed = $true; Since = $t.AddSeconds(-900) } } })
         (Get-BnetState (S @{ InputIdleSec = 1 }) $busy $t).State | Should -Be 'light'
     }
-    It 'fullscreen video while unlocked stops' {
+    It 'fullscreen video while unlocked allows the job' {
         $r = Get-BnetState (S @{ Fullscreen = $true; MediaPlaying = $true; InputIdleSec = 900 }) (Prev 'idle' $t.AddSeconds(-900)) $t
         $r.State | Should -Be 'media'
+        $r.JobAllowed | Should -BeTrue
+    }
+    It 'a fullscreen game under load is heavy, not media' {
+        $r = Get-BnetState (S @{ Fullscreen = $true; InputIdleSec = 1; GpuPct = 85 }) (Prev 'media' $t.AddSeconds(-900)) $t
+        $r.State | Should -Be 'heavy'
         $r.JobAllowed | Should -BeFalse
     }
     It 'fullscreen with no input for 30 min is media' {

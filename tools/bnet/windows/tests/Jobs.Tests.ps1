@@ -113,7 +113,9 @@ Describe 'Get-BnetJobAllowed' {
         $c = Cfg $true; $c.SilenceOk = $false
         Get-BnetJobAllowed ([pscustomobject]@{ State = 'idle'; JobAllowed = $true }) $c | Should -BeFalse
     }
-    It 'a silent PC takes work only when idle, never next to a user' {
+    It 'a silent PC takes work when idle or during a film, never next to someone working' {
+        Get-BnetJobAllowed ([pscustomobject]@{ State = 'media'; JobAllowed = $true }) (Cfg $true) | Should -BeTrue
+        Get-BnetJobAllowed ([pscustomobject]@{ State = 'heavy'; JobAllowed = $false }) (Cfg $true) | Should -BeFalse
         Get-BnetJobAllowed ([pscustomobject]@{ State = 'light'; JobAllowed = $true }) (Cfg $true) | Should -BeFalse
         Get-BnetJobAllowed ([pscustomobject]@{ State = 'idle'; JobAllowed = $true }) (Cfg $true) | Should -BeTrue
     }

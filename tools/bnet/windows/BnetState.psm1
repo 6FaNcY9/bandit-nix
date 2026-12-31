@@ -23,22 +23,22 @@ function Get-BnetState {
     # Audio alone (a background YouTube tab) never blocks; we only decide for our job, never touch the user's apps.
     $watching = $Sample.Fullscreen -or ($Sample.DisplayRequired -and $Sample.InputIdleSec -lt $WatchingSec)
     $state =
-        if (-not $nobody -and $watching) { 'media' }
-        else {
-            # Load is checked before idle: a gamepad game or a long render has no mouse/keyboard input.
+        & {
+            # Load is checked first: a fullscreen game is not a film, and a gamepad game has no mouse/keyboard input.
             $window = @($History | Where-Object { $_ -and ($Now - $_.Time).TotalSeconds -le $WindowSec }) + $Sample
             $peak = ($window | ForEach-Object { [math]::Max([double]$_.CpuPct, [double]$_.GpuPct) } | Measure-Object -Maximum).Maximum
             # A mouse bump touches one or two ticks; someone working at the PC touches most of them.
             $ticks = @(@($History | Where-Object { $_ -and ($Now - $_.Time).TotalSeconds -le $ActiveWindowSec }) + $Sample |
                 Where-Object { $_.SessionActive -and -not $_.Locked -and $_.InputIdleSec -le 5 }).Count
             if ($peak -ge $LoadLimitPct) { 'heavy' }
+            elseif (-not $nobody -and $watching) { 'media' }
             elseif ($nobody -or $Sample.InputIdleSec -ge $IdleAfterSec) { 'idle' }
             elseif ($prev -and $prev.Result.State -eq 'idle' -and $ticks -lt $ActiveTicks) { 'idle' }
             else { 'light' }
         }
 
-    # idle and light both allow work, so moving between them keeps the settle clock running.
-    $usable = 'idle', 'light'
+    # idle, light and media (a film, owner 2026-12-31) allow work, so moving between them keeps the settle clock running.
+    $usable = 'idle', 'light', 'media'
     $since = $Now
     if ($prev) {
         $p = $prev.Result

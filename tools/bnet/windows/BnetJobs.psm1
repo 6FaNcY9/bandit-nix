@@ -108,7 +108,8 @@ function Update-BnetJob {
 function Get-BnetJobAllowed {
     param([Parameter(Mandatory, Position = 0)]$Result, [Parameter(Mandatory, Position = 1)][hashtable]$Cfg)
     # A silent PC never works next to its user: the power cap would also slow the user's own game.
-    if ($Cfg.Silence -and ($Result.State -ne 'idle' -or -not $Cfg.SilenceOk)) { return $false }
+    # A film is fine: the power cap keeps the PC quiet and a film needs little of it.
+    if ($Cfg.Silence -and ($Result.State -notin 'idle', 'media' -or -not $Cfg.SilenceOk)) { return $false }
     [bool]$Result.JobAllowed
 }
 
