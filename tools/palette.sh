@@ -64,7 +64,6 @@ row folder KI "Claude in Ordner …"
 row "kitty liefern" Bandit Liefern
 row "kitty --hold liefern -n" Bandit "Was wartet in liefern"
 row "kitty ssh bandit-lab" Bandit "Lab-Shell"
-row "xdg-open https://musik-app.$tn" Bandit Musik
 row "xdg-open https://daten.$tn" Bandit Datenbank
 row "xdg-open https://memory.$tn" Bandit Aufgaben
 row "xdg-open https://grafana.$tn" Bandit "Lab-Monitor"

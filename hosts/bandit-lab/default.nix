@@ -27,7 +27,6 @@ in {
       ./services/beszel
       ./services/vaultwarden
       ./services/memory
-      ./services/musik
       ./services/musik-suche
       ./services/searxng
       ./services/bsearch-web

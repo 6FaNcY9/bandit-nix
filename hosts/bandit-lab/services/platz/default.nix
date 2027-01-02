@@ -7,7 +7,7 @@
   pkgs,
   ...
 }: let
-  dirs = "/srv/sounds /srv/storage /srv/comfyui/models /srv/ollama /srv/models /srv/music";
+  dirs = "/srv/sounds /srv/storage /srv/comfyui/models /srv/ollama /srv/models";
   lab-platz = pkgs.writeShellApplication {
     name = "lab-platz";
     runtimeInputs = [pkgs.duperemove pkgs.btrfs-progs pkgs.coreutils pkgs.findutils pkgs.gnugrep config.nix.package];

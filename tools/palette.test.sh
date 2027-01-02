@@ -81,7 +81,7 @@ no() { if "$@"; then echo "FAIL at line ${BASH_LINENO[0]}: unexpected: $*" >&2; 
 
 PICK=Stream pal; grep -qx 'waybar-stream toggle' "$t/log"
 grep -q -- '-mesg Claude wartet: 2 · Stream AUS · Ziel 10.10.11.5' "$t/rofi.1.args"
-[[ $(rows | wc -l) == 22 ]]; rows | head -1 | grep -q 'Claude wartet: 2'
+[[ $(rows | wc -l) == 21 ]]; rows | head -1 | grep -q 'Claude wartet: 2'
 flags() { local f; for f in "${@:2}"; do grep -q -- "$f" "$1" || { echo "FAIL at line ${BASH_LINENO[0]}: no $f in $1" >&2; exit 1; }; done; } # flags <args file> <flag>...
 flags "$t/rofi.1.args" -dmenu -i -markup-rows "-format i" "-p befehl" "-theme retro-eighties" -no-show-icons "-theme-str window { width: 480px; } listview { lines: 14; }"
 grep -qw -- -no-sort "$t/rofi.1.args"                                                     # table order must win over fuzzy sorting
@@ -98,9 +98,9 @@ PICK='Ziel entfernen' pal; grep -qx 'pt target clear' "$t/log"
 PICK=Netz pal; grep -qx 'net-menu' "$t/log"
 PAL_DIM=DIM PAL_WARN=WARN PICK=x pal; grep -q 'color="WARN">Claude wartet: 2<' "$t/rofi.1"; grep -q 'color="DIM">Hacken' "$t/rofi.1"
 STREAM=on PICK=x pal; no grep -q '10\.10\.' "$t/rofi.1" "$t/rofi.1.args"; grep -q '•••' "$t/rofi.1"; grep -q 'Stream AN · Ziel •••' "$t/rofi.1.args"
-TARGET='' VPN='' PICK=x pal; if rows | grep -q Hacken; then false; fi; [[ $(rows | wc -l) == 19 ]]
+TARGET='' VPN='' PICK=x pal; if rows | grep -q Hacken; then false; fi; [[ $(rows | wc -l) == 18 ]]
 TARGET='a&b<c>' PICK=x pal; grep -q 'a&amp;b&lt;c&gt;' "$t/rofi.1"; grep -q 'Ziel a&amp;b&lt;c&gt;' "$t/rofi.1.args"
-TARGET='' PICK=x pal; [[ $(rows | wc -l) == 20 ]]; no grep -q 'Ziel' "$t/rofi.1.args"      # VPN row only
+TARGET='' PICK=x pal; [[ $(rows | wc -l) == 19 ]]; no grep -q 'Ziel' "$t/rofi.1.args"      # VPN row only
 WAIT=0 PICK=x pal; rows | head -1 | grep -q 'Claude: nichts offen'; no grep -q 'Claude wartet' "$t/rofi.1.args"
 LAGE=fail PICK=x pal; rows | head -1 | grep -q 'Claude: nichts offen'
 pal; [[ ! -s $t/log ]]                                                                    # Esc: nothing runs
@@ -128,7 +128,6 @@ PICK='Liefern' pal; grep -qx 'kitty liefern' "$t/log"
 PICK='Was wartet' pal; grep -qx 'kitty --hold liefern -n' "$t/log"
 PICK='Lab-Shell' pal; grep -qx 'kitty ssh bandit-lab' "$t/log"
 PICK='Datenbank' pal; grep -qx 'xdg-open https://daten.tail7facc9.ts.net' "$t/log"
-PICK='Musik' pal; grep -qx 'xdg-open https://musik-app.tail7facc9.ts.net' "$t/log"
 PICK=x pal; grep -q 'location: north west; anchor: north west; x-offset: 100px; y-offset: 200px;' "$t/rofi.1.args"
 CURSOR='1500, 990' PICK=x pal; grep -q 'x-offset: 1024px; y-offset: 442px;' "$t/rofi.1.args"   # kept on screen
 CURSOR=none PICK=x pal; no grep -q 'location' "$t/rofi.1.args"                                # no cursor: theme centre
