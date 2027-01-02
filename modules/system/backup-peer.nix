@@ -21,6 +21,8 @@
     ".gnupg"
     "Documents"
     "Pictures"
+    "Ablage" # reports, handoffs, audits
+    "Eingang" # where tools/aufraeumen moves loose files
     ".local/share/PrismLauncher/instances/*/minecraft/{saves,config,xaero*,screenshots}"
   ];
   # restic patterns (match at any depth). "result*" and "target" also catch
@@ -36,6 +38,8 @@
     ".venv"
     "__pycache__"
     ".gnupg/S.*"
+    # Holds a copy of a Claude login, pentest transcripts and ~/src/sec: does not leave the laptop.
+    "claude-env-20261221-014038.tar.gz"
   ];
 in {
   bandit.resticPeerServer = {

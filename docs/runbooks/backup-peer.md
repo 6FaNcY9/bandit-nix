@@ -24,9 +24,10 @@ What is backed up
   snapshot). Same prepare logic, separate staging dir `/var/backup/restic-staging-peer`;
   the unit is ordered after `restic-backups-lab.service` so they never overlap.
 - Laptop: the `include` list in `modules/system/backup-peer.nix` (home-relative, missing
-  entries are skipped): `src`, `.ssh`, `.gnupg`, `Documents`, `Pictures`, Prism
+  entries are skipped): `src`, `.ssh`, `.gnupg`, `Documents`, `Pictures`, `Ablage`, `Eingang`, Prism
   Launcher `saves/config/xaero*/screenshots`. Excludes: `node_modules`, `.direnv`,
-  `result`, `result-*`, `target`, `.cache`, `Downloads`, `.venv`, `__pycache__`.
+  `result`, `result-*`, `target`, `.cache`, `Downloads`, `.venv`, `__pycache__` and one archive in
+  `Ablage` with a login and pentest data in it.
   The sops age key (`~/.config/sops/age`) is intentionally not included.
 
 Security model: the port is opened only on `tailscale0` and only from the peer's
