@@ -120,11 +120,14 @@ in {
   };
 
   # A glibc bump leaves databases with an outdated collation version, and the next CREATE DATABASE
-  # (ensureDatabases in postgresql-setup) then fails activation. Refresh it first; never fail here.
+  # (ensureDatabases in postgresql-setup) then fails activation, because its template is outdated. Refresh
+  # the template first; never fail here. Only the template: the stamp of a database with data says that its
+  # text indexes were built with this glibc, so it is renewed by hand, after a backup and in this order:
+  # REINDEX DATABASE <db>; ALTER DATABASE <db> REFRESH COLLATION VERSION. Until then Postgres warns on connect.
   # Its own unit, not a preStart of postgresql-setup: a changed setup unit restarts Postgres on switch
   # (postgresql.target requires it, postgresql.service is partOf the target). partOf reruns it with Postgres.
   systemd.services.postgresql-collation-refresh = {
-    description = "Refresh outdated PostgreSQL collation versions";
+    description = "Refresh the outdated collation version of the PostgreSQL template";
     after = ["postgresql.service"];
     before = ["postgresql-setup.service"];
     wantedBy = ["postgresql-setup.service"];
@@ -137,9 +140,9 @@ in {
       User = "postgres";
     };
     script = ''
-      psql -d postgres -q -v ON_ERROR_STOP=1 <<'SQL' || echo "warning: collation version refresh failed; run ALTER DATABASE <db> REFRESH COLLATION VERSION by hand" >&2
+      psql -d postgres -q -v ON_ERROR_STOP=1 <<'SQL' || echo "warning: collation version refresh failed; run ALTER DATABASE template1 REFRESH COLLATION VERSION by hand" >&2
       SELECT format('ALTER DATABASE %I REFRESH COLLATION VERSION', datname) FROM pg_database
-      WHERE datcollversion <> pg_database_collation_actual_version(oid) \gexec
+      WHERE datname = 'template1' AND datcollversion <> pg_database_collation_actual_version(oid) \gexec
       SQL
     '';
   };
