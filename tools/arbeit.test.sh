@@ -178,6 +178,17 @@ out=$(a alpha "Fix den Bug")
 [[ $(sess) == alpha/fix-bug && $(claim alpha/fix-bug ordner) == "$S/alpha/.worktrees/fix-bug" ]] || die "subfolder: $(sess)"
 [[ $(wc -l <"$LOG.wt") == 1 ]] && grep -q "^wt new fix-bug in $S/alpha$" "$LOG.wt"
 [[ $out == *"alpha/fix-bug"* ]]
+# a Codex on a terminal blocks the folder like a Claude, `codex exec` (cx) does not
+reset
+mkdir -p "$t/state/codex"
+live c "$S/alpha" exec; mv "$ARBEIT_SESSIONS/${pids[-1]}.json" "$t/state/codex/"
+a alpha "Erster" >/dev/null
+[[ $(sess) == alpha ]] || die "codex exec blocks: $(sess)"
+reset
+mkdir -p "$t/state/codex"
+live c "$S/alpha"; mv "$ARBEIT_SESSIONS/${pids[-1]}.json" "$t/state/codex/"
+a alpha "Fix den Bug" >/dev/null
+[[ $(sess) == alpha/fix-bug ]] || die "Codex does not block: $(sess)"
 # a worktree is its own key: a session there does not block the main checkout
 reset
 mkdir -p "$S/alpha/.worktrees/w1"
@@ -1676,6 +1687,23 @@ vino "bash $tool vollmacht alpha 2h" j; [[ $(a vollmacht) == "alpha "*"noch 2 h"
 h vollmacht; [[ $rc == 0 && $out == alpha* ]] || die "HEAD cannot see it: $out"
 [[ $(stat -c %a "$t/state/vollmacht") == 600 ]] || die "mode"
 TMUX=x PICK='' a wahl --claude >/dev/null 2>&1 || true; gq -E 'alpha +[?] fragt .*\[Vollmacht 2 h\]' <"$LOG.fzf" || die "picker: $(cat "$LOG.fzf")"
+# Codex is no vino either: in a terminal, where nothing but its process tells, and from its sandbox, where only its variable does
+ln -s "$BASH" "$t/bin/codex"
+cx() { vino "codex -c 'bash $tool $1; echo rc=\$?'"; [[ $out == *rc=2* ]] || die "Codex may: $1: $out"; }
+cx 'vollmacht alpha 3h'; cx 'zu alpha --ja'; cx 'antwort alpha 1'; cx 'stopp alpha'; unberuehrt "$w"
+[[ $(a vollmacht) == "alpha "*"noch 2 h" ]] || die "Codex changed it: $(a vollmacht)"
+for x in 'vollmacht alpha 3h' 'zu alpha' 'antwort alpha: 1' 'stopp alpha'; do grep -qF "ABGELEHNT $x" "$t/state/protokoll" || die "Codex not logged: $x: $(cat "$t/state/protokoll")"; done
+rc=0; out=$(CODEX_THREAD_ID=x a zu alpha --ja 2>&1 </dev/null) || rc=$?; [[ $rc == 2 ]] || die "Codex in its sandbox may: $out"; unberuehrt "$w"
+# its permission prompt: after "Yes" no hook runs until the command ends, only the title tells
+c=$(tmux new-session -d -P -F '#{pane_id}' -s cx -c "$S/plain" codex --norc); p=$(tmux display -p -t "$c" '#{pane_pid}')
+mkdir -p "$t/state/codex"
+jq --arg p "$c" '.name = "cx" | .tmux = "cx" | .pane = $p | .sid = "sid-cx" | .agent = "codex" | .zustand = "fragt"' "$t/state/sitzungen/alpha.json" >"$t/state/sitzungen/cx.json"
+jq -n --argjson pid "$p" --arg ps "$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$p/stat")" --arg cwd "$S/plain" \
+  '{pid: $pid, procStart: $ps, sessionId: "sid-cx", cwd: $cwd, kind: "interactive", agent: "codex", status: "waiting", freigabe: true, statusUpdatedAt: (now * 1000 | floor)}' >"$t/state/codex/$p.json"
+tmux select-pane -t "$c" -T "[ ! ] Action Required | plain"; a liste | gq "^cx .*fragt" || die "Codex asks: $(a liste)"
+tmux select-pane -t "$c" -T "plain"; a liste | gq "^cx .*arbeitet" || die "Codex got its yes: $(a liste)"
+rm "$t/state/sitzungen/cx.json"; a liste | gq "^wild .*/plain$" && die "a Codex without a claim is listed as a Claude: $(a liste)"
+tmux kill-session -t =cx; rm "$t/state/codex/$p.json"
 # the question in full, then the answer: work goes on, and the log has it
 printf '{"type":"user","message":{"content":"Bau"}}\n' >"$ARBEIT_PROJECTS/p/sid-alpha.jsonl"
 h 'lies alpha'; [[ $out == *"OFFENE FRAGE 1: Welche"*"  2. Blau: ruhig"* ]] || die "lies: $out"
