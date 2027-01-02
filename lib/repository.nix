@@ -17,6 +17,14 @@
     "burpsuite"
     "caido-cli"
   ];
+  # names: the unfree packages to allow. Also used by modules/system/core.nix with the host's own list.
+  unfreePredicate = names: pkg: let
+    name = lib.getName pkg;
+  in
+    builtins.elem name names
+    # The NVIDIA driver closure needs cuda_nvml_dev, whose package name is
+    # versioned independently by nixpkgs.
+    || lib.hasPrefix "cuda_" name;
 in {
   system = "x86_64-linux";
 
@@ -123,7 +131,7 @@ in {
     };
   };
 
-  inherit unfreePackageNames;
+  inherit unfreePackageNames unfreePredicate;
 
   # Inspect-then-create Docker network as a oneshot systemd unit. A plain
   # `docker network create ... || true` would mask real daemon failures,
@@ -148,13 +156,7 @@ in {
     };
   };
 
-  allowUnfreePredicate = pkg: let
-    name = lib.getName pkg;
-  in
-    builtins.elem name unfreePackageNames
-    # The NVIDIA driver closure needs cuda_nvml_dev, whose package name is
-    # versioned independently by nixpkgs.
-    || lib.hasPrefix "cuda_" name;
+  allowUnfreePredicate = unfreePredicate unfreePackageNames;
 
   # Roles base16 cannot carry, keyed by a scheme's `scheme:` name and read by
   # modules/user/look.nix. Looks not listed focus on base0C and use their

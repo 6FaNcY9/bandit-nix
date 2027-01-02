@@ -438,6 +438,8 @@
           bandit = evaluatedPath self.nixosConfigurations.bandit.config.system.build.toplevel.drvPath;
           bandit-ci = evaluatedPath self.nixosConfigurations.bandit-ci.config.system.build.toplevel.drvPath;
           bandit-lab = evaluatedPath self.nixosConfigurations.bandit-lab.config.system.build.toplevel.drvPath;
+          bandit-linux = evaluatedPath self.nixosConfigurations.bandit-linux.config.system.build.toplevel.drvPath;
+          bandit-pi = evaluatedPath self.nixosConfigurations.bandit-pi.config.system.build.toplevel.drvPath;
           home = evaluatedPath self.nixosConfigurations.bandit.config.home-manager.users.${repoConfig.workstation.username}.home.activationPackage.drvPath;
         });
 
@@ -555,6 +557,7 @@
         test-aiia-deploy-gate
         test-aiia-deploy-root
         test-memory-mirror
+        test-lagebericht
         test-schlange
         test-memory-index
         test-memory-summarise

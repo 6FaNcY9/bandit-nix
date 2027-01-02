@@ -3,13 +3,7 @@
   config,
   ...
 }: {
-  nixpkgs.config.allowUnfreePredicate = pkg: let
-    name = lib.getName pkg;
-  in
-    builtins.elem name config.bandit.unfreePackageNames
-    # The NVIDIA driver closure needs cuda_nvml_dev, whose package name is
-    # versioned independently by nixpkgs.
-    || lib.hasPrefix "cuda_" name;
+  nixpkgs.config.allowUnfreePredicate = (import ../../lib/repository.nix {inherit lib;}).unfreePredicate config.bandit.unfreePackageNames;
 
   i18n.defaultLocale = "en_US.UTF-8";
   time.timeZone = "Europe/Vienna";
