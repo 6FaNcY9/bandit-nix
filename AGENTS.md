@@ -16,7 +16,7 @@ NixOS flake for `bandit` (Framework 13 AMD laptop) and `bandit-lab` (headless se
 - Worktrees live only under `.worktrees/` (gitignored; `wt new` adds the rule to `.git/info/exclude` where a repo lacks it), never next to the repo in `~/src`: one directory per repo.
 - Shipped branches are swept automatically: `tools/ship-claude --deploy` runs `wt sweep --apply` after the push. A branch goes with its worktree once nothing of its own is left (ancestor of `origin/main`, or every commit patch-equal on it). Kept: branches with own commits, branches that never got a commit, worktrees with uncommitted or untracked files, and worktrees a running process stands in. Ignored files in a removed worktree go with it.
 - By hand: `wt list` shows every branch with its state, `wt sweep` what would go, `wt sweep --apply` removes it.
-- The tip of every removed branch stays as the local ref `refs/archive/<date>/<branch>`; `wt restore <name>` brings the branch back.
+- The tip of every removed branch stays as the local ref `refs/archive/<time>/<branch>`; `wt restore <name>` brings the branch back.
 
 ## Agent routing
 

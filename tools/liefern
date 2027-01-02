@@ -307,8 +307,9 @@ schau)
     stamp=$(date +%F-%H%M)
     name=$(basename "$s")
     # a loose script in ~ is done and goes along (scripts that delete themselves are fine too)
+    # one free name for both: the same script delivered twice in a minute must not replace the first
+    while [[ -e $dir/fertig/$stamp-$name || -e $dir/fertig/$stamp-$name.eintrag ]]; do name=$i-$name; done
     if [[ -f $s && $(dirname "$s") == "$(realpath -- "$HOME")" ]]; then mv -- "$s" "$dir/fertig/$stamp-$name"; fi
-    [[ ! -e $dir/fertig/$stamp-$name.eintrag ]] || name=$i-$name
     mv -- "$e" "$dir/fertig/$stamp-$name.eintrag" ||
       echo "Nr. $i ist geliefert, der Eintrag ließ sich aber nicht wegräumen: $e" >>"$LIEFERN_NOTIZ"
   done

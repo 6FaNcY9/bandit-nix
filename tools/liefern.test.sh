@@ -73,6 +73,13 @@ echo j | l >/dev/null
 out=$(l -n); [[ $(sed -n 2p <<<"$out") == "Zuletzt geliefert:" && $(wc -l <<<"$out") == 5 ]]
 [[ $(sed -n 3p <<<"$out") =~ ^\ \ [0-9]{2}\.[0-9]{2}\.\ [0-9]{2}:[0-9]{2}\ \ (Drittes|Zweites|Erstes)\ Ding$ ]]
 
+# twice in the same minute: both scripts and both entries stay
+printf '#!/bin/sh\n[ "$1" = +%%F-%%H%%M ] && { echo 2030-01-01-1200; exit; }\nexec %s "$@"\n' "$(command -v date)" >"$t/bin/date"; chmod +x "$t/bin/date"
+for k in 1 2 3; do mk doppelt; echo "# $k" >>"$HOME/doppelt.sh"; l add "$HOME/doppelt.sh" "Doppelt" >/dev/null; echo j | l >/dev/null; done
+rm "$t/bin/date"
+[[ $(cat "$LIEFERN_DIR"/fertig/2030-01-01-1200-*doppelt.sh | grep -c '^# [123]$') == 3 ]]
+[[ $(compgen -G "$LIEFERN_DIR/fertig/2030-01-01-1200-*doppelt.sh.eintrag" | wc -l) == 3 ]]
+
 leer() { rm -f "$LIEFERN_DIR"/warten/*.eintrag "$t/log" "$t/gpg.log" "$t/gpg-fehler"; }
 # the same group waits (given, or the longest ~/src project in the name), another group runs on
 leer

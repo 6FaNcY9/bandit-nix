@@ -165,6 +165,22 @@ for how in tool script; do
   [[ $(snap "$H") == "$before" ]] || die "undo by $how not identical"
 done
 
+# failed_move: counted, exit 1, only what really moved is in the undo script
+fresh
+mk good.sh
+mk bad.sh
+printf '#!/bin/sh\ncase "$*" in *bad.sh*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mv)" >"$t/bin/mv"
+chmod +x "$t/bin/mv"
+rc=0
+out=$(a --apply --ziel "$t/z") || rc=$?
+rm "$t/bin/mv"
+id=$(basename "$(man)" .tsv)
+[[ $rc == 1 && $out == *"Verschoben: 1,"*"FEHLER: 1 nicht verschoben"* ]] || die "failed move: rc $rc, $out"
+[[ $(row bad.sh "$(man)") == "FEHLER "* && $(row good.sh "$(man)") == "UMZUG "* && -e $H/bad.sh ]]
+[[ $(grep -c '^mv ' "$t/s/zurueck-$id.sh") == 1 ]]
+grep -q 'good.sh' "$t/s/zurueck-$id.sh"
+grep -q 'FEHLER=1' "$t/s/log"
+
 # undo_never_overwrites: a new file at the old path is reported, not overwritten
 fresh
 mk clash.sh moved

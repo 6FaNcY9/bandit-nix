@@ -137,6 +137,19 @@ out=$(wt restore picked)
 [[ $(git rev-parse picked) == "$picked" && $out == "restored picked from refs/archive/"*"/picked;"* ]]
 no wt restore nope 2>/dev/null
 
+# the same branch name shipped twice on one day: both tips stay, restore takes the newer one
+git worktree add -q "$w/.worktrees/picked" picked
+commit "$w/.worktrees/picked" again
+again=$(git rev-parse picked)
+git merge -q --no-edit picked
+git push -q origin main
+sleep 1.1
+wt sweep --apply >/dev/null
+no branch picked
+[[ $(archived picked | grep -cxe "$picked" -e "$again") == 2 ]]
+wt restore picked >/dev/null
+[[ $(git rev-parse picked) == "$again" ]]
+
 # help works outside any git repo and changes nothing
 out=$(cd / && wt --hilfe)
 [[ $(head -1 <<<"$out") == "wt – "* && $out == *"Beispiel: wt new"* ]]

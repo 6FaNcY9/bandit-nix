@@ -295,7 +295,7 @@ for s in "${st[@]}"; do [[ $s == UMZUG ]] && umzug=$((umzug + 1)); done
 bleib=$((${#st[@]} - umzug))
 id=$(newid)
 zeile() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$1" "$(enc "${al[$2]}")" "$(enc "$3")" "${kl[$2]}" "${by[$2]}" "${gr[$2]}"; }
-zuviele=0
+zuviele=0 fehler=0
 if ((apply && umzug > LIMIT)) && [[ -z $inventar ]]; then zuviele=1; fi
 
 if ((apply == 0 || zuviele)); then
@@ -313,10 +313,9 @@ else
   for i in "${!st[@]}"; do
     s=${st[i]}
     if [[ $s == UMZUG ]]; then
-      mkdir -p -- "${ne[i]%/*}"
-      if ! { mv -n -- "${al[i]}" "${ne[i]}" && [[ -e ${ne[i]} && ! -e ${al[i]} && ! -L ${al[i]} ]]; }; then
-        s=FEHLER
-        umzug=$((umzug - 1))
+      if ! { mkdir -p -- "${ne[i]%/*}" && mv -n -- "${al[i]}" "${ne[i]}" && [[ -e ${ne[i]} && ! -e ${al[i]} && ! -L ${al[i]} ]]; }; then
+        s=FEHLER st[i]=FEHLER # not in the undo script: it never moved
+        umzug=$((umzug - 1)) fehler=$((fehler + 1))
       fi
     fi
     zeile "$s" "$i" "${ne[i]}" >>"$out"
@@ -331,13 +330,14 @@ else
     printf 'rmdir -- %q/* %q 2>/dev/null || true\n' "$ziel" "$ziel"
   } >"$undo"
   chmod +x "$undo"
-  logline "$id apply umzug=$umzug bleibt=$bleib"
+  logline "$id apply umzug=$umzug bleibt=$bleib$( ((fehler == 0)) || echo " FEHLER=$fehler")"
 fi
 
 # Summary in simple German (spec 4.4: counts per class, the "geheim?" list, the big ones).
 declare -A pk=() pg=()
 geheim=() gross=()
 for i in "${!st[@]}"; do
+  [[ ${st[i]} != FEHLER ]] || continue
   if [[ ${st[i]} == UMZUG ]]; then pk[${kl[i]}]=$((${pk[${kl[i]}]:-0} + 1)); else pg[${gr[i]}]=$((${pg[${gr[i]}]:-0} + 1)); fi
   [[ ${gr[i]} == 'geheim?' ]] && geheim+=("${al[i]##*/}")
   [[ ${gr[i]} == gross ]] && gross+=("${al[i]##*/} ($((by[i] / GIB)) GiB)")
@@ -351,5 +351,6 @@ for k in "${!pg[@]}"; do line+="$k ${pg[$k]} · "; done
 [[ -n $line ]] && echo "Bleiben (Grund): ${line% · }"
 ((${#geheim[@]})) && echo "Geheim? (nicht geöffnet, für vino): ${geheim[*]}"
 ((${#gross[@]})) && echo "Groß (bleibt): ${gross[*]}"
+((fehler == 0)) || echo "FEHLER: $fehler nicht verschoben, siehe Liste (Zeilen mit FEHLER)"
 echo "Liste: $out"
-exit 0
+((fehler == 0))
