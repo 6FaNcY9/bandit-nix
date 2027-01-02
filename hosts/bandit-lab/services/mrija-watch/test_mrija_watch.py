@@ -264,6 +264,7 @@ def test_rsync_failure_keeps_state(tmp_path, monkeypatch):
         "state_path": state_path,
         "maildir": empty_maildir,
         "geoip": FakeGeoIP(),
+        "sync_stamp": tmp_path / "synced",
         "remote": "x@host:www/",
         "keypath": "/dev/null",
         "ntfy_url": "http://127.0.0.1",
@@ -300,10 +301,12 @@ def test_post_ntfy_calls_lab_push(tmp_path, monkeypatch):
 
 def test_missing_or_stale_maildir_is_an_error(tmp_path, monkeypatch):
     monkeypatch.setattr(mw, "run_rsync_manifest", lambda *a: "")
+    (tmp_path / "synced").touch()
     cfg = {
         "state_path": tmp_path / "state.json",
         "maildir": tmp_path / "gone",
         "geoip": FakeGeoIP(),
+        "sync_stamp": tmp_path / "synced",
         "remote": "x@host:www/",
         "keypath": "/dev/null",
         "ntfy_url": "http://127.0.0.1",
@@ -319,5 +322,43 @@ def test_missing_or_stale_maildir_is_an_error(tmp_path, monkeypatch):
     assert mw.run_collect(cfg)["errors"] == []
     assert (tmp_path / "last-success").exists()
     old = time.time() - 80 * 3600
+    # an old mail after a fresh sync is fine, an old sync is not, also with a new mail
     os.utime(mail / "1.M1.host", (old, old))
+    assert mw.run_collect(cfg)["errors"] == []
+    os.utime(mail / "1.M1.host")
+    os.utime(tmp_path / "synced", (old, old))
     assert any("Mail-Sync" in e for e in mw.run_collect(cfg)["errors"])
+
+
+def test_unreadable_mail_is_read_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(mw, "run_rsync_manifest", lambda *a: "")
+    box = tmp_path / "mail" / "info" / "cur"
+    box.mkdir(parents=True)
+    for n in (1, 2, 3):
+        (box / f"{n}.M1.host").write_bytes(b"From: a@b\r\nSubject: hi\r\n\r\nx\r\n")
+    (tmp_path / "synced").touch()
+    cfg = {
+        "state_path": tmp_path / "state.json",
+        "maildir": tmp_path / "mail",
+        "geoip": FakeGeoIP(),
+        "sync_stamp": tmp_path / "synced",
+        "remote": "x@host:www/",
+        "keypath": "/dev/null",
+        "ntfy_url": "http://127.0.0.1",
+        "ntfy_topic": "mrija",
+        "ntfy_token": "t",
+    }
+
+    def broken(path, *a, **k):
+        if str(path).endswith("2.M1.host"):
+            raise PermissionError(path)
+        return open(path, *a, **k)
+
+    monkeypatch.setattr(mw, "open", broken, raising=False)
+    meta = mw.run_collect(cfg)
+    assert meta["errors"] == ["1 Mails nicht lesbar"]
+    assert mw.load_state(cfg["state_path"])["maildir_cursor"] == {"info": "1.M1.host"}
+    monkeypatch.undo()
+    monkeypatch.setattr(mw, "run_rsync_manifest", lambda *a: "")
+    assert mw.run_collect(cfg)["errors"] == []
+    assert mw.load_state(cfg["state_path"])["maildir_cursor"] == {"info": "3.M1.host"}

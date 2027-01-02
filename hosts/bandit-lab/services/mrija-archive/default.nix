@@ -43,6 +43,8 @@ in {
       "d /srv/containers/mrija-archive/deploy 0750 ${username} users -"
       "d ${maildir} 0750 ${username} users -"
       "d ${data} 0750 ${username} users -"
+      # time of the last complete sync, read by mrija-watch; made here so that its clock starts with the deploy
+      "f /var/lib/mrija-archive-sync/last-success 0600 ${username} users -"
       "C+ /srv/containers/mrija-archive/deploy/known_hosts 0644 root root - ${./thehost-known_hosts}"
     ];
 
@@ -55,6 +57,7 @@ in {
         // {
           Type = "oneshot";
           User = username;
+          StateDirectory = "mrija-archive-sync";
           EnvironmentFile = envFile;
           LoadCredential = [
             "mrija-api-key:${config.sops.secrets."mrija-api-key".path}"
@@ -193,6 +196,7 @@ in {
             case "''${status}" in
               "Sync complete"*)
                 ${pkgs.coreutils}/bin/printf '%s\n' "''${status}"
+                ${pkgs.coreutils}/bin/touch "''${STATE_DIRECTORY}/last-success"
                 ;;
               *)
                 ${pkgs.coreutils}/bin/printf \

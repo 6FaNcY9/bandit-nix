@@ -54,6 +54,8 @@ in
 
     # --- Scenario A + D: a planted mu-plugins file pushes high priority, and no
     # post ever contains the password token from the Maildir subject.
+    touch synced
+    export MRIJA_SYNC_STAMP=$PWD/synced
     export STATE_DIR=$PWD/sx MRIJA_MAILDIR=$maildir
     RSYNC_MANIFEST=$PWD/manifest1 mrija-watch collect   # baseline
     rm -f posts-*

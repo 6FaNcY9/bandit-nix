@@ -91,6 +91,7 @@ class MailFindings:
     risky_attach_total: int = 0
     risky_attach_seen: int = 0
     spoof_spf_fail: int = 0
+    unreadable: int = 0
     new_cursor: dict = field(default_factory=dict)
 
 
@@ -161,7 +162,9 @@ def _count_risky_attachments(msg) -> int:
 def scan_mail(maildir: Path, cursor: dict, geoip) -> MailFindings:
     """Scan each mailbox's cur/ and new/ for files newer than cursor[mailbox].
 
-    Reads mail content but stores only privacy-safe counts and codes.
+    Reads mail content but stores only privacy-safe counts and codes. A mail
+    that cannot be read holds the cursor of its mailbox in front of it: it and
+    the mails after it are looked at again on the next run.
     """
     maildir = Path(maildir)
     out = MailFindings(new_cursor=dict(cursor))
@@ -171,7 +174,7 @@ def scan_mail(maildir: Path, cursor: dict, geoip) -> MailFindings:
     for box_dir in sorted(p for p in maildir.iterdir() if p.is_dir()):
         mailbox = box_dir.name
         last = cursor.get(mailbox, "")
-        high = last
+        read, unreadable = [last], []
         for sub in ("cur", "new"):
             d = box_dir / sub
             if not d.is_dir():
@@ -179,13 +182,13 @@ def scan_mail(maildir: Path, cursor: dict, geoip) -> MailFindings:
             for f in sorted(d.iterdir()):
                 if not f.is_file() or f.name <= last:
                     continue
-                if f.name > high:
-                    high = f.name
                 try:
                     with open(f, "rb") as fh:
                         msg = parser.parse(fh)
                 except OSError:
+                    unreadable.append(f.name)
                     continue
+                read.append(f.name)
                 seen = _is_seen(f.name)
                 if _is_ndr(msg):
                     out.ndr_per_mailbox[mailbox] = (
@@ -204,6 +207,8 @@ def scan_mail(maildir: Path, cursor: dict, geoip) -> MailFindings:
                 out.risky_attach_total += risky
                 if seen:
                     out.risky_attach_seen += risky
+        out.unreadable += len(unreadable)
+        high = max((n for n in read if not unreadable or n < min(unreadable)), default="")
         if high:
             out.new_cursor[mailbox] = high
     return out
@@ -335,7 +340,7 @@ def diff_dns(old: dict, new: dict) -> DnsFindings:
 NDR_INSTANT = 20
 # This many authenticated NDRs from outside AT push instantly.
 FOREIGN_NDR_INSTANT = 3
-# Newest mail older than this: the archive sync counts as stuck (a quiet weekend may bring no mail).
+# Last complete sync older than this: the archive sync counts as stuck.
 SYNC_STALE_HOURS = 72
 
 
@@ -590,8 +595,16 @@ def run_collect(cfg) -> dict:
         if not http_ok:
             errors.append("web nicht erreichbar")
 
+    if mail.unreadable:
+        errors.append(f"{mail.unreadable} Mails nicht lesbar")
+
     newest = _maildir_newest_mtime(cfg["maildir"])
-    sync_age = (time.time() - newest) / 3600.0 if newest else 0.0
+    # The stamp of the last complete sync, not the age of the newest mail: a quiet week is no fault.
+    try:
+        synced = os.path.getmtime(cfg["sync_stamp"])
+    except OSError:
+        synced = 0.0
+    sync_age = (time.time() - synced) / 3600.0
     # No mail seen means nothing was checked: never report that as quiet.
     if not newest:
         errors.append("Mail-Archiv leer oder fehlt")
@@ -663,6 +676,9 @@ def _cfg_from_env() -> dict:
         "state_path": state_dir / "state.json",
         "maildir": Path(
             env.get("MRIJA_MAILDIR", "/srv/containers/mrija-archive/maildir")
+        ),
+        "sync_stamp": env.get(
+            "MRIJA_SYNC_STAMP", "/var/lib/mrija-archive-sync/last-success"
         ),
         "geoip": GeoIP(env.get("MRIJA_GEOIP")),
         "remote": env.get(

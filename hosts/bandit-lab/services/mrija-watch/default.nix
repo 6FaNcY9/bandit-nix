@@ -92,8 +92,9 @@ in {
           Type = "oneshot";
           User = username;
           EnvironmentFile = ntfyEnv;
+          TimeoutStartSec = "1min"; # oneshot has none by default
           ExecStart = pkgs.writeShellScript "mrija-watch-crash" ''
-            ${pkgs.callPackage ../ntfy/lab-push.nix {}}/bin/lab-push \
+            ${pkgs.callPackage ../ntfy/lab-push.nix {}}/bin/lab-push --max-time 20 \
               -H "Title: Mrija: watcher crashed" \
               -H "Priority: high" \
               --data-raw "Mrija: watcher crashed, bitte Logs prüfen" || echo "mrija-watch-crash: ntfy notification failed" >&2
