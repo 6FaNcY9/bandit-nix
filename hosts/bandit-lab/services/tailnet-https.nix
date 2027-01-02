@@ -24,7 +24,6 @@
     memory-firma = "http://127.0.0.1:8770"; # services/memory: shared company store, same front
     bnet = "http://127.0.0.1:47810"; # services/bnet: device list + Ollama routing (bearer token on top of the policy grant)
     daten = "http://127.0.0.1:8484"; # services/daten: Grist (no login of its own: the policy grant is the access control)
-    samples = "http://127.0.0.1:8001"; # services/samples: Datasette, read-only (no login of its own: the policy grant is the access control)
   };
   serve = name: target: ''
     if ! timeout 30 tailscale serve --service=svc:${name} --https=443 ${target}; then

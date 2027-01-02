@@ -27,14 +27,12 @@ in {
       ./services/beszel
       ./services/vaultwarden
       ./services/memory
-      ./services/musik-suche
       ./services/searxng
       ./services/bsearch-web
       ./services/lagebericht
       ./services/labdash
       ./services/platz
       ./services/daten
-      ./services/samples
       ./services/sounds-share
       ./services/dns
       ./services/bnet

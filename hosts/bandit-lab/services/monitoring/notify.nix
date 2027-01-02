@@ -73,7 +73,7 @@
   criticalUnits =
     lib.optionals mc ["minecraft-server-paper" "minecraft-server-velocity"]
     ++ import ./backup-units.nix mc
-    ++ ["restic-check" "memory-web" "memory-albert-web" "memory-firma-web" "memory-summarise" "memory-mirror" "memory-index" "mrija-archive-sync" "lagebericht" "musik-suche"]
+    ++ ["restic-check" "memory-web" "memory-albert-web" "memory-firma-web" "memory-summarise" "memory-mirror" "memory-index" "mrija-archive-sync" "lagebericht"]
     ++ lib.optional (mc && config.bandit-lab.mcbots.enable) "docker-mcbots";
 in {
   # The memory*.service units come from the podman quadlet generator, so their OnFailure goes in the .container file.
