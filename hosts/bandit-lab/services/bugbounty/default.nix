@@ -53,7 +53,7 @@
     ++ lib.filter (lib.hasPrefix "docker-mcbots") (lib.attrNames config.systemd.services);
   # nix-minecraft's console sockets would start the servers again on any write
   stopSockets = lib.optionals mc ["minecraft-server-paper" "minecraft-server-velocity"];
-  stopTimers = lib.optional mc "minecraft-backup" ++ ["werbung-bump" "werbung-members" "lab-update-apply"];
+  stopTimers = lib.optional mc "minecraft-backup" ++ ["werbung-bump" "werbung-members" "lab-update-apply" "memory-summarise"];
 
   mask = _: {enable = lib.mkForce false;};
 

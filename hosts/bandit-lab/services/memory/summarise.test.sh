@@ -12,7 +12,7 @@ case "$*" in
   */devices*) echo "[{\"host\":\"slayer-live\",\"ready\":$READY,\"models\":[\"gemma4:12b-it-qat\"]}]" ;;
   *47810/v1/chat/completions*) cat >/dev/null; echo slayer >> "$T/calls"
     printf '{"choices":[{"finish_reason":"%s","message":{"content":"## Goal\\nfrom slayer"}}]}\n%s' "$FINISH" "$HOST_IS" ;;
-  *11434/api/chat*) cat >/dev/null; echo lab >> "$T/calls"; echo '{"message":{"content":"## Goal\nfrom lab"}}' ;;
+  *11434/api/chat*) body=$(cat); echo lab >> "$T/calls"; [[ $body != *broken* ]] || exit 22; echo '{"message":{"content":"## Goal\nfrom lab"}}' ;;
   *) echo "unexpected: $*" >> "$T/calls"; exit 22 ;;
 esac
 EOF
@@ -33,4 +33,9 @@ HOST_IS=bandit-lab check slayer,lab lab "slayerpc went away: the lab does it wit
 FINISH=length check slayer,lab lab "cut off answer"
 READY=false check lab lab "slayerpc is off or runs Windows"
 CREDENTIALS_DIRECTORY=/nonexistent check lab lab "no router token"
+# one file fails: it stays, the next one is still done, the run ends with an error
+MEMORY_STORE=$(mktemp -d "$t/store.XXXX"); mkdir "$MEMORY_STORE/inbox"
+echo "USER: broken" > "$MEMORY_STORE/inbox/n1.md"; echo "USER: hi" > "$MEMORY_STORE/inbox/n2.md"
+if READY=false bash "$here/summarise.sh" > "$t/out" 2>&1; then fail "a failed file ends with success"; fi
+[ -e "$MEMORY_STORE/inbox/n1.md" ] && [ -e "$MEMORY_STORE/sessions/n2.md" ] && [ ! -e "$MEMORY_STORE/inbox/n2.md" ] || fail "one broken file: $(cat "$t/out")"
 echo PASS

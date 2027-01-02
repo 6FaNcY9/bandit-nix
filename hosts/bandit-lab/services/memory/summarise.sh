@@ -1,7 +1,7 @@
 # Turns raw session transcripts that devices drop into the store's inbox/ (via
 # the MCP tool bm_write) into short session notes. slayerpc's gemma4 does it while its live stick runs (through the
 # bnet router, which never gives private work to albert), otherwise the lab's own Ollama.
-# A file that fails stays in the inbox and is retried on the next run.
+# A file that fails stays in the inbox and is retried on the next run; the run then ends with an error.
 store=${MEMORY_STORE:-/srv/containers/memory/data/basic-memory}
 # mistral was fast but reported plans as done; qwen3-coder:30b got the facts right (2026-11-11).
 model=${MEMORY_MODEL:-qwen3-coder:30b}
@@ -33,6 +33,7 @@ ask_slayer() { # prints nothing when slayerpc did not do it: the router's lab fa
 }
 
 shopt -s nullglob
+failed=0
 mkdir -p "$store/sessions"
 for file in "$store"/inbox/*.md; do
   # Named <day>-<device>-<project>-<session8> by the device's hook.
@@ -50,6 +51,7 @@ for file in "$store"/inbox/*.md; do
     | curl -fsS -m 900 "$url/api/chat" -d @- | jq -r '.message.content // empty') || summary=
   if [ -z "$summary" ]; then
     echo "no summary for $name, will retry" >&2
+    failed=1
     continue
   fi
   tags=$(awk '/^tags:/ {t=1; next} t && /^- / {print; next} t {exit}' "$file" | grep -v '^- inbox$' || true)
@@ -63,8 +65,10 @@ for file in "$store"/inbox/*.md; do
   } > "$tmp" || ! mv -f "$tmp" "$out"; then
     rm -f "$tmp"
     echo "write failed for $name, will retry" >&2
+    failed=1
     continue
   fi
   rm -f "$file"
   echo "summarised $name"
 done
+exit "$failed"
