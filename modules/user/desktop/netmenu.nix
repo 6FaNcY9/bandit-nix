@@ -75,12 +75,21 @@
     Unit.Description = "Refresh public IP cache";
     Service = {
       Type = "oneshot";
-      ExecStart = "${pkgs.curl}/bin/curl -s https://ifconfig.me";
-      StandardOutput = "file:%t/public-ip-cache";
+      # Only an address replaces the cache; an error page or an empty answer fails.
+      ExecStart = "${pkgs.writeShellScript "public-ip-refresh" ''
+        ip=$(${pkgs.curl}/bin/curl -fsS --max-time 10 https://ifconfig.me) || exit
+        [[ $ip =~ ^[0-9a-fA-F.:]+$ ]] || { echo "not an address" >&2; exit 1; }
+        echo "$ip" >"$1.new" && ${pkgs.coreutils}/bin/mv "$1.new" "$1"
+      ''} %t/public-ip-cache";
       # The user manager starts at boot (linger), some seconds before the network is up.
       Restart = "on-failure";
       RestartSec = 30;
     };
     Install.WantedBy = ["default.target"];
+  };
+  systemd.user.timers.public-ip-refresh = {
+    Unit.Description = "Refresh public IP cache";
+    Timer.OnCalendar = "*:0/15"; # another network or VPN brings another address
+    Install.WantedBy = ["timers.target"];
   };
 }
