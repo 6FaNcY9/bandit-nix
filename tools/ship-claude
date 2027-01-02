@@ -18,8 +18,8 @@
 # nothing; when not, the ship is still done and a note says so ($LIEFERN_NOTIZ). Safe to run again: what is on main
 # already is not shipped twice. --merge MSG makes one signed merge commit of one SHA instead of cherry-picks.
 # --check CMD runs in the worktree before the push (bash -euo pipefail); when it fails, nothing is pushed.
-# --dry-run skips signing, the signature check, the build and lab-apply (for tests). With --push it stops before the
-# push; with --deploy it still pushes to the remote.
+# --dry-run skips signing, the signature check and the build (for tests). With --push or --deploy it stops before the
+# push: nothing leaves the laptop, no sweep, no lab-apply.
 set -euo pipefail
 
 args=("$@")
@@ -127,7 +127,7 @@ else
 fi
 [[ -z $check ]] || (cd "$wt" && bash -euo pipefail -c "$check") || { echo "the check failed, nothing pushed" >&2; exit 1; }
 
-if ((push && dry)); then
+if (((push || deploy) && dry)); then
   echo "dry run: not pushed"
   exit 0
 fi
@@ -155,14 +155,15 @@ if ((dry == 0)); then
   # The checks CI leaves out (test-nixos-config.yml, private input). One after the other: together they need too much memory.
   lab_checks=(backup-peer lab-backup lab-containers lab-guests lab-kernel lab-mcbots lab-minecraft lab-reliability
     lab-surface lab-update lab-vm local-privilege output-evaluation sops-isolation)
-  # the same four as the check output-evaluation in flake.nix; the test compares them
+  # the same six as the check output-evaluation in flake.nix; the test compares them
   outputs=(bandit.config.system.build.toplevel bandit-ci.config.system.build.toplevel bandit-lab.config.system.build.toplevel
+    bandit-linux.config.system.build.toplevel bandit-pi.config.system.build.toplevel
     bandit.config.home-manager.users.vino.home.activationPackage)
   for c in "${lab_checks[@]}"; do
     [[ " ${SHIP_SKIP:-} " != *" $c "* ]] || { skipped+=("$c"); continue; }
     echo "check: $c"
     if [[ $c == output-evaluation ]]; then
-      # Evaluates four systems. In one process that took over 8 GB (2026-12-25), so here: one process each.
+      # Evaluates six outputs. In one process four of them took over 8 GB (2026-12-25), so here: one process each.
       for a in "${outputs[@]}"; do
         am_lab "eval --raw" "nixosConfigurations.$a.drvPath" >/dev/null
       done
@@ -177,15 +178,14 @@ not_checked() { ((${#skipped[@]} == 0)) || echo "NOT CHECKED (SHIP_SKIP): ${skip
 # shellcheck disable=SC2034 # read by the EXIT trap
 ok=1
 if ((deploy)); then
-  git -C "$wt" push "$remote" HEAD:main
-  echo "pushed: $(git -C "$wt" rev-parse --short HEAD) to $remote/main"
+  git -C "$wt" push "$remote" "$rev:refs/heads/main"
+  echo "pushed: ${rev:0:7} to $remote/main"
   not_checked
   git -C "$repo" worktree remove "$wt"
   # Shipped branches and their clean worktrees go by default. A worktree somebody stands in (often --repo itself)
   # is skipped and goes with the next sweep. A failed sweep never fails the ship.
   (cd "$repo" && exec "$(dirname "$(realpath "$0")")/wt" sweep --apply --base "$remote/main") ||
     echo "warning: wt sweep failed; the ship is done, run it by hand: wt sweep" >&2
-  ((dry)) && exit 0
   command -v lab-apply >/dev/null || { echo "no lab-apply here: the hourly timer deploys it" >&2; exit 0; }
   # The finger prompt comes after the build, a minute or more after the start, and timed out three times while the
   # owner looked away (2026-10-17): call them back to it with a bell, a sound and a desktop notice.
@@ -206,9 +206,9 @@ if ((deploy)); then
   dismiss
   exec lab-apply
 fi
-echo "ready: $(git -C "$wt" rev-parse --short HEAD) on $remote/main in $wt"
+echo "ready: ${rev:0:7} on $remote/main in $wt"
 not_checked
 echo "THIS DEPLOYS (changes restarting docker-minecraft disconnect players). You run:"
-echo "  git -C $wt push $remote HEAD:main"
+echo "  git -C $wt push $remote $rev:refs/heads/main"
 echo "afterwards:"
 echo "  git -C $repo worktree remove $wt"

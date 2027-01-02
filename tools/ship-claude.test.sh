@@ -16,18 +16,53 @@ git checkout -q main; echo dirty >f   # uncommitted work that must not leak
 before=$(git -C "$t/origin.git" rev-parse main)
 
 out=$("$here/ship-claude" --dry-run --repo "$t/work" "$sha")
-grep -q "git -C .* push origin HEAD:main" <<<"$out"
 wt=$(sed -n 's/^ready: .* in //p' <<<"$out")
+grep -q "git -C .* push origin $(git -C "$wt" rev-parse HEAD):refs/heads/main" <<<"$out"
 [[ $(git -C "$wt" show HEAD:g) == b ]]                  # feature landed
 [[ $(git -C "$wt" show HEAD:f) == a ]]                  # dirty file did not
 [[ $(git -C "$t/origin.git" rev-parse main) == "$before" ]]  # nothing pushed
 [[ $(cat "$t/work/f") == dirty ]]                       # work tree untouched
 git -C "$t/work" worktree remove --force "$wt"
 
-# --deploy: pushes once everything passed and removes its worktree (lab-apply is skipped in a dry run),
+# fake gpg: signs and verifies without a key; while $t/no-key exists it fails like a passphrase window that timed out
+mkdir "$t/bin"
+cat >"$t/bin/gpg" <<EOF
+#!/usr/bin/env bash
+cat >/dev/null
+[[ ! -e $t/no-key ]] || { echo "Timeout" >&2; exit 2; }
+if [[ " \$* " == *" --verify "* ]]; then
+  echo "[GNUPG:] NEWSIG"; echo "[GNUPG:] GOODSIG 0000000000000000 t"; echo 'gpg: Good signature from "t"' >&2
+else
+  printf '%s\n' "-----BEGIN PGP SIGNATURE-----" "" "x" "-----END PGP SIGNATURE-----"; echo "[GNUPG:] SIG_CREATED " >&2
+fi
+EOF
+# the builds before a deploy run on the lab: a fake ssh writes down what it is asked and fails for the word in $t/red;
+# the fake nix here only copies the source and fails for anything else;
+# stand-ins for the steps after the push, so that no test ever reaches the real sudo or lab-apply
+cat >"$t/bin/nix" <<EOF
+#!/usr/bin/env bash
+[[ "\$*" == "flake archive --json --to ssh-ng://bandit-lab "* && ! -e $t/no-lab ]] || { echo "nix on the laptop: \$*" >&2; exit 1; }
+echo '{"inputs":{},"path":"/nix/store/x-source"}'
+EOF
+cat >"$t/bin/ssh" <<EOF
+#!/usr/bin/env bash
+[[ "\$*" == *" bandit-lab nix "*" 'path:/nix/store/x-source#"* ]] || { echo "unexpected ssh: \$*" >&2; exit 1; }
+cmd=\${!#}; echo "\${cmd#nix }" >>"$t/nix.log"
+[[ ! -s $t/red || "\$*" != *"\$(cat "$t/red")"* ]]
+EOF
+for x in sudo lab-apply notify-send makoctl pw-play; do printf '#!/bin/sh\nexit 0\n' >"$t/bin/$x"; done
+chmod +x "$t"/bin/*; PATH=$t/bin:$PATH
+
+# --dry-run --deploy pushes nothing, sweeps nothing and leaves no worktree
+out=$("$here/ship-claude" --dry-run --deploy --repo "$t/work" "$sha")
+grep -qx "dry run: not pushed" <<<"$out"
+[[ $(git -C "$t/origin.git" rev-parse main) == "$before" && $(git worktree list | wc -l) -eq 1 && ! -e $t/nix.log ]]
+git rev-parse -q --verify refs/heads/feat >/dev/null
+
+# --deploy: pushes once everything passed and removes its worktree,
 # then sweeps: the shipped branch and its clean worktree go, its tip stays as an archive ref
 git worktree add -q "$t/work/.worktrees/feat" feat
-out=$("$here/ship-claude" --dry-run --deploy --repo "$t/work" "$sha")
+out=$("$here/ship-claude" --deploy --repo "$t/work" "$sha")
 grep -q "^pushed: " <<<"$out"
 [[ $(git -C "$t/origin.git" show main:g) == b ]]         # the feature is on origin/main now
 [[ $(git -C "$t/work" worktree list | wc -l) -eq 1 ]]   # and no worktree is left, neither its own nor the branch's
@@ -39,7 +74,7 @@ if git rev-parse -q --verify refs/heads/feat >/dev/null; then echo "shipped bran
 # a failing sweep (here: no wt next to the script) warns and does not fail the ship
 git checkout -qb feat2; echo c >h; git add h; git commit -qm feature2; sha2=$(git rev-parse HEAD); git checkout -q main
 mkdir "$t/alone"; cp "$here/ship-claude" "$t/alone/"
-out=$("$t/alone/ship-claude" --dry-run --deploy --repo "$t/work" "$sha2" 2>&1)
+out=$("$t/alone/ship-claude" --deploy --repo "$t/work" "$sha2" 2>&1)
 grep -q "^pushed: " <<<"$out"
 grep -q "^warning: wt sweep failed" <<<"$out"
 [[ $(git -C "$t/origin.git" show main:h) == c ]]
@@ -57,19 +92,6 @@ git init -q --bare -b main "$t/o2.git"; git clone -q "$t/o2.git" "$t/w2" 2>/dev/
 echo a >f; git add f; git commit -qm base; git push -q origin HEAD
 new() { git checkout -qb "$1" main; echo "$1" >"$1"; git add "$1"; git commit -qm "$1"; git rev-parse HEAD; git checkout -q main; }
 remote_main() { git -C "$t/o2.git" rev-parse main; }
-# fake gpg: signs and verifies without a key; while $t/no-key exists it fails like a passphrase window that timed out
-mkdir "$t/bin"
-cat >"$t/bin/gpg" <<EOF
-#!/usr/bin/env bash
-cat >/dev/null
-[[ ! -e $t/no-key ]] || { echo "Timeout" >&2; exit 2; }
-if [[ " \$* " == *" --verify "* ]]; then
-  echo "[GNUPG:] NEWSIG"; echo "[GNUPG:] GOODSIG 0000000000000000 t"; echo 'gpg: Good signature from "t"' >&2
-else
-  printf '%s\n' "-----BEGIN PGP SIGNATURE-----" "" "x" "-----END PGP SIGNATURE-----"; echo "[GNUPG:] SIG_CREATED " >&2
-fi
-EOF
-chmod +x "$t/bin/gpg"; PATH=$t/bin:$PATH
 s() { "$here/ship-claude" --push --repo "$t/w2" "$@"; }
 clean() { [[ $(git worktree list | wc -l) -eq 1 ]]; }
 fail() { echo "$1" >&2; exit 1; }
@@ -160,22 +182,7 @@ cd "$t/work"
 if "$here/ship-claude" --dry-run --repo "$t/work" deadbeef 2>/dev/null; then echo "bad sha accepted" >&2; exit 1; fi
 [[ $(git -C "$t/work" worktree list | wc -l) -eq 1 ]]
 
-# the builds before a deploy: all on the lab. A fake ssh writes down what it is asked and fails for the word in $t/red;
-# the fake nix here only copies the source and fails for anything else;
-# stand-ins for the steps after the push, so that no test ever reaches the real sudo or lab-apply
-cat >"$t/bin/nix" <<EOF
-#!/usr/bin/env bash
-[[ "\$*" == "flake archive --json --to ssh-ng://bandit-lab "* && ! -e $t/no-lab ]] || { echo "nix on the laptop: \$*" >&2; exit 1; }
-echo '{"inputs":{},"path":"/nix/store/x-source"}'
-EOF
-cat >"$t/bin/ssh" <<EOF
-#!/usr/bin/env bash
-[[ "\$*" == *" bandit-lab nix "*" 'path:/nix/store/x-source#"* ]] || { echo "unexpected ssh: \$*" >&2; exit 1; }
-cmd=\${!#}; echo "\${cmd#nix }" >>"$t/nix.log"
-[[ ! -s $t/red || "\$*" != *"\$(cat "$t/red")"* ]]
-EOF
-for x in sudo lab-apply notify-send makoctl pw-play; do printf '#!/bin/sh\nexit 0\n' >"$t/bin/$x"; done
-chmod +x "$t"/bin/*
+# the builds before a deploy
 git checkout -qb feat3; echo d >i; git add i; git commit -qm feature3; sha3=$(git rev-parse HEAD); git checkout -q main
 before=$(git -C "$t/origin.git" rev-parse main)
 # one red build, check or evaluation, early or late in the list: nothing is pushed and no worktree stays
@@ -195,11 +202,15 @@ grep -A1 "^ready: " <<<"$out" | grep -qx "NOT CHECKED (SHIP_SKIP): lab-vm"
 if grep -q "lab-vm" "$t/nix.log"; then fail "skipped check ran"; fi
 grep -q "checks.x86_64-linux.lab-update' " "$t/nix.log"
 git worktree remove --force "$(sed -n 's/^ready: .* in //p' <<<"$out")"
-# all green: 1 build and 13 checks, 4 evaluations, then the push; nothing about skipping
+# all green: 1 build and 13 checks, 6 evaluations, then the push; nothing about skipping
 : >"$t/nix.log"; out=$("$here/ship-claude" --deploy --repo "$t/work" "$sha3" 2>/dev/null)
 grep -q "^pushed: " <<<"$out"; if grep -q "NOT CHECKED" <<<"$out"; then fail "nothing was skipped"; fi
-[[ $(grep -c "^build " "$t/nix.log") -eq 14 && $(grep -c "^eval " "$t/nix.log") -eq 4 ]]
+[[ $(grep -c "^build " "$t/nix.log") -eq 14 && $(grep -c "^eval " "$t/nix.log") -eq 6 ]]
 [[ $(git -C "$t/origin.git" show main:i) == d ]]
+# a commit made by --check is not what was verified: it is not pushed
+git checkout -qb feat4; echo e >k; git add k; git commit -qm feature4; sha4=$(git rev-parse HEAD); git checkout -q main
+"$here/ship-claude" --deploy --check 'git commit -q --allow-empty -m sneaked' --repo "$t/work" "$sha4" >/dev/null 2>&1
+[[ $(git -C "$t/origin.git" log -1 --format=%s main) == feature4 ]]
 
 # the lab checks here are exactly the ones the CI workflow leaves out
 ci=$(sed -n '/removeAttrs cs \[/,/\]/p' "${CI_WORKFLOW:-$here/../.github/workflows/test-nixos-config.yml}" | grep -o '"[a-z-]*"' | tr -d '"' | sort)
@@ -209,5 +220,5 @@ ours=$(sed -n '/lab_checks=(/,/)$/p' "$here/ship-claude" | grep -oE '[a-z]+(-[a-
 soll=$(sed -n '/ output-evaluation = let/,/});/p' "${FLAKE_NIX:-$here/../flake.nix}" | sed -n 's/.*self\.nixosConfigurations\.\(.*\)\.drvPath;/\1/p' |
   sed 's/\${repoConfig\.workstation\.username}/vino/' | sort)
 ist=$(sed -n '/ outputs=(/,/)$/p' "$here/ship-claude" | grep -oE 'bandit[a-zA-Z.-]+' | sort)
-[[ $(wc -l <<<"$soll") -eq 4 ]]; diff <(echo "$soll") <(echo "$ist")
+[[ $(wc -l <<<"$soll") -eq 6 ]]; diff <(echo "$soll") <(echo "$ist")
 echo ok
